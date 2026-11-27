@@ -1,0 +1,579 @@
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { runWithGeminiKeyFailover, GeminiServiceError } from './geminiKeyPool.ts';
+import { extractPdfPageTextForCompare } from './pdfPageTextService.ts';
+import type { GroundingSource } from '../types';
+
+export interface VoiceDocHint {
+  filename: string;
+  path: string;
+  folderId: string;
+  folderName: string;
+}
+
+export interface VoiceCommandRequest {
+  transcript: string;
+  preferredLanguage?: 'auto' | 'ne' | 'en';
+  userApiKey?: string;
+  activeContext?: {
+    activeTab?: string;
+    activeFolderName?: string;
+    pdfViewerOpen?: boolean;
+    pdfPath?: string;
+    pdfName?: string;
+    sectionLabel?: string;
+    page?: string;
+    mdSyncDoc?: string;
+    mdSyncPage?: string;
+    availableDocs?: VoiceDocHint[];
+  };
+}
+
+export type VoiceActionType =
+  | 'read_pdf'
+  | 'search_dafa'
+  | 'open_folder'
+  | 'open_pdf'
+  | 'open_summary'
+  | 'explain_current'
+  | 'ask_question'
+  | 'close_viewer';
+
+export interface VoiceCommandResponse {
+  action: VoiceActionType;
+  params: {
+    folderId?: string;
+    folderTabId?: string;
+    pdfPath?: string;
+    pdfQuery?: string;
+    sectionQuery?: string;
+    page?: string;
+    question?: string;
+    language: 'ne' | 'en';
+  };
+  spokenReply: string;
+  displayText: string;
+  matchedPdfPath?: string;
+  matchedPdfName?: string;
+  matchedPage?: string;
+}
+
+export interface TranscribeResult {
+  transcript: string;
+  language: 'ne' | 'en';
+}
+
+function normalizeAudioMimeType(rawMime?: string): string {
+  const base = String(rawMime || 'audio/webm')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (
+    base === 'audio/webm' ||
+    base === 'audio/mp4' ||
+    base === 'audio/mpeg' ||
+    base === 'audio/mp3' ||
+    base === 'audio/wav' ||
+    base === 'audio/ogg' ||
+    base === 'audio/aac' ||
+    base === 'audio/flac'
+  ) {
+    return base;
+  }
+  if (base === 'video/webm') return 'audio/webm';
+  if (base === 'audio/x-m4a' || base === 'audio/m4a') return 'audio/mp4';
+  return 'audio/webm';
+}
+
+function detectLanguageFromText(text: string): 'ne' | 'en' {
+  const devanagariMatches = text.match(/[\u0900-\u097F]/g) || [];
+  return devanagariMatches.length >= 2 ? 'ne' : 'en';
+}
+
+async function runVoiceGemini<T>(
+  userApiKey: string | undefined,
+  modelLabel: string,
+  operation: (ai: GoogleGenAI) => Promise<T>
+): Promise<T> {
+  const trimmedKey = (userApiKey || '').trim();
+  if (trimmedKey.length >= 15 && !trimmedKey.startsWith('MY_GEMINI_API_KEY')) {
+    const ai = new GoogleGenAI({
+      apiKey: trimmedKey,
+      httpOptions: {
+        timeout: 24_000,
+        headers: { 'User-Agent': 'aistudio-build' },
+      },
+    });
+    return operation(ai);
+  }
+  return runWithGeminiKeyFailover(operation, modelLabel, {
+    timeoutMs: 20_000,
+    budgetMs: 32_000,
+  });
+}
+
+export async function transcribeAudioWithGemini(
+  audioBase64: string,
+  mimeType = 'audio/webm',
+  preferredLanguage: 'auto' | 'ne' | 'en' = 'auto',
+  userApiKey?: string
+): Promise<TranscribeResult> {
+  const cleanBase64 = String(audioBase64 || '')
+    .replace(/^data:[^;]+;base64,/, '')
+    .trim();
+  if (!cleanBase64 || cleanBase64.length < 250) {
+    throw new GeminiServiceError(400, 'अडियो सुनिएन। कृपया माइक नजिक स्पष्ट बोल्नुहोस्।');
+  }
+
+  const normalizedMime = normalizeAudioMimeType(mimeType);
+  const langGuidance =
+    preferredLanguage === 'ne'
+      ? 'Primary spoken language is Nepali (output Devanagari Unicode script).'
+      : preferredLanguage === 'en'
+      ? 'Primary spoken language is English (output standard English script, keeping Nepali proper nouns accurate).'
+      : 'The speaker may speak fluent Nepali (use Devanagari Unicode script), fluent English (use English script), or Nepali mixed with English terms (write Nepali parts in Devanagari and technical words cleanly).';
+
+  const transcribePrompt = `Transcribe the user's speech verbatim and accurately for a Nepali Legal & Land Administration Document Portal ("नेपाली कानुनी दस्तावेजहरूको सङ्गालो").
+${langGuidance}
+
+Common domain vocabulary (listen carefully for these Nepali and English terms):
+- Nepali legal terms: दफा, धारा, अनुसूची, लालपुर्जा, भूमिहीन दलित, भूमिहीन सुकुम्बासी, अव्यवस्थित बसोबासी, अध्यादेश, कार्यविधि, निर्देशिका, मापदण्ड, मालपोत, नापी, जग्गा नापजाँच, भूउपयोग, संविधान, मुलुकी अपराध संहिता, मुलुकी देवानी संहिता, गठन आदेश, अख्तियार, बाँकी काम, फोल्डर, पृष्ठ, सारांश, यो भनेको के हो, खोल, पढ, सुनाऊ, खोज.
+- English legal/navigation terms: folder, open PDF, read page, summarize, section, schedule, Constitution, Land Act, Ordinance, directive, district committee, explain this, what does this mean, close, search.
+
+Rules:
+1. Return ONLY the clean transcription text—no quotes, no preamble, no commentary.
+2. Convert spoken numbers accurately (e.g., "folder 13", "दफा ५२ख", "अनुसूची ११", "पृष्ठ ५").
+3. If the audio contains only silence, breathing, or unintelligible noise, return exactly: SILENT_AUDIO`;
+
+  const audioPart = {
+    inlineData: {
+      mimeType: normalizedMime,
+      data: cleanBase64,
+    },
+  };
+
+  let rawText = '';
+  try {
+    rawText = await runVoiceGemini(userApiKey, 'gemini-3.5-transcribe', async ai => {
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: { parts: [audioPart, { text: transcribePrompt }] },
+      });
+      return String(response.text || '').trim();
+    });
+  } catch (err: any) {
+    // Graceful fallback to gemini-4-hydrogen native multimodal audio if gemini-3.5-transcribe fails on format/model
+    rawText = await runVoiceGemini(userApiKey, 'gemini-4-hydrogen:audio-stt', async ai => {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts: [audioPart, { text: transcribePrompt }] },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+      return String(response.text || '').trim();
+    });
+  }
+
+  const cleaned = rawText
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+
+  if (!cleaned || cleaned.includes('SILENT_AUDIO')) {
+    throw new GeminiServiceError(400, 'स्पष्ट आवाज भेटिएन। कृपया पुनः बोल्नुहोस्।');
+  }
+
+  const language: 'ne' | 'en' =
+    preferredLanguage === 'en'
+      ? 'en'
+      : preferredLanguage === 'ne'
+      ? 'ne'
+      : detectLanguageFromText(cleaned);
+
+  return { transcript: cleaned, language };
+}
+
+export async function generateSpeechTtsWithGemini(
+  text: string,
+  options?: {
+    language?: 'ne' | 'en';
+    voiceName?: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+    style?: string;
+    userApiKey?: string;
+  }
+): Promise<string> {
+  const safeText = String(text || '')
+    .replace(/[*_`#>-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1800);
+
+  if (!safeText) {
+    throw new GeminiServiceError(400, 'Text for TTS is missing.');
+  }
+
+  const detectedLang = options?.language || detectLanguageFromText(safeText);
+  const voiceName = options?.voiceName || 'Zephyr';
+  const style =
+    options?.style ||
+    (detectedLang === 'ne'
+      ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms.'
+      : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing and measured pace.');
+
+  return runVoiceGemini(options?.userApiKey, 'gemini-3.8-flash-lite-tts', async ai => {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: safeText,
+              speechMetadata: { style },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName },
+          },
+        },
+      },
+    });
+
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) {
+      throw new GeminiServiceError(502, 'TTS generation returned no audio data.');
+    }
+    return base64Audio;
+  });
+}
+
+const FOLDER_GUIDE = `
+Available Portal Folders & Views:
+- folder-1 (folderId "१."): १. संबिधान र मुलुकी संहिता (Constitution 2072, Muluki Criminal/Civil Codes)
+- folder-2 (folderId "२."): २. ऐन (Land Measurement Act 2019, Land Act 2021, Land Use Act 2076, Malpot Act 2034)
+- folder-3 (folderId "३."): ३. अध्यादेश (Ordinances 2083: Land-related Ordinance 2083-06-27, Forest Ordinance 2083-06-27)
+- folder-4 (folderId "४."): ४. नियमावली (Ukhada Rules 2021, Survey Rules 2058, Land Use Rules 2079, Malpot Rules 2036)
+- folder-5 (folderId "५."): ५. निर्देशिका (Land Administration Directive 2081, Map/Sresta Update Directive 2081)
+- folder-8 (folderId "८."): ८. अख्तियार दुरुपयोग अनुसन्धान आयोग (CIAA & Anti-Corruption Act 2059)
+- folder-9 (folderId "९."): ९. भुमि समस्या समाधान समिति (Land Commission Formation Order, Land Distribution Procedure 2083, Lagat Directive, Identification Standards, Pending Work Procedure)
+- folder-10 (folderId "१०."): १०. कानुनी संगालो (Historical Commission Orders)
+- folder-11 (folderId "११."): ११. जोड्नु पर्ने कानुन (Unified Complementary Land & Purja Laws + AI Synthesis)
+- folder-12 (folderId "१२."): १२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि
+- folder-13 (folderId "१३."): १३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया (Step-by-step Lalpurja workflow, Anusuchi-11 20-point checklist, Cross-law precedence, Schedule Matrix)
+- all: मास्टर तालिका (All 10-column rows table)
+- md-sync: MD + PDF सिंक (Markdown & PDF Synchronized Dual View)
+- compare: तुलना दृश्य (Side-by-side comparison)
+- upload: PDF थप्नुहोस् (Add PDF)
+`.trim();
+
+function findBestDocMatch(docs: VoiceDocHint[], query?: string): VoiceDocHint | undefined {
+  if (!query || docs.length === 0) return undefined;
+  const q = query.normalize('NFC').toLowerCase().trim();
+  if (!q) return undefined;
+
+  const exact = docs.find(d => d.filename.normalize('NFC').toLowerCase().includes(q));
+  if (exact) return exact;
+
+  const tokens = q.split(/\s+/).filter(t => t.length >= 2);
+  let best: { doc: VoiceDocHint; score: number } | null = null;
+  for (const d of docs) {
+    const hay = `${d.filename} ${d.folderName}`.normalize('NFC').toLowerCase();
+    let score = 0;
+    for (const tok of tokens) {
+      if (hay.includes(tok)) score += 1;
+    }
+    if (score > 0 && (!best || score > best.score)) {
+      best = { doc: d, score };
+    }
+  }
+  return best?.doc;
+}
+
+export async function parseVoiceCommandWithGemini(
+  req: VoiceCommandRequest
+): Promise<VoiceCommandResponse> {
+  const transcript = String(req.transcript || '').trim();
+  if (!transcript) {
+    throw new GeminiServiceError(400, 'Voice transcript is missing.');
+  }
+
+  const ctx = req.activeContext || {};
+  const availableDocs = Array.isArray(ctx.availableDocs) ? ctx.availableDocs : [];
+
+  // Pre-fetch active PDF page text if a PDF is open (Viewer or MD-Sync) so Gemini can actually read or explain it!
+  let activePdfTextSnippet = '';
+  const openPdfPath = ctx.pdfPath || '';
+  const openPageNum = parseInt(String(ctx.page || '1').replace(/[^0-9]/g, ''), 10) || 1;
+  if (openPdfPath && !openPdfPath.startsWith('blob:')) {
+    try {
+      const extracted = await extractPdfPageTextForCompare(openPdfPath, openPageNum, 1);
+      if (extracted?.text) {
+        activePdfTextSnippet = extracted.text.slice(0, 3200);
+      }
+    } catch {
+      // Non-fatal if PDF page text isn't extracted
+    }
+  }
+
+  const docsSummaryList = availableDocs
+    .slice(0, 45)
+    .map(d => `- [${d.folderId}] ${d.filename}`)
+    .join('\n');
+
+  const prompt = `You are "कानुनी सहायक" (Legal Voice Assistant) for the Nepali Legal Portal.
+Understand the user's voice command in EITHER Nepali OR English (or mixed Nepali-English) and execute the exact portal action or answer clearly.
+
+User said: "${transcript}"
+User Preferred Language Setting: "${req.preferredLanguage || 'auto'}"
+
+Active Screen Context:
+- Active Tab/Folder: ${ctx.activeTab || 'unknown'} (${ctx.activeFolderName || ''})
+- PDF Viewer Open: ${ctx.pdfViewerOpen ? 'YES' : 'NO'}
+- Active PDF Name: ${ctx.pdfName || ctx.mdSyncDoc || 'None'}
+- Active PDF Path: ${openPdfPath || 'None'}
+- Active Page: ${ctx.page || ctx.mdSyncPage || '1'}
+- Active Section/Row Label: ${ctx.sectionLabel || 'None'}
+${activePdfTextSnippet ? `\nExtracted Text of Currently Open PDF Page (${openPageNum}):\n"""\n${activePdfTextSnippet}\n"""\n` : ''}
+
+${FOLDER_GUIDE}
+
+Portal PDF Documents Index:
+${docsSummaryList || '(No document list provided)'}
+
+Determine the user's intent carefully:
+1. "open_folder": User asks to go to a folder (e.g., "folder 13 khol", "गो टु फोल्डर ३", "open constitution folder", "मास्टर तालिकामा जाऔँ", "open compare view", "MD sync खोल"). Set params.folderTabId to one of ['folder-1','folder-2','folder-3','folder-4','folder-5','folder-8','folder-9','folder-10','folder-11','folder-12','folder-13','all','md-sync','compare','upload'].
+2. "open_pdf": User wants to open a specific PDF (e.g., "संविधान PDF खोल", "Open Malpot Act", "लगत निर्देशिका पृष्ठ ३६ खोल"). Set params.pdfQuery to the closest matching filename keyword from the index and optional params.page.
+3. "read_pdf": User wants the assistant to read aloud the currently open PDF page OR a named PDF/page (e.g., "यो PDF पढेर सुनाऊ", "Read this PDF page", "पेज ५ पढ्नुहोस्", "अध्यादेश पढ").
+   - If activePdfTextSnippet is available for the currently open PDF and user wants current page read aloud, write a smooth, natural, easy-to-listen spoken version of the extracted page text in "spokenReply" (matching the user's language or summarizing/cleaning messy line breaks cleanly into fluent sentences, ~3-6 sentences / under 1200 chars so TTS reads it cleanly!). Also provide full clean readable text in "displayText".
+   - If user asked to read a DIFFERENT PDF that isn't open yet, set params.pdfQuery and params.page so the frontend opens it AND server/client can read it.
+4. "search_dafa": User asks to find or jump to a section/dhara/dafa/schedule/topic (e.g., "संविधान धारा २५ खोज", "Search section 52 kha of Land Act", "अनुसूची ११ खोज", "दफा ७ के हो देखाऊ"). Set params.sectionQuery to a clean search query suitable for the portal's QuickFinder search bar, and optional params.pdfQuery.
+5. "open_summary": User asks for an AI PDF summary modal (e.g., "यो PDF को सारांश बनाऊ", "Summarize Constitution").
+6. "explain_current": User asks what the current screen/PDF/section means (e.g., "यो भनेको के हो?", "What does this mean?", "यसलाई सरल भाषामा बुझाइदेऊ"). Use activePdfTextSnippet and activeContext to give a clear, accurate explanation!
+7. "ask_question": General Nepali or English legal question (e.g., "अव्यस्थित बसोबासीलाई कति दस्तुर लाग्छ?", "What is the 2066 cutoff date for Lalpurja?", "भूमिहीन दलितको अधिकार के छ?"). Provide a clear, accurate answer in "spokenReply" (concise, fluent for voice TTS) and "displayText" (detailed, well-formatted).
+8. "close_viewer": User says "close", "बन्द गर", "close PDF".
+
+Language Rule:
+- If User Preferred Language is 'ne', ALWAYS respond in fluent natural Nepali (Devanagari).
+- If User Preferred Language is 'en', ALWAYS respond in fluent natural English.
+- If 'auto', detect whether the user spoke Nepali (even if transcribed in Roman/English phonetics like "folder 13 kholnus" or "yo k ho" -> respond in fluent Nepali!) or pure English (respond in fluent English!).`;
+
+  const parsed = await runVoiceGemini(req.userApiKey, 'gemini-4-hydrogen:voice', async ai => {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are कानुनी सहायक, a bilingual Nepali and English legal portal voice assistant. Be concise, accurate, and natural for spoken TTS.',
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            action: {
+              type: Type.STRING,
+              description:
+                'One of read_pdf, search_dafa, open_folder, open_pdf, open_summary, explain_current, ask_question, close_viewer',
+            },
+            params: {
+              type: Type.OBJECT,
+              properties: {
+                folderId: { type: Type.STRING },
+                folderTabId: { type: Type.STRING },
+                pdfQuery: { type: Type.STRING },
+                sectionQuery: { type: Type.STRING },
+                page: { type: Type.STRING },
+                question: { type: Type.STRING },
+                language: { type: Type.STRING },
+              },
+              required: ['language'],
+            },
+            spokenReply: {
+              type: Type.STRING,
+              description: 'Natural, fluent spoken response suitable for TTS (no markdown symbols).',
+            },
+            displayText: {
+              type: Type.STRING,
+              description: 'Clean readable explanation or transcript reply for screen display.',
+            },
+          },
+          required: ['action', 'params', 'spokenReply', 'displayText'],
+        },
+      },
+    });
+
+    const raw = (response.text || '{}').trim();
+    return JSON.parse(raw) as VoiceCommandResponse;
+  });
+
+  // Resolve exact PDF match on server if pdfQuery or open_pdf/read_pdf requested
+  let matchedPdfPath = parsed.params?.pdfPath;
+  let matchedPdfName = '';
+  let matchedPage = parsed.params?.page;
+
+  if (parsed.params?.pdfQuery && availableDocs.length > 0) {
+    const docMatch = findBestDocMatch(availableDocs, parsed.params.pdfQuery);
+    if (docMatch) {
+      matchedPdfPath = docMatch.path;
+      matchedPdfName = docMatch.filename;
+      parsed.params.pdfPath = docMatch.path;
+    }
+  }
+
+  // If action is read_pdf for a NEWLY matched PDF (not the currently open one), fetch its target page and prepare fluent narration!
+  if (
+    parsed.action === 'read_pdf' &&
+    matchedPdfPath &&
+    matchedPdfPath !== openPdfPath &&
+    !matchedPdfPath.startsWith('blob:')
+  ) {
+    const targetPg = parseInt(String(matchedPage || '1').replace(/[^0-9]/g, ''), 10) || 1;
+    try {
+      const extracted = await extractPdfPageTextForCompare(matchedPdfPath, targetPg, 1);
+      if (extracted?.text) {
+        const snippet = extracted.text.slice(0, 3000);
+        const lang = parsed.params?.language === 'en' ? 'en' : 'ne';
+        const readOut = await runVoiceGemini(req.userApiKey, 'gemini-4-hydrogen:read-pdf', async ai => {
+          const r = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents:
+              lang === 'ne'
+                ? `दस्तावेज "${matchedPdfName || matchedPdfPath}" को पृष्ठ ${targetPg} को तलको पाठलाई प्रष्ट, स्वाभाविक र सुन्न सजिलो नेपाली आवाजमा पढ्न मिल्ने गरी प्रस्तुत गर्नुहोस् (३ देखि ६ वाक्यमा मुख्य विषय वा वाचन):\n\n${snippet}`
+                : `Present a clear, fluent spoken reading/summary of page ${targetPg} of "${matchedPdfName || matchedPdfPath}" in natural English (3 to 6 crisp sentences suitable for audio narration):\n\n${snippet}`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          });
+          return String(r.text || '').trim();
+        });
+        if (readOut) {
+          parsed.spokenReply = readOut;
+          parsed.displayText = readOut;
+        }
+      }
+    } catch {
+      // Keep original spokenReply if page extraction fails
+    }
+  }
+
+  return {
+    ...parsed,
+    matchedPdfPath,
+    matchedPdfName,
+    matchedPage,
+  };
+}
+
+export async function runFolder11ResearchWithGemini(
+  userApiKey?: string,
+  existingPdfs: string[] = []
+): Promise<{
+  summary: string;
+  missingLaws: string[];
+  harmonyTips: string[];
+  groundingSources: GroundingSource[];
+}> {
+  const prompt = `You are a senior legal researcher in Nepali Land Administration & Legislation.
+Analyze Folder 11 ("११. जोड्नु पर्ने कानुन") which contains complementary laws, rules, ordinances, and directives for Lalpurja distribution and land commission workflows.
+Existing PDFs in Folder 11: ${JSON.stringify(existingPdfs)}
+
+Use Google Search Grounding to check latest Nepal Gazette notices, Nepal Law Commission updates, and Supreme Court rulings regarding land commission, landless dalits (भूमिहीन दलित), landless squatters (भूमिहीन सुकुम्बासी), and messy settlements (अव्यवस्थित बसोबासी).
+Provide:
+1. "summary": A thorough legal harmony summary in Nepali.
+2. "missingLaws": List of missing Acts/Rules/Directives (e.g., भूमि सम्बन्धी नियमहरू २०२१, वन ऐन २०७६, राष्ट्रिय निकुञ्ज ऐन २०२९, गुठी संस्थान ऐन २०३३, स्थानीय सरकार सञ्चालन ऐन २०७४) that should be referenced or added.
+3. "harmonyTips": Steps to ensure laws do not conflict when distributing Lalpurja.
+4. "groundingSources": List of web sources used.`;
+
+  const runWithKey = userApiKey && userApiKey.length >= 15 ? userApiKey : undefined;
+
+  if (runWithKey) {
+    const ai = new GoogleGenAI({
+      apiKey: runWithKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction: 'You are a senior Nepali legal research expert.',
+        tools: [{ googleSearch: {} }],
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            missingLaws: { type: Type.ARRAY, items: { type: Type.STRING } },
+            harmonyTips: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['summary', 'missingLaws', 'harmonyTips'],
+        },
+      },
+    });
+
+    const raw = (response.text || '{}').trim();
+    const parsed = JSON.parse(raw);
+    const metadata = response?.candidates?.[0]?.groundingMetadata;
+    const rawChunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
+    const groundingSources: GroundingSource[] = [];
+    const seen = new Set<string>();
+    for (const chunk of rawChunks) {
+      const uri = String(chunk?.web?.uri || '').trim();
+      const title = String(chunk?.web?.title || '').trim();
+      if (!uri || seen.has(uri)) continue;
+      seen.add(uri);
+      groundingSources.push({ uri, title: title || uri });
+    }
+
+    return {
+      summary: parsed.summary || '',
+      missingLaws: Array.isArray(parsed.missingLaws) ? parsed.missingLaws : [],
+      harmonyTips: Array.isArray(parsed.harmonyTips) ? parsed.harmonyTips : [],
+      groundingSources,
+    };
+  }
+
+  return runWithGeminiKeyFailover(async ai => {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        systemInstruction: 'You are a senior Nepali legal research expert.',
+        tools: [{ googleSearch: {} }],
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            missingLaws: { type: Type.ARRAY, items: { type: Type.STRING } },
+            harmonyTips: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ['summary', 'missingLaws', 'harmonyTips'],
+        },
+      },
+    });
+
+    const raw = (response.text || '{}').trim();
+    const parsed = JSON.parse(raw);
+    const metadata = response?.candidates?.[0]?.groundingMetadata;
+    const rawChunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
+    const groundingSources: GroundingSource[] = [];
+    const seen = new Set<string>();
+    for (const chunk of rawChunks) {
+      const uri = String(chunk?.web?.uri || '').trim();
+      const title = String(chunk?.web?.title || '').trim();
+      if (!uri || seen.has(uri)) continue;
+      seen.add(uri);
+      groundingSources.push({ uri, title: title || uri });
+    }
+
+    return {
+      summary: parsed.summary || '',
+      missingLaws: Array.isArray(parsed.missingLaws) ? parsed.missingLaws : [],
+      harmonyTips: Array.isArray(parsed.harmonyTips) ? parsed.harmonyTips : [],
+      groundingSources,
+    };
+  }, 'gemini-4-hydrogen:googleSearch');
+}

@@ -1,0 +1,569 @@
+import React, { useState, useMemo } from 'react';
+import {
+  X,
+  Sparkles,
+  Copy,
+  Check,
+  ExternalLink,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  FileJson,
+  GitCompare,
+  FileText,
+  RefreshCw,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
+import type {
+  ApprovedRepoDocumentEntry,
+  ExternalAiModalTarget,
+  LegalRow,
+} from '../types';
+import { FontSizeScope } from '../context/FontSizeContext';
+import { FontSizeControls } from './FontSizeControls';
+import { safeFetchJson } from '../utils/safeFetchJson';
+import { toDevaDigits } from '../utils/summaryCoverage';
+
+type PromptPreset = 'ten_col' | 'amendment_diff' | 'summary_ne';
+
+interface ExternalAiPromptModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  target: ExternalAiModalTarget | null;
+  currentUser: User | null;
+  onRowsSaved: (pdfPath: string, rows: LegalRow[], updatedEntry?: ApprovedRepoDocumentEntry) => void;
+}
+
+function stripJsonCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    return fenceMatch[1].trim();
+  }
+  return trimmed;
+}
+
+export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
+  isOpen,
+  onClose,
+  target,
+  currentUser,
+  onRowsSaved,
+}) => {
+  const [activeTab, setActiveTab] = useState<'prompt' | 'import_json'>('prompt');
+  const [preset, setPreset] = useState<PromptPreset>('ten_col');
+  const [extraNote, setExtraNote] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const [jsonInput, setJsonInput] = useState('');
+  const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
+  const [savingRows, setSavingRows] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const generatedPrompt = useMemo(() => {
+    if (!target) return '';
+    const docLabel = target.pdfName || 'नेपाली कानुनी PDF दस्तावेज';
+    const folderLine = target.folderName ? `लक्षित फोल्डर: ${target.folderName}` : '';
+    const sourceLine = target.sourceUrl ? `स्रोत लिंक: ${target.sourceUrl}` : '';
+    const extraLine = extraNote.trim() ? `\nविशेष निर्देशन: ${extraNote.trim()}` : '';
+
+    if (preset === 'ten_col') {
+      return `मलाई “${docLabel}” PDF दस्तावेजबाट सम्पूर्ण धारा/दफा/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
+
+${folderLine}
+${sourceLine}
+
+महत्वपूर्ण निर्देशन: कागजातको शुरुदेखि अन्त्यसम्मका **सबै** दफा, धारा र अनुसूचीहरू समावेश गर्नुहोस्। बीचमा कुनै पनि खण्ड वा दफा अधुरो नछोड्नुहोस् (यदि लामो छ भने सबै दफाहरू क्रमबद्ध रूपमा पूरा नभएसम्म लेख्नुहोस्)।
+
+आवश्यक JSON कुञ्जीहरू (प्रत्येक धारा/दफा वा अनुसूचीको लागि १ object):
+[
+  {
+    "section_id": "दफा वा धारा नम्बर (जस्तै: १., २., अनुसूचीमा खाली राख्नुहोस्)",
+    "title_name": "दफा वा धाराको शीर्षक (नेपालीमा)",
+    "title_page": "पुस्तक/PDF पृष्ठ संख्या (देवनागरी अंकमा, जस्तै: १)",
+    "anusuchi_id": "अनुसूची भए मात्र जस्तै: अनुसूची-१, नत्र खाली \"\"",
+    "anusuchi_title": "अनुसूचीको शीर्षक (नभए खाली \"\")",
+    "anusuchi_print_page": "अनुसूची पृष्ठ संख्या (नभए खाली \"\")",
+    "type": "दफा वा धारा वा नियम वा निर्देशिका वा अनुसूची वा संशोधन"
+  }
+]
+
+नियमहरू:
+१. सबै शीर्षक र अंक सम्भव भएसम्म नेपाली देवनागरीमा (०-९) राख्नुहोस्।
+२. हरेक अनुसूचीलाई छुट्टै object बनाउनुहोस् र type मा "अनुसूची" लेख्नुहोस्।
+३. बीचमा कुनै पनि दफा नछोडी सम्पूर्ण सूची पूरा दिनुहोस्।
+४. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।${extraLine}`;
+    }
+
+    if (preset === 'amendment_diff') {
+      return `“${docLabel}” दस्तावेजको विश्लेषण गरी अघिल्लो मूल ऐन/नियम वा संस्करणको तुलनामा यसमा के-के मुख्य परिवर्तन, संशोधन, थप र खारेजी भएका छन् — सो को स्पष्ट तुलनात्मक तालिका नेपालीमा तयार पार्नुहोस्।
+
+${folderLine}
+${sourceLine}
+
+कृपया निम्न बुँदाहरू समेट्नुहोस्:
+१. थपिएका नयाँ दफा/नियम/अनुसूचीहरू
+२. संशोधन वा परिमार्जन भएका दफाहरू (पहिलेको व्यवस्था बनाम नयाँ व्यवस्था)
+३. खारेज वा हटाइएका व्यवस्थाहरू
+४. मालपोत, नापी, जग्गा प्रशासन वा सेवाग्राहीमा पर्ने प्रत्यक्ष व्यवहारिक असर
+५. यो संशोधन लागू हुने मिति र संक्रमणकालीन व्यवस्था${extraLine}`;
+    }
+
+    return `“${docLabel}” कानुनी दस्तावेजको विस्तृत र सरल नेपाली सारांश तयार पार्नुहोस्।
+
+${folderLine}
+${sourceLine}
+
+निम्न खण्डहरू समावेश गर्नुहोस्:
+१. दस्तावेजको मूल उद्देश्य र लागू हुने क्षेत्र
+२. मुख्य बुँदाहरू (८ देखि १२ बुँदामा)
+३. महत्वपूर्ण दफा/धारा/नियम र तिनको व्याख्या
+४. कार्यालय प्रमुख, कर्मचारी वा नागरिकले पालना गर्नुपर्ने समयसीमा र अनिवार्य कर्तव्यहरू
+५. अनुसूचीहरूको संक्षिप्त विवरण${extraLine}`;
+  }, [target, preset, extraNote]);
+
+  const parsedJsonPreview = useMemo(() => {
+    const clean = stripJsonCodeFences(jsonInput);
+    if (!clean) return { valid: false, rows: [] as Array<Partial<LegalRow>>, error: '' };
+    try {
+      const parsed = JSON.parse(clean);
+      const arr = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.rows)
+        ? parsed.rows
+        : null;
+      if (!arr || arr.length === 0) {
+        return {
+          valid: false,
+          rows: [],
+          error: 'JSON Array भित्र कम्तीमा १ दफा वा अनुसूची रेकर्ड हुनुपर्छ।',
+        };
+      }
+      return { valid: true, rows: arr as Array<Partial<LegalRow>>, error: '' };
+    } catch {
+      return {
+        valid: false,
+        rows: [],
+        error: 'अमान्य JSON ढाँचा। बाह्य AI ले दिएको पूरा [...] JSON Array पेस्ट गर्नुहोस्।',
+      };
+    }
+  }, [jsonInput]);
+
+  if (!isOpen || !target) return null;
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedPrompt);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleSaveImportedRows = async () => {
+    if (!currentUser) {
+      setSaveMessage({ type: 'err', text: 'डेटा सेभ गर्न Owner वा Admin लगइन आवश्यक छ।' });
+      return;
+    }
+    if (!target.pdfPath || !target.folderId || !target.folderName) {
+      setSaveMessage({
+        type: 'err',
+        text: '१०-स्तम्भ डेटा सेभ गर्न यो PDF पहिले रिपो/फोल्डरमा “रिपोमा तान्नुहोस्” वा “पोर्टलमा सिंक” गरिएको हुनुपर्छ।',
+      });
+      return;
+    }
+    if (!parsedJsonPreview.valid || parsedJsonPreview.rows.length === 0) {
+      setSaveMessage({
+        type: 'err',
+        text: parsedJsonPreview.error || 'कृपया वैध JSON पेस्ट गर्नुहोस्।',
+      });
+      return;
+    }
+
+    setSavingRows(true);
+    setSaveMessage(null);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const { ok, data } = await safeFetchJson('/api/repo-pdfs/save-rows', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          pdfPath: target.pdfPath,
+          pdfName: target.pdfName,
+          folderId: target.folderId,
+          folderName: target.folderName,
+          subfolderName: target.subfolderName || '',
+          mode: importMode,
+          rows: parsedJsonPreview.rows,
+        }),
+      });
+
+      if (!ok || !data?.success) {
+        setSaveMessage({ type: 'err', text: data?.error || 'डेटा सेभ गर्न सकिएन।' });
+        return;
+      }
+
+      onRowsSaved(
+        target.pdfPath,
+        data.pdfRows as LegalRow[],
+        data.updatedEntry as ApprovedRepoDocumentEntry | undefined
+      );
+      setSaveMessage({
+        type: 'ok',
+        text: data.messageNe || '१०-स्तम्भ डेटा सफलतापूर्वक पोर्टलमा सेभ गरियो!',
+      });
+    } catch (err: any) {
+      setSaveMessage({ type: 'err', text: err?.message || 'डेटा सेभ गर्दा त्रुटि भयो।' });
+    } finally {
+      setSavingRows(false);
+    }
+  };
+
+  const encodedShortQuery = encodeURIComponent(generatedPrompt.slice(0, 1800));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      onClick={onClose}
+    >
+      <FontSizeScope
+        windowId="external-ai-prompt-modal"
+        className="relative bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-[11px] font-bold">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>बाह्य AI मोडल Prompt स्टुडियो तथा १०-स्तम्भ डेटा आयात</span>
+            </div>
+            <h3 className="text-base sm:text-lg font-extrabold truncate">{target.pdfName}</h3>
+            <div className="text-[11px] text-slate-300 flex flex-wrap items-center gap-2">
+              {target.sourceLabel && <span>स्रोत: {target.sourceLabel}</span>}
+              {target.folderName && <span>· फोल्डर: {target.folderName}</span>}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <FontSizeControls variant="dark" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Mode Tabs */}
+        <div className="px-5 pt-3 bg-slate-50 border-b border-slate-200 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('prompt')}
+            className={`px-4 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'prompt'
+                ? 'border-indigo-600 text-indigo-700 bg-white'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            १. बाह्य AI Prompt तयार गर्नुहोस्
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('import_json')}
+            className={`px-4 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'import_json'
+                ? 'border-emerald-600 text-emerald-700 bg-white'
+                : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            २. बाह्य AI को १०-स्तम्भ JSON पोर्टलमा सेभ गर्नुहोस्
+          </button>
+        </div>
+
+        {/* Content Body */}
+        <div className="p-5 overflow-y-auto space-y-4 flex-1">
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950 space-y-1">
+            <div className="font-bold flex items-center gap-1.5 text-amber-900">
+              <span>हरियो टिक (Complete Status) किन देखा पर्दैन?</span>
+            </div>
+            <p className="text-[11px] text-amber-900/90 leading-relaxed">
+              नयाँ थपिएको PDF मा फाइल मात्र रिपोमा जोडिएको हुन्छ। बाह्य AI बाट सम्पूर्ण दफा/अनुसूचीको १०-स्तम्भ JSON Array निकालेर <strong>२. बाह्य AI को १०-स्तम्भ JSON पोर्टलमा सेभ गर्नुहोस्</strong> ट्याबमा पेस्ट गरी सेभ गरेपछि मात्र हरियो टिक र पूर्ण स्थिति सक्रिय हुन्छ।
+            </p>
+          </div>
+
+          {activeTab === 'prompt' ? (
+            <>
+              {/* Prompt Type Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreset('ten_col')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    preset === 'ten_col'
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-950 shadow-2xs'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold text-xs flex items-center gap-1.5">
+                    <FileJson className="w-4 h-4 text-indigo-600" />
+                    <span>१०-स्तम्भ JSON निकाल्न</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    मास्टर तालिका र फोल्डरमा सिधै Import गर्न मिल्ने JSON
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPreset('amendment_diff')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    preset === 'amendment_diff'
+                      ? 'border-amber-500 bg-amber-50 text-amber-950 shadow-2xs'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold text-xs flex items-center gap-1.5">
+                    <GitCompare className="w-4 h-4 text-amber-600" />
+                    <span>संशोधन तुलना निकाल्न</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    के-के दफा थपिए, झिकिए वा संशोधन भए तुलना गर्न
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPreset('summary_ne')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    preset === 'summary_ne'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-950 shadow-2xs'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold text-xs flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-emerald-600" />
+                    <span>नेपाली सारांश तयार गर्न</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    सरल नेपाली भाषामा मुख्य व्यवस्था र दायित्व निकाल्न
+                  </div>
+                </button>
+              </div>
+
+              {/* Custom Admin Instruction */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  थप विशेष निर्देशन (ऐच्छिक — जस्तै: “दफा १० देखि २५ सम्म मात्र निकाल”)
+                </label>
+                <input
+                  type="text"
+                  value={extraNote}
+                  onChange={e => setExtraNote(e.target.value)}
+                  placeholder="आवश्यक भए यहाँ थप निर्देशन लेख्नुहोस्..."
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              {/* Generated Prompt Box */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800">
+                    तयार Prompt (कपी गरी बाह्य AI मा PDF सहित पेस्ट गर्नुहोस्):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyPrompt()}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      copied
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                    }`}
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied ? 'Prompt कपी भयो ✓' : 'Prompt कपी गर्नुहोस्'}</span>
+                  </button>
+                </div>
+
+                <textarea
+                  readOnly
+                  value={generatedPrompt}
+                  rows={10}
+                  className="w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono text-slate-800 leading-relaxed focus:outline-none"
+                />
+              </div>
+
+              {/* External AI Quick Launch Buttons */}
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2">
+                <div className="text-xs font-bold text-indigo-950">
+                  बाह्य AI मोडल सिधै खोल्नुहोस् (क्लिक गर्दा Prompt स्वतः कपी हुनेछ):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={`https://chatgpt.com/?q=${encodedShortQuery}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void handleCopyPrompt()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                  >
+                    <span>ChatGPT मा खोल्नुहोस्</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  <a
+                    href="https://gemini.google.com/app"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void handleCopyPrompt()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                  >
+                    <span>Gemini Web खोल्नुहोस्</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  <a
+                    href="https://claude.ai/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void handleCopyPrompt()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
+                  >
+                    <span>Claude मा खोल्नुहोस्</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  <a
+                    href={`https://www.perplexity.ai/search?q=${encodedShortQuery}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void handleCopyPrompt()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-semibold"
+                  >
+                    <span>Perplexity मा खोल्नुहोस्</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <p className="text-[11px] text-indigo-900/80">
+                  सुझाव: यदि PDF आधिकारिक पोर्टलबाट हो भने, बाह्य AI बाट पाएको JSON उत्तर कपी गरी माथिको{' '}
+                  <strong>“२. बाह्य AI को १०-स्तम्भ JSON पोर्टलमा सेभ गर्नुहोस्”</strong> ट्याबमा पेस्ट गर्नुहोस्।
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Target PDF Info */}
+              {!target.pdfPath && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    यो PDF हाल बाह्य/अस्थायी स्रोतमा मात्र छ। १०-स्तम्भ डेटा पोर्टलमा सेभ गर्न पहिले{' '}
+                    <strong>“रिपोमा तान्नुहोस्”</strong> वा <strong>“पोर्टलमा सिंक”</strong> बटन थिचेर रिपोमा जोड्नुहोस्।
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="font-bold text-slate-800">
+                  लक्षित PDF:{' '}
+                  <span className="text-indigo-700">{target.pdfPath || target.pdfName}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="importMode"
+                      checked={importMode === 'replace'}
+                      onChange={() => setImportMode('replace')}
+                    />
+                    <span>पहिलेका पङ्क्ति प्रतिस्थापन</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="importMode"
+                      checked={importMode === 'append'}
+                      onChange={() => setImportMode('append')}
+                    />
+                    <span>थप गर्नुहोस् (Append)</span>
+                  </label>
+                </div>
+              </div>
+
+              <textarea
+                value={jsonInput}
+                onChange={e => {
+                  setJsonInput(e.target.value);
+                  setSaveMessage(null);
+                }}
+                rows={11}
+                placeholder={`यहाँ बाह्य AI ले दिएको JSON Array पेस्ट गर्नुहोस्, जस्तै:\n[\n  {\n    "section_id": "१.",\n    "title_name": "संक्षिप्त नाम र प्रारम्भ",\n    "title_page": "१",\n    "anusuchi_id": "",\n    "anusuchi_title": "",\n    "anusuchi_print_page": "",\n    "type": "दफा"\n  }\n]`}
+                className="w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
+              />
+
+              {/* Validation Feedback */}
+              {jsonInput.trim() && (
+                <div
+                  className={`rounded-lg border px-3 py-2 text-xs flex items-center gap-2 ${
+                    parsedJsonPreview.valid
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  {parsedJsonPreview.valid ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>
+                        मान्य JSON! कुल{' '}
+                        <strong>{toDevaDigits(parsedJsonPreview.rows.length)}</strong> दफा/अनुसूची पङ्क्ति पहिचान गरियो।
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>{parsedJsonPreview.error}</span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {saveMessage && (
+                <div
+                  className={`rounded-lg border px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
+                    saveMessage.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  {saveMessage.type === 'ok' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{saveMessage.text}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={savingRows || !parsedJsonPreview.valid || !target.pdfPath}
+                  onClick={() => void handleSaveImportedRows()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 text-white font-bold text-xs cursor-pointer"
+                >
+                  {savingRows ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                  <span>{savingRows ? 'सेभ हुँदैछ...' : 'पोर्टल तालिकामा सेभ गर्नुहोस्'}</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </FontSizeScope>
+    </div>
+  );
+};

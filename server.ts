@@ -1,0 +1,843 @@
+import express from 'express';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+// Lightweight zero-dependency .env loader (never overwrites existing runtime/AI Studio Secrets)
+for (const envName of ['.env.local', '.env']) {
+  try {
+    const envPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), envName);
+    if (!fs.existsSync(envPath)) continue;
+    for (const rawLine of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eqIdx = line.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const k = line.slice(0, eqIdx).trim();
+      let v = line.slice(eqIdx + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1);
+      }
+      if (k && process.env[k] === undefined) {
+        process.env[k] = v;
+      }
+    }
+  } catch {
+    // ignore malformed or unreadable .env file
+  }
+}
+import { summarizePdfWithGemini, GeminiServiceError } from './src/services/geminiPdfSummaryService.ts';
+import { summarizeDafasBatchWithGemini } from './src/services/geminiDafaSummaryService.ts';
+import { repairTitlesBatchFromPdf } from './src/services/geminiTitleRepairService.ts';
+import {
+  chatWithLegalAssistant,
+  searchLegalUpdatesWithGrounding,
+} from './src/services/geminiChatAndSearchService.ts';
+import {
+  transcribeAudioWithGemini,
+  generateSpeechTtsWithGemini,
+  parseVoiceCommandWithGemini,
+  runFolder11ResearchWithGemini,
+} from './src/services/geminiVoiceService.ts';
+import { getGeminiPoolStatus, verifyAllGeminiKeys } from './src/services/geminiKeyPool.ts';
+import {
+  validateUserGeminiKey,
+  runSmartLegalSearchWithUserKey,
+} from './src/services/geminiSmartSearchService.ts';
+import { resolvePdfForProxy } from './src/services/pdfResolver.ts';
+import { extractPdfPageTextForCompare } from './src/services/pdfPageTextService.ts';
+import { resolveGitHubToken } from './src/services/githubAuthHelper.ts';
+import {
+  verifyBearerFirebaseUser,
+  stageUserUploadedPdf,
+  listServerStagingQueue,
+  readApprovedUploadsManifest,
+  resolveStagedPdfPath,
+  resolveStagedScreenshotPath,
+  reviewPdfSubmissionOnServer,
+  readRepoLiveState,
+  importOfficialPdfToRepo,
+  scanGitHubRepoPdfDiffs,
+  saveActiveGitHubRepoConfig,
+  syncGitHubPdfToPortal,
+  dismissGitHubDiffAlert,
+  modifyRepoPdf,
+  removeRepoPdf,
+  saveCustomLegalRowsForPdf,
+} from './src/services/pdfSubmissionServer.ts';
+import {
+  checkOfficialNepalLegalSources,
+  markOfficialSourcesSeen,
+} from './src/services/officialSourcesMonitor.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const port = 3000;
+
+// Dedicated large JSON limit ONLY for authenticated PDF upload staging
+app.post('/api/pdf-submissions/upload', express.json({ limit: '38mb' }), async (req, res) => {
+  try {
+    const user = await verifyBearerFirebaseUser(req.headers.authorization);
+    const {
+      folderId,
+      folderName,
+      subfolderName,
+      pdfName,
+      submissionType,
+      base64Pdf,
+      headingScreenshotBase64,
+    } = req.body || {};
+    const { record } = await stageUserUploadedPdf({
+      user,
+      folderId: String(folderId || ''),
+      folderName: String(folderName || ''),
+      subfolderName: subfolderName ? String(subfolderName) : '',
+      pdfName: String(pdfName || ''),
+      submissionType: submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+      base64Pdf: String(base64Pdf || ''),
+      headingScreenshotBase64: String(headingScreenshotBase64 || ''),
+    });
+    return res.json({ success: true, record });
+  } catch (err: any) {
+    const msg = err?.message || 'PDF अपलोड गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.use(express.json({ limit: '2mb' }));
+
+// 0. Gemini Multi-Key Pool Status (counts only, zero secret values)
+app.get('/api/gemini/pool-status', (_req, res) => {
+  res.json({ success: true, ...getGeminiPoolStatus() });
+});
+
+app.get('/api/gemini/verify-keys', async (req, res) => {
+  try {
+    const rawModel = String(req.query.model || '').trim();
+    const model = rawModel === 'gemini-3.1-flash-lite' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+    const results = await verifyAllGeminiKeys(model);
+    res.json({ success: true, model, results });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Key verification failed' });
+  }
+});
+
+// 0b. Validate User-Supplied Gemini API Key (returns boolean valid + status message; never logs key)
+app.post('/api/gemini/validate-user-key', async (req, res) => {
+  try {
+    const { apiKey } = req.body || {};
+    const result = await validateUserGeminiKey(String(apiKey || ''));
+    res.json({ success: result.valid, ...result });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      valid: false,
+      messageNe: err?.message || 'API Key परीक्षण गर्न सकिएन।',
+    });
+  }
+});
+
+// 0c. Dual-Mode Smart Legal Search using User's Validated Gemini API Key
+app.post('/api/gemini/smart-search', async (req, res) => {
+  try {
+    const {
+      query,
+      userApiKey,
+      useGoogleSearch,
+      candidates,
+      preferredModel,
+      preferredVertexai,
+      scopeFolderName,
+    } = req.body || {};
+    const result = await runSmartLegalSearchWithUserKey({
+      query: String(query || ''),
+      userApiKey: String(userApiKey || ''),
+      useGoogleSearch: Boolean(useGoogleSearch),
+      candidates: Array.isArray(candidates) ? candidates : [],
+      preferredModel: preferredModel ? String(preferredModel) : undefined,
+      preferredVertexai:
+        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+      scopeFolderName: scopeFolderName ? String(scopeFolderName) : undefined,
+    });
+    res.json({ success: true, result });
+  } catch (err: any) {
+    res.status(400).json({
+      success: false,
+      error: err?.message || 'स्मार्ट खोज पूरा गर्न सकिएन।',
+    });
+  }
+});
+
+function sendGeminiErrorJson(res: express.Response, err: any, fallbackMessage: string) {
+  const upstreamStatus = err instanceof GeminiServiceError ? err.status : 500;
+  // AI Studio nginx intercepts 403, 502, 503, 504 with HTML pages (/forbidden.html, /warmup.html).
+  // Return 422 / 500 so clients always receive structured JSON with the exact upstreamStatus.
+  const safeHttpStatus =
+    upstreamStatus === 403
+      ? 422
+      : upstreamStatus === 502 || upstreamStatus === 503 || upstreamStatus === 504
+      ? 500
+      : upstreamStatus;
+
+  res.status(safeHttpStatus).json({
+    success: false,
+    upstreamStatus,
+    error: err?.message || fallbackMessage,
+  });
+}
+
+// 1. Gemini AI PDF Summary Endpoint
+app.post('/api/gemini/summarize-pdf', async (req, res) => {
+  try {
+    const { pdfPath, mode, language, startPage, endPage, customQuestion, useFastFallback } = req.body || {};
+    const summary = await summarizePdfWithGemini({
+      pdfPath: String(pdfPath || ''),
+      mode,
+      language,
+      startPage: startPage ? parseInt(String(startPage), 10) : undefined,
+      endPage: endPage ? parseInt(String(endPage), 10) : undefined,
+      customQuestion: customQuestion ? String(customQuestion) : undefined,
+      useFastFallback: Boolean(useFastFallback),
+    });
+    res.json({ success: true, summary });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'PDF सारांश तयार गर्न असफल भयो।');
+  }
+});
+
+// 3. Gemini AI Batch Dafa Summary Endpoint
+app.post('/api/gemini/summarize-dafas', async (req, res) => {
+  try {
+    const { pdfPath, items, useFastFallback } = req.body || {};
+    const results = await summarizeDafasBatchWithGemini(
+      String(pdfPath || ''),
+      items || [],
+      Boolean(useFastFallback)
+    );
+    res.json({ success: true, results });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'दफा सारांश तयार गर्न असफल भयो।');
+  }
+});
+
+app.post('/api/_maintenance/repair-titles', async (req, res) => {
+  try {
+    const { pdfPath, items, model, omitCorruptedText } = req.body || {};
+    const results = await repairTitlesBatchFromPdf(String(pdfPath || ''), items || [], {
+      model: model ? String(model) : undefined,
+      omitCorruptedText: Boolean(omitCorruptedText),
+    });
+    res.json({ success: true, results });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'Title repair failed');
+  }
+});
+
+// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (with task-based model selection + paid-to-free fallback)
+app.post('/api/gemini/chat', async (req, res) => {
+  try {
+    const { history, message, taskMode, enableSearch, activeContext } = req.body || {};
+    const result = await chatWithLegalAssistant({
+      history: Array.isArray(history) ? history : [],
+      message: String(message || ''),
+      taskMode,
+      enableSearch: Boolean(enableSearch),
+      activeContext,
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'कानुनी सहायक च्याट जवाफ तयार गर्न असफल भयो।');
+  }
+});
+
+// 3c. Gemini Google Search Grounding Endpoint (gemini-4-hydrogen + googleSearch tool)
+app.post('/api/gemini/search-grounding', async (req, res) => {
+  try {
+    const { query, contextTitle } = req.body || {};
+    const result = await searchLegalUpdatesWithGrounding({
+      query: String(query || ''),
+      contextTitle: contextTitle ? String(contextTitle) : undefined,
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'Google Search ग्राउन्डिङ खोज असफल भयो।');
+  }
+});
+
+// 3d. Voice STT Transcription Endpoint (gemini-3.5-transcribe with 10mb audio allowance)
+app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, res) => {
+  try {
+    const { audioBase64, mimeType, preferredLanguage, userApiKey } = req.body || {};
+    const result = await transcribeAudioWithGemini(
+      String(audioBase64 || ''),
+      mimeType ? String(mimeType) : undefined,
+      preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
+      userApiKey ? String(userApiKey) : undefined
+    );
+    res.json({ success: true, text: result.transcript, language: result.language });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'अडियो ट्रान्सक्राइब गर्न असफल भयो।');
+  }
+});
+
+// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-lite-tts)
+app.post('/api/gemini/tts', async (req, res) => {
+  try {
+    const { text, style, language, voiceName, userApiKey } = req.body || {};
+    const allowedVoices = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
+    const safeVoice = allowedVoices.includes(String(voiceName || ''))
+      ? (voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
+      : undefined;
+    const audioBase64 = await generateSpeechTtsWithGemini(String(text || ''), {
+      language: language === 'ne' || language === 'en' ? language : undefined,
+      voiceName: safeVoice,
+      style: style ? String(style) : undefined,
+      userApiKey: userApiKey ? String(userApiKey) : undefined,
+    });
+    res.json({ success: true, audioBase64 });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'आवाज (TTS) उत्पन्न गर्न असफल भयो।');
+  }
+});
+
+// 3f. Voice Command Intent Parser Endpoint (gemini-4-hydrogen)
+app.post('/api/gemini/voice-command', async (req, res) => {
+  try {
+    const { transcript, activeContext, preferredLanguage, userApiKey } = req.body || {};
+    const result = await parseVoiceCommandWithGemini({
+      transcript: String(transcript || ''),
+      preferredLanguage:
+        preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
+      userApiKey: userApiKey ? String(userApiKey) : undefined,
+      activeContext,
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'आवाज निर्देशन प्रशोधन गर्न असफल भयो।');
+  }
+});
+
+// 3g. Folder 11 Intelligence & Grounding Research Endpoint
+app.post('/api/gemini/folder11-research', async (req, res) => {
+  try {
+    const { userApiKey, existingPdfs } = req.body || {};
+    const result = await runFolder11ResearchWithGemini(
+      userApiKey ? String(userApiKey) : undefined,
+      Array.isArray(existingPdfs) ? existingPdfs.map(x => String(x || '')) : []
+    );
+    res.json({ success: true, result });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'फोल्डर ११ कानुनी विश्लेषण गर्न असफल भयो।');
+  }
+});
+
+// 4. PDF Streaming Proxy Endpoint (Range-capable, single active remote slot, minimal RAM)
+app.get('/api/pdf-proxy', async (req, res) => {
+  try {
+    const pdfPath = String(req.query.path || '').trim();
+    if (!pdfPath) {
+      return res.status(400).send('Missing PDF path parameter');
+    }
+
+    const { filePath, source } = await resolvePdfForProxy(pdfPath);
+
+    const isDownload = req.query.download === '1';
+    const downloadName = path.basename(pdfPath).replace(/["\r\n]/g, '');
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      isDownload ? `attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}` : 'inline'
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'Accept-Ranges, Content-Range, Content-Length'
+    );
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-PDF-Source', source === 'github' ? 'remote' : source);
+
+    return res.sendFile(filePath, err => {
+      if (err && !res.headersSent) {
+        const code = (err as any)?.code;
+        if (code !== 'ECONNABORTED' && code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+          res.status(500).send('PDF स्ट्रिम गर्न असफल भयो।');
+        }
+      }
+    });
+  } catch (err: any) {
+    if (res.headersSent) return;
+    if (err?.name === 'AbortError' || String(err?.message || '').includes('रद्द')) {
+      return res.status(499).send('PDF लोड रद्द गरियो।');
+    }
+    const msg = err?.message || 'Internal error streaming PDF';
+    const status = msg.includes('फेला परेन') ? 404 : msg.includes('अमान्य') ? 400 : 500;
+    return res.status(status).send(msg);
+  }
+});
+
+// 4b. Clean PDF Page Text Extractor for Side-by-Side Compare View
+app.get('/api/pdf-page-text', async (req, res) => {
+  try {
+    const pdfPath = String(req.query.path || '').trim();
+    if (!pdfPath) {
+      return res.status(400).json({ success: false, error: 'Missing PDF path parameter' });
+    }
+    const page = parseInt(String(req.query.page || '1'), 10) || 1;
+    const span = parseInt(String(req.query.span || '1'), 10) || 1;
+    const data = await extractPdfPageTextForCompare(pdfPath, page, span);
+    return res.json({ success: true, ...data });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'PDF पृष्ठ पाठ निकाल्न असफल भयो।',
+    });
+  }
+});
+
+// 4c. PDF Submission Queue, Staged File Preview, Approved Manifest & Admin/Owner Repo Approval
+app.get('/api/pdf-submissions/approved', (_req, res) => {
+  try {
+    const items = readApprovedUploadsManifest();
+    return res.json({ success: true, items });
+  } catch {
+    return res.json({ success: true, items: [] });
+  }
+});
+
+app.get('/api/pdf-submissions/pending-queue', async (req, res) => {
+  try {
+    const user = await verifyBearerFirebaseUser(req.headers.authorization);
+    const all = listServerStagingQueue();
+    const visible = user.isAdminOrOwner
+      ? all
+      : all.filter(item => item.submittedByUid === user.uid || item.status === 'approved');
+    return res.json({ success: true, items: visible });
+  } catch (err: any) {
+    return res.status(401).json({
+      success: false,
+      error: err?.message || 'पहुँच अस्वीकृत गरियो।',
+    });
+  }
+});
+
+app.get('/api/pdf-submissions/staging-file/:stagingId', async (req, res) => {
+  try {
+    const user = await verifyBearerFirebaseUser(req.headers.authorization);
+    const stagingId = String(req.params.stagingId || '').trim();
+    const queueItem = listServerStagingQueue().find(r => r.stagingId === stagingId);
+    if (!user.isAdminOrOwner && queueItem?.submittedByUid !== user.uid) {
+      return res.status(403).json({ success: false, error: 'यो फाइल हेर्ने अनुमति छैन।' });
+    }
+    const filePath = resolveStagedPdfPath(stagingId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(filePath);
+  } catch (err: any) {
+    return res.status(404).json({
+      success: false,
+      error: err?.message || 'PDF फाइल फेला परेन।',
+    });
+  }
+});
+
+app.get('/api/pdf-submissions/screenshot/:stagingId', async (req, res) => {
+  try {
+    const user = await verifyBearerFirebaseUser(req.headers.authorization);
+    const stagingId = String(req.params.stagingId || '').trim();
+    const queueItem = listServerStagingQueue().find(r => r.stagingId === stagingId);
+    if (!user.isAdminOrOwner && queueItem?.submittedByUid !== user.uid) {
+      return res.status(403).json({ success: false, error: 'यो स्क्रिनशट हेर्ने अनुमति छैन।' });
+    }
+    const { filePath, mime } = resolveStagedScreenshotPath(stagingId);
+    res.setHeader('Content-Type', mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.sendFile(filePath);
+  } catch (err: any) {
+    return res.status(404).json({
+      success: false,
+      error: err?.message || 'हेडिङ स्क्रिनशट फेला परेन।',
+    });
+  }
+});
+
+app.post('/api/pdf-submissions/review', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'स्वीकृत वा अस्वीकृत गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const {
+      submissionId,
+      stagingId,
+      action,
+      submissionType,
+      folderId,
+      folderName,
+      subfolderName,
+      pdfName,
+      reviewNote,
+      fallbackRecord,
+    } = req.body || {};
+
+    const result = await reviewPdfSubmissionOnServer({
+      reviewer,
+      submissionId: String(submissionId || ''),
+      stagingId: String(stagingId || ''),
+      action: action === 'reject' ? 'reject' : 'approve',
+      submissionType: submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+      folderId: String(folderId || ''),
+      folderName: String(folderName || ''),
+      subfolderName: subfolderName ? String(subfolderName) : '',
+      pdfName: String(pdfName || ''),
+      reviewNote: reviewNote ? String(reviewNote) : '',
+      fallbackRecord,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(400).json({
+      success: false,
+      error: err?.message || 'समीक्षा पूरा गर्न सकिएन।',
+    });
+  }
+});
+
+// 4d. Official Nepal Legal Sources (Law Commission, Department of Printing, Supreme Court) New PDF Monitor (Admin/Owner only)
+app.get('/api/official-sources/check-new-pdfs', async (req, res) => {
+  try {
+    const user = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!user.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'आधिकारिक स्रोत जाँच गर्ने अनुमति Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const result = await checkOfficialNepalLegalSources();
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'आधिकारिक स्रोत जाँच गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 500;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/official-sources/mark-seen', async (req, res) => {
+  try {
+    const user = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!user.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'यो कार्य गर्ने अनुमति Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const urls = Array.isArray(req.body?.urls)
+      ? req.body.urls.map((u: unknown) => String(u || ''))
+      : undefined;
+    const out = markOfficialSourcesSeen(urls);
+    return res.json({ success: true, ...out });
+  } catch (err: any) {
+    const msg = err?.message || 'चिन्ह लगाउन सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// 4e. Direct Official PDF Import to Repo, GitHub Repo Diff Scan/Sync, Modify, Remove & Custom 10-Col Rows
+app.get('/api/repo-pdfs/state', (_req, res) => {
+  try {
+    const state = readRepoLiveState();
+    const gh = resolveGitHubToken();
+    return res.json({
+      success: true,
+      ...state,
+      githubAuth: {
+        hasToken: Boolean(gh.token),
+        sourceVar: gh.sourceVar,
+        tokenType: gh.tokenType,
+      },
+    });
+  } catch (e: any) {
+    return res.json({ success: true, approvedUploads: [], removedPaths: [], customRows: [], err: e?.message });
+  }
+});
+app.post('/api/official-sources/import-to-repo', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'आधिकारिक PDF रिपोमा तान्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const { sourceUrl, folderId, folderName, subfolderName, pdfName, submissionType } =
+      req.body || {};
+    const result = await importOfficialPdfToRepo({
+      reviewer,
+      sourceUrl: String(sourceUrl || ''),
+      folderId: String(folderId || ''),
+      folderName: String(folderName || ''),
+      subfolderName: subfolderName ? String(subfolderName) : '',
+      pdfName: String(pdfName || ''),
+      submissionType: submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'आधिकारिक PDF रिपोमा तान्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.get('/api/repo-pdfs/scan-github', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'GitHub रिपो स्क्यान गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const result = await scanGitHubRepoPdfDiffs();
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'GitHub रिपो स्क्यान असफल भयो।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 500;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repo-pdfs/github-config', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'GitHub रिपो सेटिङ परिवर्तन गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const { repo, branch } = req.body || {};
+    const saved = saveActiveGitHubRepoConfig({
+      reviewer,
+      repo: String(repo || ''),
+      branch: branch ? String(branch) : 'main',
+    });
+    const scanResult = await scanGitHubRepoPdfDiffs();
+    return res.json({
+      success: true,
+      messageNe: saved.messageNe,
+      ...scanResult,
+    });
+  } catch (err: any) {
+    const msg = err?.message || 'GitHub रिपो सेटिङ सेभ गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repo-pdfs/sync-github', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'GitHub PDF सिंक गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const { items, githubPath, sha, size, folderId, folderName, subfolderName, pdfName } = req.body || {};
+
+    if (Array.isArray(items) && items.length > 0) {
+      const results = [];
+      for (const it of items) {
+        const r = await syncGitHubPdfToPortal({
+          reviewer,
+          githubPath: String(it.path || it.githubPath || ''),
+          sha: String(it.sha || ''),
+          size: Number(it.size || 0),
+          folderId: it.folderId ? String(it.folderId) : undefined,
+          folderName: it.folderName ? String(it.folderName) : undefined,
+          subfolderName: it.subfolderName !== undefined ? String(it.subfolderName) : undefined,
+          pdfName: it.filename || it.pdfName ? String(it.filename || it.pdfName) : undefined,
+        });
+        results.push(r.approvedEntry);
+      }
+      return res.json({
+        success: true,
+        approvedEntries: results,
+        messageNe: `${results.length} वटा GitHub PDF सफलतापूर्वक पोर्टलमा जोडिए!`,
+      });
+    }
+
+    const result = await syncGitHubPdfToPortal({
+      reviewer,
+      githubPath: String(githubPath || ''),
+      sha: String(sha || ''),
+      size: Number(size || 0),
+      folderId: folderId ? String(folderId) : undefined,
+      folderName: folderName ? String(folderName) : undefined,
+      subfolderName: subfolderName !== undefined ? String(subfolderName) : undefined,
+      pdfName: pdfName ? String(pdfName) : undefined,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'GitHub PDF सिंक गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repo-pdfs/dismiss-github-diff', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'GitHub अलर्ट बन्द गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const { githubPath, sha } = req.body || {};
+    const result = dismissGitHubDiffAlert({
+      reviewer,
+      githubPath: String(githubPath || ''),
+      sha: sha ? String(sha) : undefined,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'GitHub अलर्ट बन्द गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repo-pdfs/modify', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'PDF परिमार्जन गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const {
+      currentPath,
+      folderId,
+      folderName,
+      subfolderName,
+      pdfName,
+      submissionType,
+      amendmentLabel,
+      issueDateBs,
+    } = req.body || {};
+    const result = await modifyRepoPdf({
+      reviewer,
+      currentPath: String(currentPath || ''),
+      folderId: String(folderId || ''),
+      folderName: String(folderName || ''),
+      subfolderName: subfolderName ? String(subfolderName) : '',
+      pdfName: String(pdfName || ''),
+      submissionType: submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+      amendmentLabel: amendmentLabel ? String(amendmentLabel) : undefined,
+      issueDateBs: issueDateBs ? String(issueDateBs) : undefined,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'PDF परिमार्जन गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repo-pdfs/remove', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'PDF हटाउने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const { pdfPath, sha } = req.body || {};
+    const result = await removeRepoPdf({
+      reviewer,
+      pdfPath: String(pdfPath || ''),
+      sha: sha ? String(sha) : undefined,
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'PDF हटाउन सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+app.post('/api/repo-pdfs/save-rows', async (req, res) => {
+  try {
+    const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!reviewer.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: '१०-स्तम्भ डेटा सेभ गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const { pdfPath, pdfName, folderId, folderName, subfolderName, mode, rows } = req.body || {};
+    const result = saveCustomLegalRowsForPdf({
+      reviewer,
+      pdfPath: String(pdfPath || ''),
+      pdfName: String(pdfName || ''),
+      folderId: String(folderId || ''),
+      folderName: String(folderName || ''),
+      subfolderName: subfolderName ? String(subfolderName) : '',
+      mode: mode === 'append' ? 'append' : 'replace',
+      rawRows: Array.isArray(rows) ? rows : [],
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || '१०-स्तम्भ डेटा सेभ गर्न सकिएन।';
+    const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// Ensure unmatched /api/* routes never fall back to HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({ success: false, error: 'API endpoint फेला परेन।' });
+});
+
+// Ensure Express middleware errors (e.g., invalid JSON body) return JSON
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (req.path.startsWith('/api')) {
+    return res.status(err?.status || 500).json({
+      success: false,
+      error: err?.message || 'आन्तरिक सर्भर त्रुटि भयो।',
+    });
+  }
+  return next(err);
+});
+
+app.use(express.static(path.resolve(__dirname, 'public')));
+
+if (process.env.NODE_ENV === 'production') {
+  app.use(express.static(path.resolve(__dirname, 'dist')));
+  app.get('*', (req, res) => {
+    res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+  });
+} else {
+  const { createServer } = await import('vite');
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'spa',
+  });
+  app.use(vite.middlewares);
+}
+
+app.listen(port, '0.0.0.0', () => {
+  console.log(`Server running at http://0.0.0.0:${port}`);
+});
