@@ -50,6 +50,21 @@ interface MarkdownPdfSyncViewProps {
   onOpen10ColumnTable?: (filename: string) => void;
 }
 
+function findMatchingDoc(docs: DocumentSummary[], query?: string) {
+  if (!query) return undefined;
+  const qClean = query.trim().toLowerCase();
+  let match = docs.find(d => d.path === query || d.filename === query);
+  if (match) return match;
+  match = docs.find(d => d.filename.toLowerCase().includes(qClean) || qClean.includes(d.filename.toLowerCase()));
+  if (match) return match;
+  const normQ = qClean.replace(/^[०-९0-9\.\s\-–—]+/g, '').trim();
+  match = docs.find(d => {
+    const normD = (d.filename || '').replace(/^[०-९0-9\.\s\-–—]+/g, '').trim().toLowerCase();
+    return normD && normQ && (normD.includes(normQ) || normQ.includes(normD));
+  });
+  return match;
+}
+
 export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
   documents,
   allRows,
@@ -68,7 +83,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
   // Selected document
   const [selectedDocPath, setSelectedDocPath] = useState<string>(() => {
     if (initialDocFilename) {
-      const match = documents.find(d => d.filename === initialDocFilename || d.path.includes(initialDocFilename));
+      const match = findMatchingDoc(documents, initialDocFilename);
       if (match) return match.path;
     }
     // Default to Constitution
@@ -140,7 +155,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
   // When initialDocFilename changes from parent
   useEffect(() => {
     if (initialDocFilename) {
-      const match = documents.find(d => d.filename === initialDocFilename || d.path.includes(initialDocFilename));
+      const match = findMatchingDoc(documents, initialDocFilename);
       if (match) {
         setSelectedDocPath(match.path);
         setCustomMdContent(null);
@@ -151,8 +166,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
   useEffect(() => {
     if (initialPage) {
       const targetDoc =
-        (initialDocFilename &&
-          documents.find(d => d.filename === initialDocFilename || d.path.includes(initialDocFilename))) ||
+        (initialDocFilename && findMatchingDoc(documents, initialDocFilename)) ||
         activeDoc;
       const targetPath = targetDoc?.path || selectedDocPath;
       const dp = devaToNum(initialPage);

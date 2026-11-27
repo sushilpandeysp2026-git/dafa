@@ -1206,28 +1206,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     </span>
                   </button>
                 )}
-                {onLoadGithubRepoTree && (
-                  <button
-                    type="button"
-                    disabled={scanningGithub}
-                    onClick={async () => {
-                      const targetRepo = editingGithubConfig ? draftGithubRepo : githubRepoInfo.repo;
-                      const targetBranch = editingGithubConfig ? draftGithubBranch : githubRepoInfo.branch;
-                      const res = await onLoadGithubRepoTree(targetRepo, targetBranch);
-                      if (res.ok) {
-                        setEditingGithubConfig(false);
-                        setStatusMessage({ type: 'ok', text: res.message });
-                      } else {
-                        setStatusMessage({ type: 'err', text: res.message });
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white font-semibold text-xs shrink-0 cursor-pointer shadow-xs"
-                    title="GitHub रिपो अनुसार फोल्डर ट्री र PDF सूची पोर्टलमा बनाउनुहोस् / लोड गर्नुहोस्"
-                  >
-                    <FolderSync className={`w-3.5 h-3.5 ${scanningGithub ? 'animate-spin' : ''}`} />
-                    <span>रिपो अनुसार फोल्डर ट्री बनाउनुहोस्</span>
-                  </button>
-                )}
+
                 <button
                   type="button"
                   disabled={scanningGithub}
