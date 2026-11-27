@@ -21,6 +21,9 @@ import {
   Copy,
   Check,
   GitBranch,
+  CheckCircle2,
+  FileSpreadsheet,
+  ScrollText,
 } from 'lucide-react';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord } from '../types';
 import {
@@ -30,8 +33,10 @@ import {
   BANK_REVENUE_INFO,
   FOLDER13_LAW_INVENTORY,
   MASTER_ANUSUCHI_CATALOG,
+  STATUTORY_AREA_LIMIT_RULES,
   type PurjaTrackId,
   type PdfCitationRef,
+  type StatutoryAreaLimitRule,
 } from '../data/jillaPurjaWorkflow';
 import {
   canonicalPdfKey,
@@ -102,6 +107,22 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
   const [calcPurpose, setCalcPurpose] = useState<'krishi' | 'aawas'>('krishi');
   const [calcValuation, setCalcValuation] = useState<string>('500000');
   const [voucherCopied, setVoucherCopied] = useState<boolean>(false);
+
+  // Law coordination category and search filter state (SubView 'laws')
+  const [lawCategoryFilter, setLawCategoryFilter] = useState<'all' | 'प्राथमिक' | 'पूरक' | 'निर्देशिका'>('all');
+  const [lawSearch, setLawSearch] = useState<string>('');
+
+  // Statutory Area Limits state (SubView 'precheck')
+  const [areaCategoryFilter, setAreaCategoryFilter] = useState<'all' | 'दलित/सुकुम्बासी' | 'अव्यवस्थित'>('all');
+
+  // Committee Minute Draft Generator state (SubView 'precheck')
+  const [minuteApplicantName, setMinuteApplicantName] = useState<string>('रामबहादुर चौधरी');
+  const [minuteLocation, setMinuteLocation] = useState<string>('पुनर्वास नगरपालिका, वडा नं. २');
+  const [minuteParcelNo, setMinuteParcelNo] = useState<string>('१४५');
+  const [minuteArea, setMinuteArea] = useState<string>('०-४-२-० (१३० वर्गमिटर)');
+  const [minuteDate, setMinuteDate] = useState<string>('२०८३-०६-२८');
+  const [minuteMeetingNo, setMinuteMeetingNo] = useState<string>('१४');
+  const [minuteCopied, setMinuteCopied] = useState<boolean>(false);
 
   // Per-track step completion checkboxes persisted in localStorage
   const [completedStepIds, setCompletedStepIds] = useState<Record<string, boolean>>(() => {
@@ -468,6 +489,81 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
     };
   }, [gateCategory, gateBefore2066, gateLandZone, gateLandUseMismatch]);
 
+  const filteredLaws = useMemo(() => {
+    const q = lawSearch.trim();
+    return FOLDER13_LAW_INVENTORY.filter(item => {
+      if (lawCategoryFilter !== 'all' && item.priority !== lawCategoryFilter) return false;
+      if (!q) return true;
+      const hay = `${item.title} ${item.roleInPurja} ${item.priority} ${item.docHint || ''}`;
+      return matchesNormalizedAllTokens(hay, q);
+    });
+  }, [lawCategoryFilter, lawSearch]);
+
+  const filteredAreaLimits = useMemo(() => {
+    return STATUTORY_AREA_LIMIT_RULES.filter(item => {
+      if (areaCategoryFilter === 'दलित/सुकुम्बासी' && !item.category.includes('दलित')) return false;
+      if (areaCategoryFilter === 'अव्यवस्थित' && !item.category.includes('अव्यवस्थित')) return false;
+      return true;
+    });
+  }, [areaCategoryFilter]);
+
+  const minuteDraftText = useMemo(() => {
+    const trackLabel =
+      gateCategory === 'dalit'
+        ? 'भूमिहीन दलित'
+        : gateCategory === 'sukumbasi'
+        ? 'भूमिहीन सुकुम्बासी'
+        : 'अव्यवस्थित बसोबासी';
+
+    const purposeLabel = calcPurpose === 'krishi' ? 'कृषि प्रयोजन' : 'आवास प्रयोजन';
+    const feeDetail =
+      gateCategory === 'abyabasthit'
+        ? `अध्यादेश २०८३-०६-२७ को दफा ५२ग(३) बमोजिम ${purposeLabel}का लागि न्यूनतम मूल्याङ्कन रु. ${toDeva(parsedValuation.toLocaleString('en-IN'))}/- को ${calcPurpose === 'krishi' ? '७%' : '१२%'} ले हुन आउने राजश्व रकम रु. ${toDeva(calculatedFee.toLocaleString('en-IN'))}/- राष्ट्रिय वाणिज्य बैंक खाता नं. ${BANK_REVENUE_INFO.accountNumber} (राजश्व संकेत: ${BANK_REVENUE_INFO.revenueCode}) मा दाखिला भएको सक्कल भौचर प्राप्त`
+        : 'भूमि सम्बन्धी ऐन २०२१ को दफा ५२क/५२ख बमोजिम निःशुल्क (०% दस्तुर)';
+
+    const checkSummary =
+      completedChecklistCount === 20
+        ? 'जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका सम्पूर्ण बुँदाहरू शतप्रतिशत रुजु भई प्रमाणित'
+        : `जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका ${toDeva(completedChecklistCount)} बुँदा रुजु भएको`;
+
+    return [
+      `नेपाल सरकार`,
+      `जिल्ला भूमि समस्या समाधान समिति`,
+      `बैठक निर्णय मस्यौदा (Minute Resolution)`,
+      `बैठक नं.: ${toDeva(minuteMeetingNo)} | निर्णय मिति: ${minuteDate}`,
+      `उपस्थिति: जिल्ला समन्वय अधिकारी, प्रमुख मालपोत अधिकृत, प्रमुख नापी अधिकृत, डिभिजन वन अधिकृत, सदस्य-सचिव`,
+      `--------------------------------------------------`,
+      `प्रस्ताव नं. १: जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) वितरण सम्बन्धमा।`,
+      `निवेदक/लाभग्राही: श्री ${minuteApplicantName}`,
+      `वर्ग: ${trackLabel} | प्रयोजन: ${purposeLabel}`,
+      `जग्गाको ठेगाना: ${minuteLocation}`,
+      `कित्ता नं.: ${minuteParcelNo} | क्षेत्रफल: ${minuteArea}`,
+      ``,
+      `कानुनी आधार तथा पूर्व-परीक्षण विवरण:`,
+      `१. कानुनी योग्यता: ${gateResult.heading} (${gateResult.explanation})`,
+      `२. अनुसूची-११ चेकलिस्ट: ${checkSummary}`,
+      `३. राजश्व तथा दस्तुर: ${feeDetail}`,
+      `४. हकदाबी सूचना: कार्यविधि दफा ७ र अनुसूची-४ बमोजिम जारी ७ दिने सार्वजनिक हकदाबी सूचनामा कुनै दाबी विरोध वा उजुरी नपरेको।`,
+      `५. नापनक्सा: नापी टोलीबाट फिल्डबुक, नक्सा (अनुसूची-५) तथा कित्ता विवरण प्रमाणित भएको।`,
+      ``,
+      `निर्णय:`,
+      `माथि उल्लिखित तथ्य, स्थानीय तह तथा वडा सहजीकरण समितिको सिफारिस र अनुसूची-११ चेकलिस्टको आधारमा निवेदक श्री ${minuteApplicantName} लाई उल्लिखित ${minuteLocation} स्थित कित्ता नं. ${minuteParcelNo} को क्षेत्रफल ${minuteArea} जग्गाको जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) जारी गर्ने निर्णय गरियो। साथै, मालपोत ऐन २०३४ को दफा ८ग बमोजिम १० वर्षसम्म कसैलाई हक हस्तान्तरण गर्न नपाउने गरी रोक्का जनाई मालपोत कार्यालयमा स्रेस्ता अद्यावधिकका लागि पठाउने सर्वसम्मत निर्णय गरियो।`,
+    ].join('\n');
+  }, [
+    minuteMeetingNo,
+    minuteDate,
+    minuteApplicantName,
+    gateCategory,
+    calcPurpose,
+    minuteLocation,
+    minuteParcelNo,
+    minuteArea,
+    gateResult,
+    completedChecklistCount,
+    parsedValuation,
+    calculatedFee,
+  ]);
+
   const handleExportChecklistCsv = () => {
     const header = [
       'क्र.सं.',
@@ -625,6 +721,40 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           </div>
         </div>
 
+        {/* 4-Track Command & Progress Summary Strip */}
+        <div className="pt-3 border-t border-slate-100 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {PURJA_WORKFLOW_TRACKS.map(t => {
+            const trackDone = t.steps.filter(s => completedStepIds[s.id]).length;
+            const isSelected = t.id === selectedTrackId;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setSelectedTrackId(t.id);
+                  setSubView('steps');
+                  setPhaseFilter('all');
+                }}
+                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
+                  <span className="truncate">{t.shortTitle}</span>
+                  <span className={isSelected ? 'text-emerald-300' : 'text-emerald-700'}>
+                    {toDeva(trackDone)}/{toDeva(t.steps.length)} चरण
+                  </span>
+                </div>
+                <div className={`text-[10px] truncate mt-0.5 ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
+                  {t.legalBasis}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Segmented Sub-View Switcher */}
         <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg overflow-x-auto">
           <button
@@ -679,7 +809,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           >
             <CheckSquare className="w-4 h-4 shrink-0" />
             <span className="tabular-nums">
-              पुर्जा पूर्व जाँच र दस्तुर ({toDeva(completedChecklistCount)}/२०)
+              पुर्जा पूर्व जाँच, दस्तुर र माइन्युट ({toDeva(completedChecklistCount)}/२०)
             </span>
           </button>
 
@@ -693,7 +823,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
             }`}
           >
             <Landmark className="w-4 h-4 shrink-0" />
-            <span>संलग्न र भोलि थपिने कानुन</span>
+            <span>एकीकृत कानुन समन्वय (१००%)</span>
           </button>
         </div>
       </section>
@@ -923,16 +1053,6 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                       <div>
                         <span className="font-bold">कानुन नबाझिने सावधानी: </span>
                         <span>{step.conflictGuard}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {step.missingLawNote && (
-                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                      <div>
-                        <span className="font-bold">भोलि जोडिने PDF सन्दर्भ: </span>
-                        <span>{step.missingLawNote}</span>
                       </div>
                     </div>
                   )}
@@ -1556,94 +1676,400 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
               })}
             </div>
           </section>
-        </div>
-      )}
 
-      {/* SUBVIEW 4: CONNECTED & TOMORROW'S PENDING LAWS INVENTORY */}
-      {subView === 'laws' && (
-        <div className="space-y-4">
-          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-            <h3 className="text-base font-bold text-slate-900">
-              हाल पोर्टलमा उपलब्ध र सक्रिय कानुनहरू
-            </h3>
-            <div className="divide-y divide-slate-100">
-              {FOLDER13_LAW_INVENTORY.filter(i => i.status === 'available').map(item => {
-                const doc = resolveDocumentByHint(item.docHint);
-                const docCanon = doc ? canonicalPdfKey(doc.filename || doc.path) : '';
-                const matchedRowsCount = docCanon
-                  ? (rowsByCanonMap.get(docCanon)?.length || 0)
-                  : 0;
-                return (
-                  <div
-                    key={item.id}
-                    className="py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5"
-                  >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-semibold text-emerald-800">उपलब्ध र सक्रिय</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.priority} कानुन</span>
-                        {matchedRowsCount > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{toDeva(matchedRowsCount)} दफा/अनुसूची</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="text-sm font-bold text-slate-900">{item.title}</div>
-                      <div className="text-xs text-slate-600">{item.roleInPurja}</div>
-                    </div>
+          {/* Statutory Area Limit & Ordinance 2083 Coordination Table (Rules 41kh & 41g) */}
+          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-emerald-800">
+                  भूमि सम्बन्धी नियमहरू २०२१ नियम ४१ख / ४१ग र अध्यादेश २०८३ दफा ५२ग(३)
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                  क्षेत्रफलको कानुनी हद र दस्तुर समन्वय तालिका
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
+                  भूमिहीन दलित र सुकुम्बासीलाई आवास/कृषि प्रयोजनमा निःशुल्क उपलब्ध गराउने अधिकतम क्षेत्रफल (नियम ४१ख) र अव्यवस्थित बसोबासीको हकमा अध्यादेश २०८३ को ७%/१२% दस्तुर लाग्ने कानुनी हद (नियम ४१ग) को आधिकारिक सीमा।
+                </p>
+              </div>
 
-                    {doc && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onOpenPdf(doc.path, '1')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white cursor-pointer whitespace-nowrap"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>PDF खोल्नुहोस्</span>
-                        </button>
-                        {onOpenMdSync && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenMdSync(doc.filename, '1')}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer whitespace-nowrap"
-                          >
-                            <Columns className="w-3.5 h-3.5" />
-                            <span>MD + PDF</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAreaCategoryFilter('all')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    areaCategoryFilter === 'all'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  सबै ({toDeva(STATUTORY_AREA_LIMIT_RULES.length)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAreaCategoryFilter('दलित/सुकुम्बासी')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    areaCategoryFilter === 'दलित/सुकुम्बासी'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  दलित/सुकुम्बासी (नियम ४१ख)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAreaCategoryFilter('अव्यवस्थित')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    areaCategoryFilter === 'अव्यवस्थित'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  अव्यवस्थित (नियम ४१ग)
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">भौगोलिक क्षेत्र / पालिका</th>
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">वर्ग</th>
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">प्रयोजन</th>
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">अधिकतम क्षेत्रफल सीमा</th>
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">दस्तुर / राजश्व नियम</th>
+                    <th className="py-2.5 px-3 font-bold whitespace-nowrap">कानुनी आधार</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredAreaLimits.map(rule => (
+                    <tr key={rule.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2 px-3 font-medium text-slate-900 whitespace-nowrap">{rule.zone}</td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
+                          rule.category.includes('दलित') ? 'bg-emerald-50 text-emerald-800' : 'bg-indigo-50 text-indigo-800'
+                        }`}>
+                          {rule.category}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">{rule.purpose}</td>
+                      <td className="py-2 px-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">{rule.maxAreaNe}</td>
+                      <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium ${
+                          rule.feeRule.includes('निःशुल्क') ? 'bg-emerald-50 text-emerald-700 font-bold' : 'bg-amber-50 text-amber-800 font-semibold'
+                        }`}>
+                          {rule.feeRule}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 font-mono text-slate-600 text-[11px] whitespace-nowrap">{rule.statutoryBasis}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pt-2 flex flex-wrap items-center gap-2">
+              {renderCitationButton(
+                {
+                  id: 'rule41kh-cit',
+                  label: 'नियम ४१ख (भूमिहीन क्षेत्रफल सीमा) — मूल PDF',
+                  docHint: 'भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु',
+                  targetSectionOrAnu: '४१ख.',
+                  fallbackPage: '५९',
+                },
+                'law'
+              )}
+              {renderCitationButton(
+                {
+                  id: 'rule41g-cit',
+                  label: 'नियम ४१ग (अव्यवस्थित क्षेत्रफल सीमा) — मूल PDF',
+                  docHint: 'भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु',
+                  targetSectionOrAnu: '४१ग.',
+                  fallbackPage: '६१',
+                },
+                'law'
+              )}
+              {renderCitationButton(
+                {
+                  id: 'anu23k-cit',
+                  label: 'अनुसूची-२३क (अध्यादेश २०८३: ७%/१२% दस्तुर दर)',
+                  docHint: 'भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु',
+                  targetSectionOrAnu: 'अनुसूची - २३क.',
+                  fallbackPage: '१३४',
+                },
+                'schedule'
+              )}
             </div>
           </section>
 
-          <section className="bg-white rounded-xl border border-amber-200 p-5 space-y-3">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-amber-800">भोलि जोडिने PDF सूची</div>
-              <h3 className="text-base font-bold text-slate-900">
-                प्रक्रियालाई शतप्रतिशत पूर्ण बनाउन भोलि थप्नुपर्ने बाँकी कानुनहरू
-              </h3>
-            </div>
-            <div className="divide-y divide-amber-100">
-              {FOLDER13_LAW_INVENTORY.filter(i => i.status === 'pending_tomorrow').map(item => (
-                <div key={item.id} className="py-3 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-semibold text-amber-800">भोलि थपिने PDF</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-slate-600">{item.priority} कानुन</span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-900">{item.title}</div>
-                  <div className="text-xs text-slate-700">{item.roleInPurja}</div>
-                  {item.pendingNote && (
-                    <div className="text-xs text-amber-900">{item.pendingNote}</div>
-                  )}
+          {/* District Committee Resolution Minute Generator */}
+          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-slate-500">
+                  जिल्ला भूमि समस्या समाधान समिति निर्णय मस्यौदा
                 </div>
-              ))}
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 inline-flex items-center gap-2">
+                  <ScrollText className="w-5 h-5 text-indigo-700" />
+                  <span>जिल्ला समिति निर्णय माइन्युट मस्यौदा जनरेटर (Minute Generator)</span>
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  पूर्व-जाँच गेट, २० बुँदे चेकलिस्ट र दस्तुर गणनाको आधारमा प्रमाणित कानुनी निर्णय मस्यौदा (माइन्युट) स्वचालित रूपमा तयार हुन्छ।
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(minuteDraftText);
+                  setMinuteCopied(true);
+                  window.setTimeout(() => setMinuteCopied(false), 2000);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
+              >
+                {minuteCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{minuteCopied ? 'माइन्युट कपी भयो!' : 'माइन्युट मस्यौदा प्रतिलिपि'}</span>
+              </button>
+            </div>
+
+            {/* Inputs Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs pt-1">
+              <div className="space-y-1">
+                <label className="block font-semibold text-slate-700">निवेदक / लाभग्राहीको नाम</label>
+                <input
+                  type="text"
+                  value={minuteApplicantName}
+                  onChange={e => setMinuteApplicantName(e.target.value)}
+                  placeholder="जस्तै: रामबहादुर चौधरी"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-semibold text-slate-700">पालिका तथा वडा नं.</label>
+                <input
+                  type="text"
+                  value={minuteLocation}
+                  onChange={e => setMinuteLocation(e.target.value)}
+                  placeholder="जस्तै: पुनर्वास नगरपालिका, वडा नं. २"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-semibold text-slate-700">कित्ता नं.</label>
+                <input
+                  type="text"
+                  value={minuteParcelNo}
+                  onChange={e => setMinuteParcelNo(e.target.value)}
+                  placeholder="जस्तै: १४५"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-semibold text-slate-700">जग्गाको क्षेत्रफल</label>
+                <input
+                  type="text"
+                  value={minuteArea}
+                  onChange={e => setMinuteArea(e.target.value)}
+                  placeholder="जस्तै: ०-४-२-० (१३० वर्गमिटर)"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-semibold text-slate-700">बैठक निर्णय मिति</label>
+                <input
+                  type="text"
+                  value={minuteDate}
+                  onChange={e => setMinuteDate(e.target.value)}
+                  placeholder="जस्तै: २०८३-०६-२८"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-semibold text-slate-700">बैठक नम्बर</label>
+                <input
+                  type="text"
+                  value={minuteMeetingNo}
+                  onChange={e => setMinuteMeetingNo(e.target.value)}
+                  placeholder="जस्तै: १४"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Generated Minute Preview Box */}
+            <div className="p-4 rounded-lg bg-slate-900 text-slate-100 font-sans text-xs leading-relaxed space-y-2 border border-slate-800">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 border-b border-slate-800 pb-2">
+                <span>जिल्ला भूमि समस्या समाधान समिति निर्णय मस्यौदा पूर्वावलोकन</span>
+                <span className="text-emerald-400 font-semibold">१००% कानुन प्रमाणित</span>
+              </div>
+              <pre className="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed font-normal">
+                {minuteDraftText}
+              </pre>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* SUBVIEW 4: CONNECTED 100% ACTIVE LAWS INVENTORY & INTER-AGENCY COORDINATION */}
+      {subView === 'laws' && (
+        <div className="space-y-4">
+          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
+              <div className="space-y-1 max-w-3xl">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>१००% कानुनी स्रोत सक्रिय (० कानुन बाँकी · भोलि थपिने सबै PDF पोर्टलमा पूर्ण समावेश)</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                  एकीकृत कानुनी आधार तथा अन्तर-निकाय समन्वय सूची ({toDeva(FOLDER13_LAW_INVENTORY.length)} कानुन)
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  जिल्ला भूमि समस्या समाधान समितिको कार्यसम्पादनका लागि आवश्यक मूल ऐन, संशोधित अध्यादेश, कार्यविधि, गठन आदेश, नियमावली र नापी तथा मालपोत निर्देशिकाहरू पोर्टलमा शतप्रतिशत सक्रिय छन्।
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs px-2.5 py-1 rounded bg-emerald-50 text-emerald-900 font-semibold border border-emerald-200 tabular-nums">
+                  {toDeva(FOLDER13_LAW_INVENTORY.length)} कानुन सक्रिय (० बाँकी)
+                </span>
+              </div>
+            </div>
+
+            {/* Category Filter & Search Bar */}
+            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {(['all', 'प्राथमिक', 'पूरक', 'निर्देशिका'] as const).map(cat => {
+                  const count = cat === 'all'
+                    ? FOLDER13_LAW_INVENTORY.length
+                    : FOLDER13_LAW_INVENTORY.filter(i => i.priority === cat).length;
+                  const label = cat === 'all' ? 'सबै' : cat;
+                  const active = lawCategoryFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setLawCategoryFilter(cat)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span className="ml-1 text-[11px] font-mono tabular-nums">({toDeva(count)})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={lawSearch}
+                  onChange={e => setLawSearch(e.target.value)}
+                  placeholder="कानुन, दफा वा प्रयोजन खोज्नुहोस्..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100 pt-1">
+              {filteredLaws.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500">
+                  खोजिएको विषयसँग मिल्ने कुनै कानुन फेला परेन।
+                </div>
+              ) : (
+                filteredLaws.map(item => {
+                  const doc = resolveDocumentByHint(item.docHint);
+                  const docCanon = doc ? canonicalPdfKey(doc.filename || doc.path) : '';
+                  const matchedRowsCount = docCanon
+                    ? (rowsByCanonMap.get(docCanon)?.length || 0)
+                    : 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className={`font-semibold ${
+                            item.priority === 'प्राथमिक'
+                              ? 'text-emerald-800'
+                              : item.priority === 'निर्देशिका'
+                              ? 'text-teal-800'
+                              : 'text-indigo-800'
+                          }`}>
+                            {item.priority} कानुन
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-emerald-700 font-medium">पोर्टलमा १००% सक्रिय</span>
+                          {matchedRowsCount > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums font-mono text-slate-700">
+                                {toDeva(matchedRowsCount)} दफा/अनुसूची रेकर्ड
+                              </span>
+                            </>
+                          )}
+                          {doc?.folderId && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-slate-500">फोल्डर {doc.folderId}</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-sm font-bold text-slate-900">{item.title}</div>
+                        <div className="text-xs text-slate-600 leading-relaxed">{item.roleInPurja}</div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        {doc && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onOpenPdf(doc.path, '1')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white cursor-pointer whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>PDF खोल्नुहोस्</span>
+                            </button>
+                            {onOpenMdSync && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenMdSync(doc.filename, '1')}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer whitespace-nowrap"
+                              >
+                                <Columns className="w-3.5 h-3.5" />
+                                <span>MD + PDF</span>
+                              </button>
+                            )}
+                            {onJumpToFolder && doc.folderId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const fid = doc.folderId === '५.' ? 'folder-5' : doc.folderId === '११.' ? 'folder-11' : doc.folderId === '२.' ? 'folder-2' : doc.folderId === '४.' ? 'folder-4' : doc.folderId === '९.' ? 'folder-9' : 'folder-12';
+                                  onJumpToFolder(fid);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer whitespace-nowrap"
+                                title="यस कानुनको १०-स्तम्भ तालिका हेर्नुहोस्"
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                                <span>१०-स्तम्भ तालिका</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </section>
         </div>

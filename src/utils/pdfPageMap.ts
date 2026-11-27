@@ -27,6 +27,16 @@ const USER_OFFSET_STORAGE_KEY = 'any_pdf_page_offsets_v1';
  */
 const BUILT_IN_RULES: Array<{ match: (key: string) => boolean; rule: PdfPageRule }> = [
   {
+    // Folder 10.2 / 12.10: कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७ (293 PDF pages; book p.1 starts at PDF p.6)
+    match: key => key.includes('गाउँब्लक क्षेत्रको नापजाँच'),
+    rule: {
+      toPhysicalOffset: 5,
+      printedOffset: -5,
+      frontMatterPages: 5,
+      noteNe: 'पृष्ठ १–५ आवरण/विषय-सूची हुन्; पुस्तक पृष्ठ १ वास्तविक PDF पृष्ठ ६ बाट सुरु हुन्छ।',
+    },
+  },
+  {
     // Folder 9 / 10 / 11: सुकुम्बासी समस्या समाधान आयोगका कार्यादेशको संगालो (172 PDF pages; data 1..164; cover+preface+TOC = 8 pages)
     match: key => key.includes('सुकुम्बासी समस्या समाधान आयोगका कार्यादेशको संगालो'),
     rule: {

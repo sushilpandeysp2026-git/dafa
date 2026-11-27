@@ -30,7 +30,8 @@ import {
   type CachedCollectionPayload,
 } from '../utils/indexedDbCache';
 
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours client cache to protect free Firestore quota
+const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours client cache for large dafa_summaries collection
+const PDF_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes client cache for lightweight pdf_summaries collection
 const IDB_PDF_CACHE_KEY = 'firestore_pdf_summaries_v1';
 const IDB_DAFA_CACHE_KEY = 'firestore_dafa_summaries_v1';
 const IDB_PDF_FALLBACK_KEY = 'fallback_pdf_summaries_v1';
@@ -309,7 +310,7 @@ export async function listAllCachedPdfSummaries(options?: {
     cachedIdb &&
     Array.isArray(cachedIdb.records) &&
     cachedIdb.records.length > 0 &&
-    Date.now() - cachedIdb.fetchedAt < CACHE_TTL_MS
+    Date.now() - cachedIdb.fetchedAt < PDF_CACHE_TTL_MS
   ) {
     return mergeByDocId(cachedIdb.records, fallbackRecords);
   }

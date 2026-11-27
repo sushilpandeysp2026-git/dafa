@@ -69,7 +69,7 @@ interface MasterSummaryHubModalProps {
   cachedDafaSummaries: StoredDafaSummaryRecord[];
   rawFirestorePdfSummaries?: StoredPdfSummaryRecord[];
   rawFirestoreDafaSummaries?: StoredDafaSummaryRecord[];
-  onRefreshStore: (forceRefresh?: boolean) => Promise<void>;
+  onRefreshStore: (forceRefresh?: boolean) => Promise<{ pdfsCount: number; dafasCount: number } | null | void>;
   onPdfSaved: (record: StoredPdfSummaryRecord) => void;
   onPdfsSaved?: (records: StoredPdfSummaryRecord[]) => void;
   onDafasSaved: (records: StoredDafaSummaryRecord[]) => void;
@@ -1974,12 +1974,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             <div className="bg-white rounded-lg border border-slate-200 px-2 py-1.5 flex items-center justify-between gap-1.5">
               <button
                 type="button"
-                onClick={() => void onRefreshStore(true)}
+                onClick={async () => {
+                  setStatusText('Firestore बाट सबै ताजा PDF र दफा सारांश रिकभर हुँदैछ...');
+                  await onRefreshStore(true);
+                  setStatusText('Firestore बाट ताजा सारांश सफलतापूर्वक रिकभर/लोड गरियो ✅');
+                }}
                 className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer"
-                title="Firestore बाट ताजा डाटा सिंक गर्नुहोस्"
+                title="Firestore बाट ताजा PDF र दफा सारांश रिकभर गर्नुहोस्"
               >
                 <RefreshCw className="w-3 h-3" />
-                <span>रिफ्रेस</span>
+                <span>रिकभर</span>
               </button>
               <button
                 type="button"

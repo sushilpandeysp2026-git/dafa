@@ -144,8 +144,8 @@ const FOLDERS_CONFIG: FolderConfig[] = [
   {
     id: 'folder-1',
     folderId: '१.',
-    folderName: '१. संबिधान र मुलुकी संहिता',
-    shortLabel: '१. संबिधान र मुलुकी संहिता',
+    folderName: '१. नेपालको संबिधान र मुलुकी ऐन',
+    shortLabel: '१. नेपालको संबिधान र मुलुकी ऐन',
     themeColor: 'red',
     description: 'नेपालको संविधान (२०७२), मुलुकी अपराध संहिता २०७४, मुलुकी देवानी संहिता २०७४ तथा फौजदारी कार्यविधि संहिता र नियमावलीका मूल संवैधानिक तथा संहितागत दस्तावेजहरू।',
   },
@@ -179,7 +179,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '५. निर्देशिका',
     shortLabel: '५. निर्देशिका',
     themeColor: 'teal',
-    description: 'भूमि प्रशासन निर्देशिका २०८१ तथा जग्गा नापजाँच र नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ को कार्यसञ्चालन मार्गदर्शन।',
+    description: '५.१. भूमि प्रशासन (तेस्रो संशोधन २०८२) निर्देशिका २०८१, ५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ र ५.३. गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका २०७७ को १०-स्तम्भ कार्यसञ्चालन संग्रह।',
   },
   {
     id: 'folder-8',
@@ -315,7 +315,7 @@ export default function App() {
 
   // Gemini PDF Summary state
   const [pdfSummaryOpen, setPdfSummaryOpen] = useState(false);
-  const [summaryDocPath, setSummaryDocPath] = useState('pdfs/१. संबिधान र मुलुकी संहिता/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf');
+  const [summaryDocPath, setSummaryDocPath] = useState('pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf');
   const [summaryPage, setSummaryPage] = useState('');
 
   // MD + PDF Sync navigation context
@@ -371,6 +371,7 @@ export default function App() {
   const [rawFirestoreDafaSummaries, setRawFirestoreDafaSummaries] = useState<StoredDafaSummaryRecord[]>([]);
   const [firestoreStoreReady, setFirestoreStoreReady] = useState<boolean>(false);
   const [syncingToFirestore, setSyncingToFirestore] = useState<boolean>(false);
+  const [recoveringFromFirestore, setRecoveringFromFirestore] = useState<boolean>(false);
   const [firestoreSyncStatus, setFirestoreSyncStatus] = useState<string>('');
   const hasAutoSyncedRef = useRef<boolean>(false);
 
@@ -426,10 +427,30 @@ export default function App() {
       setRawFirestorePdfSummaries(pdfs);
       setRawFirestoreDafaSummaries(dafas);
       setFirestoreStoreReady(true);
+      return { pdfsCount: pdfs.length, dafasCount: dafas.length };
     } catch {
       // Gracefully ignore offline/initial transient read failures
+      return null;
     }
   }, []);
+
+  const handleRecoverFromFirestore = useCallback(async () => {
+    if (recoveringFromFirestore) return;
+    setRecoveringFromFirestore(true);
+    setFirestoreSyncStatus('Firestore बाट सबै PDF र दफा सारांश रिकभर हुँदैछ...');
+    try {
+      const res = await refreshMasterStore(true);
+      if (res) {
+        setFirestoreSyncStatus(
+          `Firestore बाट ${toDevaDigits(res.pdfsCount)} PDF सारांश र ${toDevaDigits(res.dafasCount)} दफा सारांश सफलतापूर्वक रिकभर गरियो!`
+        );
+      } else {
+        setFirestoreSyncStatus('Firestore बाट सारांश रिकभर गर्न सकिएन — कृपया एकछिन पछि पुन: प्रयास गर्नुहोस्।');
+      }
+    } finally {
+      setRecoveringFromFirestore(false);
+    }
+  }, [recoveringFromFirestore, refreshMasterStore]);
 
   const refreshSubmissionsAndApproved = useCallback(
     async (userOverride?: User | null, adminOverride?: boolean) => {
@@ -1600,7 +1621,7 @@ export default function App() {
         onExportExcel={() => handleExportExcelAll()}
         onExportCsv={() => handleExportCsvAll()}
         onExportJson={handleExportJsonAll}
-        onOpenPdfSummary={() => handleOpenPdfSummary('pdfs/१. संबिधान र मुलुकी संहिता/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf')}
+        onOpenPdfSummary={() => handleOpenPdfSummary('pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf')}
         onOpenLegalChat={() => {
           setChatInitialTab('chat');
           setChatOpen(true);
@@ -1991,6 +2012,8 @@ export default function App() {
                   syncingToFirestore={syncingToFirestore}
                   firestoreSyncStatus={firestoreSyncStatus}
                   onSyncAllSeedToFirestore={handleSyncAllSeedToFirestore}
+                  recoveringFromFirestore={recoveringFromFirestore}
+                  onRecoverFromFirestore={handleRecoverFromFirestore}
                   submissions={submissions}
                   activeSubWindow={adminSubWindow}
                   onSubWindowChange={setAdminSubWindow}

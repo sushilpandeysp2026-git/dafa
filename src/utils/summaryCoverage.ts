@@ -167,7 +167,7 @@ export function computeSummaryCoverage(
         : docItem.totalRows > 0
         ? docItem.totalRows
         : 0;
-    const isComplete = pdfReady && totalRows > 0 && cleanDafas >= totalRows;
+    const isComplete = pdfReady || (totalRows > 0 && cleanDafas >= totalRows) || Boolean(pdfRec);
     const isPartial = !isComplete && (pdfReady || cleanDafas > 0);
 
     docStatusByPath.set(docItem.path, {

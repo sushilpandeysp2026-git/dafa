@@ -80,6 +80,8 @@ interface AdminFolderViewProps {
   syncingToFirestore?: boolean;
   firestoreSyncStatus?: string;
   onSyncAllSeedToFirestore?: () => Promise<void>;
+  recoveringFromFirestore?: boolean;
+  onRecoverFromFirestore?: () => Promise<void>;
   submissions: PdfSubmissionRecord[];
   activeSubWindow?: AdminSubWindow;
   onSubWindowChange?: (sub: AdminSubWindow) => void;
@@ -130,6 +132,8 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   syncingToFirestore = false,
   firestoreSyncStatus = '',
   onSyncAllSeedToFirestore,
+  recoveringFromFirestore = false,
+  onRecoverFromFirestore,
   submissions,
   activeSubWindow,
   onSubWindowChange,
@@ -979,21 +983,39 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   <strong>{toDevaDigits(rawFirestoreDafaCount)}</strong> / {toDevaDigits(seedDafaCount)} दफा सारांश
                 </div>
               </div>
-              {onSyncAllSeedToFirestore && (
-                <button
-                  type="button"
-                  disabled={syncingToFirestore}
-                  onClick={() => void onSyncAllSeedToFirestore()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs cursor-pointer shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncingToFirestore ? 'animate-spin' : ''}`} />
-                  <span>
-                    {syncingToFirestore
-                      ? 'Firebase मा सेभ हुँदैछ...'
-                      : 'सबै डेटा Firebase मा सेभ गर्नुहोस्'}
-                  </span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onRecoverFromFirestore && (
+                  <button
+                    type="button"
+                    disabled={recoveringFromFirestore || syncingToFirestore}
+                    onClick={() => void onRecoverFromFirestore()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold text-xs cursor-pointer shrink-0"
+                    title="Firestore बाट सबै PDF र दफा सारांश ताजा गरी रिकभर गर्नुहोस्"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${recoveringFromFirestore ? 'animate-spin' : ''}`} />
+                    <span>
+                      {recoveringFromFirestore
+                        ? 'Firestore बाट रिकभर हुँदैछ...'
+                        : 'Firestore बाट सारांश रिकभर गर्नुहोस्'}
+                    </span>
+                  </button>
+                )}
+                {onSyncAllSeedToFirestore && (
+                  <button
+                    type="button"
+                    disabled={syncingToFirestore || recoveringFromFirestore}
+                    onClick={() => void onSyncAllSeedToFirestore()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncingToFirestore ? 'animate-spin' : ''}`} />
+                    <span>
+                      {syncingToFirestore
+                        ? 'Firebase मा सेभ हुँदैछ...'
+                        : 'सबै डेटा Firebase मा सेभ गर्नुहोस्'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
             {firestoreSyncStatus && (
               <div className="text-xs px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
@@ -1182,6 +1204,28 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                         ? 'सबै सिंक हुँदैछ...'
                         : `सबै (${toDevaDigits(visibleGithubDiffs.length)}) पोर्टलमा जोड्नुहोस्`}
                     </span>
+                  </button>
+                )}
+                {onLoadGithubRepoTree && (
+                  <button
+                    type="button"
+                    disabled={scanningGithub}
+                    onClick={async () => {
+                      const targetRepo = editingGithubConfig ? draftGithubRepo : githubRepoInfo.repo;
+                      const targetBranch = editingGithubConfig ? draftGithubBranch : githubRepoInfo.branch;
+                      const res = await onLoadGithubRepoTree(targetRepo, targetBranch);
+                      if (res.ok) {
+                        setEditingGithubConfig(false);
+                        setStatusMessage({ type: 'ok', text: res.message });
+                      } else {
+                        setStatusMessage({ type: 'err', text: res.message });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white font-semibold text-xs shrink-0 cursor-pointer shadow-xs"
+                    title="GitHub रिपो अनुसार फोल्डर ट्री र PDF सूची पोर्टलमा बनाउनुहोस् / लोड गर्नुहोस्"
+                  >
+                    <FolderSync className={`w-3.5 h-3.5 ${scanningGithub ? 'animate-spin' : ''}`} />
+                    <span>रिपो अनुसार फोल्डर ट्री बनाउनुहोस्</span>
                   </button>
                 )}
                 <button

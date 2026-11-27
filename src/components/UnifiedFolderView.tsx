@@ -889,15 +889,36 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
               · {toDevaNum(filteredRows.length)} रेकर्ड
             </span>
           </div>
-          <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
-            <span>कुनै पनि रो-मा क्लिक गरेर १० स्तम्भ मोडलमा विस्तृत विवरण हेर्नुहोस्</span>
+          <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
+            <button
+              onClick={async () => {
+                const { exportToCsv } = await import('../utils/exportUtils');
+                exportToCsv(filteredRows, `${exportBaseName}_१०-स्तम्भ.csv`);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
+              title="१०-स्तम्भ तालिका CSV डाउनलोड"
+            >
+              <Download className="w-3.5 h-3.5 text-blue-600" />
+              <span>CSV</span>
+            </button>
+            <button
+              onClick={async () => {
+                const { exportToExcel } = await import('../utils/exportUtils');
+                exportToExcel(filteredRows, `${exportBaseName}_१०-स्तम्भ.xlsx`);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
+              title="१०-स्तम्भ तालिका Excel डाउनलोड"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Excel</span>
+            </button>
             {(selectedDoc !== 'all' || selectedSubfolder !== 'all' || searchTerm || typeFilter !== 'all') && (
               <button
                 onClick={handleClearFilters}
                 className="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
-                <span>सबै रिसेट गर्नुहोस्</span>
+                <span>रिसेट</span>
               </button>
             )}
             <FontSizeControls variant="light" />

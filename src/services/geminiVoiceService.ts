@@ -253,11 +253,11 @@ export async function generateSpeechTtsWithGemini(
 
 const FOLDER_GUIDE = `
 Available Portal Folders & Views:
-- folder-1 (folderId "१."): १. संबिधान र मुलुकी संहिता (Constitution 2072, Muluki Criminal/Civil Codes)
+- folder-1 (folderId "१."): १. नेपालको संबिधान र मुलुकी ऐन (Constitution 2072, Muluki Criminal/Civil Codes)
 - folder-2 (folderId "२."): २. ऐन (Land Measurement Act 2019, Land Act 2021, Land Use Act 2076, Malpot Act 2034)
 - folder-3 (folderId "३."): ३. अध्यादेश (Ordinances 2083: Land-related Ordinance 2083-06-27, Forest Ordinance 2083-06-27)
 - folder-4 (folderId "४."): ४. नियमावली (Ukhada Rules 2021, Survey Rules 2058, Land Use Rules 2079, Malpot Rules 2036)
-- folder-5 (folderId "५."): ५. निर्देशिका (Land Administration Directive 2081, Map/Sresta Update Directive 2081)
+- folder-5 (folderId "५."): ५. निर्देशिका (Land Administration Directive 2081)
 - folder-8 (folderId "८."): ८. अख्तियार दुरुपयोग अनुसन्धान आयोग (CIAA & Anti-Corruption Act 2059)
 - folder-9 (folderId "९."): ९. भुमि समस्या समाधान समिति (Land Commission Formation Order, Land Distribution Procedure 2083, Lagat Directive, Identification Standards, Pending Work Procedure)
 - folder-10 (folderId "१०."): १०. कानुनी संगालो (Historical Commission Orders)

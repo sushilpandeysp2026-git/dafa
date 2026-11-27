@@ -87,7 +87,9 @@ export function stripDocPrefix(name: string): string {
  */
 export function canonicalPdfKey(nameOrPath: string): string {
   const base = (nameOrPath || '').split('/').pop() || '';
-  return stripDocPrefix(base.normalize('NFKC')).toLowerCase();
+  return stripDocPrefix(base.normalize('NFKC'))
+    .replace(/अनसुूची/g, 'अनुसूची')
+    .toLowerCase();
 }
 
 /**
