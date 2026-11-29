@@ -54,13 +54,13 @@ export interface SmartSearchWithUserKeyResponse {
   internetWarning?: string;
 }
 
-interface ClientAttemptConfig {
+export interface ClientAttemptConfig {
   vertexai: boolean;
   model: string;
   thinkingLevel?: ThinkingLevel;
 }
 
-function createUserGeminiClient(
+export function createUserGeminiClient(
   apiKey: string,
   timeoutMs = 18_000,
   vertexai = false
@@ -78,7 +78,7 @@ function createUserGeminiClient(
   });
 }
 
-function getClientAttemptsForKey(
+export function getClientAttemptsForKey(
   apiKey: string,
   preferredVertexai?: boolean,
   preferredModel?: string
@@ -120,7 +120,7 @@ function stripQuotaBoilerplate(text: string): string {
     .trim();
 }
 
-function sanitizeGoogleErrorDetail(rawMsg: string): string {
+export function sanitizeGoogleErrorDetail(rawMsg: string): string {
   const cleaned = String(rawMsg || '')
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[KEY]')
     .replace(/AQ\.[0-9A-Za-z_.-]{10,}/g, '[KEY]');
@@ -217,7 +217,7 @@ function extractGroundingDetails(response: any): {
   return { groundingSources, searchQueries };
 }
 
-function parseApiErrorMessage(
+export function parseApiErrorMessage(
   err: any,
   context?: { isExpressAqKey?: boolean; useGoogleSearch?: boolean; failuresSummary?: string }
 ): { status: number; messageNe: string } {
@@ -287,7 +287,7 @@ function parseApiErrorMessage(
   };
 }
 
-function pickHigherPriorityError(prev: any, next: any): any {
+export function pickHigherPriorityError(prev: any, next: any): any {
   if (!prev) return next;
   const prevStatus = typeof prev?.status === 'number' ? prev.status : 500;
   if (prevStatus === 429 || prevStatus === 403) {

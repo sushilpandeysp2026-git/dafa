@@ -284,10 +284,13 @@ export async function getCachedPdfSummary(
   }
 }
 
+let pdfSyncInFlight: Promise<StoredPdfSummaryRecord[]> | null = null;
+let dafaSyncInFlight: Promise<StoredDafaSummaryRecord[]> | null = null;
+
 export async function listAllCachedPdfSummaries(options?: {
   forceRefresh?: boolean;
+  onBackgroundUpdate?: (records: StoredPdfSummaryRecord[]) => void;
 }): Promise<StoredPdfSummaryRecord[]> {
-  const path = 'pdf_summaries';
   let fallbackRecords: StoredPdfSummaryRecord[] = [];
   try {
     const idbFallback = await idbGet<StoredPdfSummaryRecord[]>(IDB_PDF_FALLBACK_KEY);
@@ -305,54 +308,62 @@ export async function listAllCachedPdfSummaries(options?: {
   }
 
   const cachedIdb = await idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY);
-  if (
-    !options?.forceRefresh &&
-    cachedIdb &&
-    Array.isArray(cachedIdb.records) &&
-    cachedIdb.records.length > 0 &&
-    Date.now() - cachedIdb.fetchedAt < PDF_CACHE_TTL_MS
-  ) {
-    return mergeByDocId(cachedIdb.records, fallbackRecords);
+  const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records) && cachedIdb.records.length > 0);
+  const isFresh = Boolean(hasCached && cachedIdb && Date.now() - cachedIdb.fetchedAt < PDF_CACHE_TTL_MS);
+
+  const runRemoteSync = async (): Promise<StoredPdfSummaryRecord[]> => {
+    if (pdfSyncInFlight) return pdfSyncInFlight;
+    pdfSyncInFlight = (async () => {
+      try {
+        const q = query(collection(db, 'pdf_summaries'), where('isPublic', '==', true));
+        const snap = await getDocs(q);
+        const results = snap.docs.map(d => d.data() as StoredPdfSummaryRecord);
+        await idbSet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY, {
+          records: results,
+          fetchedAt: Date.now(),
+        });
+        const merged = mergeByDocId(results, fallbackRecords);
+        try {
+          if (typeof window !== 'undefined' && merged.length > 0 && merged.length < 300) {
+            window.sessionStorage.setItem('cached_firestore_pdf_summaries', JSON.stringify(merged));
+          }
+        } catch {
+          // ignore
+        }
+        return merged;
+      } catch (error) {
+        console.warn('[Firestore] pdf_summaries sync skipped/fallback:', error);
+        if (hasCached && cachedIdb?.records) {
+          return mergeByDocId(cachedIdb.records, fallbackRecords);
+        }
+        try {
+          const local =
+            typeof window !== 'undefined'
+              ? window.sessionStorage.getItem('cached_firestore_pdf_summaries')
+              : null;
+          if (local) return mergeByDocId(JSON.parse(local), fallbackRecords);
+        } catch {
+          // ignore
+        }
+        return fallbackRecords;
+      } finally {
+        pdfSyncInFlight = null;
+      }
+    })();
+    return pdfSyncInFlight;
+  };
+
+  if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
+    const immediate = mergeByDocId(cachedIdb.records, fallbackRecords);
+    if (!isFresh) {
+      void runRemoteSync().then(fresh => {
+        if (fresh.length > 0) options?.onBackgroundUpdate?.(fresh);
+      });
+    }
+    return immediate;
   }
 
-  try {
-    const q = query(collection(db, 'pdf_summaries'), where('isPublic', '==', true));
-    const snap = await getDocs(q);
-    const results = snap.docs.map(d => d.data() as StoredPdfSummaryRecord);
-    await idbSet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY, {
-      records: results,
-      fetchedAt: Date.now(),
-    });
-    const merged = mergeByDocId(results, fallbackRecords);
-    try {
-      if (typeof window !== 'undefined' && merged.length > 0 && merged.length < 300) {
-        window.sessionStorage.setItem('cached_firestore_pdf_summaries', JSON.stringify(merged));
-      }
-    } catch {
-      // ignore sessionStorage quota limits
-    }
-    return merged;
-  } catch (error) {
-    if (isFirestoreQuotaError(error)) {
-      console.warn('[Firestore Quota Fallback] pdf_summaries read quota reached limit for today.');
-      if (cachedIdb?.records && cachedIdb.records.length > 0) {
-        return mergeByDocId(cachedIdb.records, fallbackRecords);
-      }
-      try {
-        const local =
-          typeof window !== 'undefined'
-            ? window.sessionStorage.getItem('cached_firestore_pdf_summaries')
-            : null;
-        if (local) {
-          return mergeByDocId(JSON.parse(local), fallbackRecords);
-        }
-      } catch {
-        // ignore
-      }
-      return fallbackRecords;
-    }
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
+  return runRemoteSync();
 }
 
 export async function savePdfSummaryToFirestore(params: {
@@ -557,8 +568,8 @@ export async function getCachedDafaSummary(
 
 export async function listAllCachedDafaSummaries(options?: {
   forceRefresh?: boolean;
+  onBackgroundUpdate?: (records: StoredDafaSummaryRecord[]) => void;
 }): Promise<StoredDafaSummaryRecord[]> {
-  const path = 'dafa_summaries';
   let fallbackRecords: StoredDafaSummaryRecord[] = [];
   try {
     const idbFallback = await idbGet<StoredDafaSummaryRecord[]>(IDB_DAFA_FALLBACK_KEY);
@@ -570,44 +581,54 @@ export async function listAllCachedDafaSummaries(options?: {
   }
 
   const cachedIdb = await idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY);
-  if (
-    !options?.forceRefresh &&
-    cachedIdb &&
-    Array.isArray(cachedIdb.records) &&
-    cachedIdb.records.length > 0 &&
-    Date.now() - cachedIdb.fetchedAt < CACHE_TTL_MS
-  ) {
-    return mergeByDocId(cachedIdb.records, fallbackRecords);
+  const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records) && cachedIdb.records.length > 0);
+  const isFresh = Boolean(hasCached && cachedIdb && Date.now() - cachedIdb.fetchedAt < CACHE_TTL_MS);
+
+  const runRemoteSync = async (): Promise<StoredDafaSummaryRecord[]> => {
+    if (dafaSyncInFlight) return dafaSyncInFlight;
+    dafaSyncInFlight = (async () => {
+      try {
+        const q = query(collection(db, 'dafa_summaries'), where('isPublic', '==', true));
+        const snap = await getDocs(q);
+        const results = snap.docs.map(d => d.data() as StoredDafaSummaryRecord);
+        await idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
+          records: results,
+          fetchedAt: Date.now(),
+        });
+        return mergeByDocId(results, fallbackRecords);
+      } catch (error) {
+        console.warn('[Firestore] dafa_summaries sync skipped/fallback:', error);
+        if (hasCached && cachedIdb?.records) {
+          return mergeByDocId(cachedIdb.records, fallbackRecords);
+        }
+        try {
+          const local =
+            typeof window !== 'undefined'
+              ? window.sessionStorage.getItem('cached_firestore_dafa_summaries')
+              : null;
+          if (local) return mergeByDocId(JSON.parse(local), fallbackRecords);
+        } catch {
+          // ignore
+        }
+        return fallbackRecords;
+      } finally {
+        dafaSyncInFlight = null;
+      }
+    })();
+    return dafaSyncInFlight;
+  };
+
+  if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
+    const immediate = mergeByDocId(cachedIdb.records, fallbackRecords);
+    if (!isFresh) {
+      void runRemoteSync().then(fresh => {
+        if (fresh.length > 0) options?.onBackgroundUpdate?.(fresh);
+      });
+    }
+    return immediate;
   }
 
-  try {
-    const q = query(collection(db, 'dafa_summaries'), where('isPublic', '==', true));
-    const snap = await getDocs(q);
-    const results = snap.docs.map(d => d.data() as StoredDafaSummaryRecord);
-    await idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
-      records: results,
-      fetchedAt: Date.now(),
-    });
-    return mergeByDocId(results, fallbackRecords);
-  } catch (error) {
-    if (isFirestoreQuotaError(error)) {
-      console.warn('[Firestore] dafa_summaries read quota reached limit for today.');
-      if (cachedIdb?.records && cachedIdb.records.length > 0) {
-        return mergeByDocId(cachedIdb.records, fallbackRecords);
-      }
-      try {
-        const local =
-          typeof window !== 'undefined'
-            ? window.sessionStorage.getItem('cached_firestore_dafa_summaries')
-            : null;
-        if (local) return mergeByDocId(JSON.parse(local), fallbackRecords);
-      } catch {
-        // ignore
-      }
-      return fallbackRecords;
-    }
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
+  return runRemoteSync();
 }
 
 function toFirestoreTimestamp(val: unknown): Timestamp | null {

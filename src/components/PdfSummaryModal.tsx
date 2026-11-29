@@ -20,6 +20,9 @@ import {
   Database,
   LogIn,
   Globe,
+  KeyRound,
+  EyeOff,
+  CheckCircle2,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -37,6 +40,7 @@ import {
   savePdfSummaryAcrossFoldersToFirestore,
 } from '../services/firestoreSummaryStore';
 import { safeFetchJson } from '../utils/safeFetchJson';
+import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
   isDirtyOrIncompletePdfRecord,
   sanitizePdfSummaryResult,
@@ -156,6 +160,16 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
   const [savedToStore, setSavedToStore] = useState<boolean>(false);
   const [summarySource, setSummarySource] = useState<'firestore' | 'gemini' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const {
+    userApiKey,
+    keyStatus,
+    keyMessage,
+    verifiedMeta,
+    isKeyValid,
+    setUserApiKey,
+    checkApiKey,
+  } = useUserGeminiKeySession();
+  const [showKeyText, setShowKeyText] = useState<boolean>(false);
   const [result, setResult] = useState<PdfSummaryResult | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -323,9 +337,24 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
         }
       }
 
+      const isAuthorizedAdmin = Boolean(isAdminOrOwner && currentUser && isAuthorizedMasterUser(currentUser));
+      if (!isKeyValid && !isAuthorizedAdmin) {
+        setErrorMsg(
+          'नयाँ AI PDF सारांश तयार गर्न वा विशेष प्रश्न सोध्न कृपया माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। मास्टर स्टोरमा पहिले नै उपलब्ध सारांश हेर्न Key चाहिँदैन।'
+        );
+        setLoading(false);
+        return;
+      }
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (!isKeyValid && isAuthorizedAdmin && currentUser) {
+        const idToken = await currentUser.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
+
       const { ok, data } = await safeFetchJson('/api/gemini/summarize-pdf', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           pdfPath: selectedPath,
           mode,
@@ -333,6 +362,13 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
           startPage: parsedStart,
           endPage: parsedEnd,
           customQuestion: customQuestion.trim() || undefined,
+          ...(isKeyValid
+            ? {
+                userApiKey: userApiKey.trim(),
+                preferredModel: verifiedMeta.model,
+                preferredVertexai: verifiedMeta.vertexai,
+              }
+            : {}),
         }),
       });
       if (!ok || !data.success || !data.summary) {
@@ -638,6 +674,56 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
               )}
             </button>
           </div>
+
+          {!isKeyValid && !(isAdminOrOwner && isAuthorizedMasterUser(currentUser)) && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
+              <span className="inline-flex items-center gap-1 font-bold text-slate-700 text-[11px]">
+                <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>नयाँ AI सारांश वा प्रश्नका लागि आफ्नो Gemini Key:</span>
+              </span>
+              <div className="relative flex-1 min-w-[180px] max-w-xs">
+                <input
+                  type={showKeyText ? 'text' : 'password'}
+                  value={userApiKey}
+                  onChange={e => setUserApiKey(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void checkApiKey().then(ok => {
+                        if (ok) setErrorMsg('');
+                      });
+                    }
+                  }}
+                  placeholder="AIza... वा AQ...."
+                  className="w-full pl-2.5 pr-7 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKeyText(v => !v)}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Key देखाउनुहोस्"
+                >
+                  {showKeyText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={keyStatus === 'checking' || !userApiKey.trim()}
+                onClick={() =>
+                  void checkApiKey().then(ok => {
+                    if (ok) setErrorMsg('');
+                  })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{keyStatus === 'checking' ? '...' : 'Check'}</span>
+              </button>
+              {keyStatus === 'invalid' && keyMessage && (
+                <span className="text-[11px] text-rose-700 font-semibold">{keyMessage}</span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Body */}

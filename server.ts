@@ -107,6 +107,31 @@ app.post('/api/pdf-submissions/upload', express.json({ limit: '38mb' }), async (
   }
 });
 
+// Dedicated 10mb JSON limit for Gemini voice audio transcription BEFORE global 2mb middleware
+app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, res) => {
+  try {
+    const {
+      audioBase64,
+      mimeType,
+      preferredLanguage,
+      userApiKey,
+      preferredModel,
+      preferredVertexai,
+    } = req.body || {};
+    const result = await transcribeAudioWithGemini(
+      String(audioBase64 || ''),
+      mimeType ? String(mimeType) : undefined,
+      preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
+      userApiKey ? String(userApiKey) : undefined,
+      preferredModel ? String(preferredModel) : undefined,
+      typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined
+    );
+    res.json({ success: true, text: result.transcript, language: result.language });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'अडियो ट्रान्सक्राइब गर्न असफल भयो।');
+  }
+});
+
 app.use(express.json({ limit: '2mb' }));
 
 // 0. Gemini Multi-Key Pool Status (counts only, zero secret values)
@@ -189,10 +214,43 @@ function sendGeminiErrorJson(res: express.Response, err: any, fallbackMessage: s
   });
 }
 
+async function resolveSummaryAuth(
+  req: express.Request,
+  userApiKeyRaw: unknown
+): Promise<{ userApiKey?: string; allowServerKey: boolean }> {
+  const userApiKey = userApiKeyRaw ? String(userApiKeyRaw).trim() : '';
+  if (userApiKey.length >= 15 && !userApiKey.startsWith('MY_GEMINI_API_KEY')) {
+    return { userApiKey, allowServerKey: false };
+  }
+  if (req.headers.authorization) {
+    try {
+      const user = await verifyBearerFirebaseUser(req.headers.authorization);
+      if (user?.isAdminOrOwner) {
+        return { allowServerKey: true };
+      }
+    } catch {
+      // ignore invalid auth token; visitor error below handles it
+    }
+  }
+  return { allowServerKey: false };
+}
+
 // 1. Gemini AI PDF Summary Endpoint
 app.post('/api/gemini/summarize-pdf', async (req, res) => {
   try {
-    const { pdfPath, mode, language, startPage, endPage, customQuestion, useFastFallback } = req.body || {};
+    const {
+      pdfPath,
+      mode,
+      language,
+      startPage,
+      endPage,
+      customQuestion,
+      useFastFallback,
+      userApiKey,
+      preferredModel,
+      preferredVertexai,
+    } = req.body || {};
+    const auth = await resolveSummaryAuth(req, userApiKey);
     const summary = await summarizePdfWithGemini({
       pdfPath: String(pdfPath || ''),
       mode,
@@ -201,6 +259,11 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
       endPage: endPage ? parseInt(String(endPage), 10) : undefined,
       customQuestion: customQuestion ? String(customQuestion) : undefined,
       useFastFallback: Boolean(useFastFallback),
+      userApiKey: auth.userApiKey,
+      preferredModel: preferredModel ? String(preferredModel) : undefined,
+      preferredVertexai:
+        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+      allowServerKey: auth.allowServerKey,
     });
     res.json({ success: true, summary });
   } catch (err: any) {
@@ -211,11 +274,26 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
 // 3. Gemini AI Batch Dafa Summary Endpoint
 app.post('/api/gemini/summarize-dafas', async (req, res) => {
   try {
-    const { pdfPath, items, useFastFallback } = req.body || {};
+    const {
+      pdfPath,
+      items,
+      useFastFallback,
+      userApiKey,
+      preferredModel,
+      preferredVertexai,
+    } = req.body || {};
+    const auth = await resolveSummaryAuth(req, userApiKey);
     const results = await summarizeDafasBatchWithGemini(
       String(pdfPath || ''),
       items || [],
-      Boolean(useFastFallback)
+      Boolean(useFastFallback),
+      {
+        userApiKey: auth.userApiKey,
+        preferredModel: preferredModel ? String(preferredModel) : undefined,
+        preferredVertexai:
+          typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+        allowServerKey: auth.allowServerKey,
+      }
     );
     res.json({ success: true, results });
   } catch (err: any) {
@@ -236,16 +314,29 @@ app.post('/api/_maintenance/repair-titles', async (req, res) => {
   }
 });
 
-// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (with task-based model selection + paid-to-free fallback)
+// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (strictly requires user's own Gemini API key)
 app.post('/api/gemini/chat', async (req, res) => {
   try {
-    const { history, message, taskMode, enableSearch, activeContext } = req.body || {};
+    const {
+      history,
+      message,
+      taskMode,
+      enableSearch,
+      activeContext,
+      userApiKey,
+      preferredModel,
+      preferredVertexai,
+    } = req.body || {};
     const result = await chatWithLegalAssistant({
       history: Array.isArray(history) ? history : [],
       message: String(message || ''),
       taskMode,
       enableSearch: Boolean(enableSearch),
       activeContext,
+      userApiKey: userApiKey ? String(userApiKey) : undefined,
+      preferredModel: preferredModel ? String(preferredModel) : undefined,
+      preferredVertexai:
+        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
     });
     res.json({ success: true, ...result });
   } catch (err: any) {
@@ -253,13 +344,23 @@ app.post('/api/gemini/chat', async (req, res) => {
   }
 });
 
-// 3c. Gemini Google Search Grounding Endpoint (gemini-4-hydrogen + googleSearch tool)
+// 3c. Gemini Google Search Grounding Endpoint (strictly requires user's own Gemini API key)
 app.post('/api/gemini/search-grounding', async (req, res) => {
   try {
-    const { query, contextTitle } = req.body || {};
+    const {
+      query,
+      contextTitle,
+      userApiKey,
+      preferredModel,
+      preferredVertexai,
+    } = req.body || {};
     const result = await searchLegalUpdatesWithGrounding({
       query: String(query || ''),
       contextTitle: contextTitle ? String(contextTitle) : undefined,
+      userApiKey: userApiKey ? String(userApiKey) : undefined,
+      preferredModel: preferredModel ? String(preferredModel) : undefined,
+      preferredVertexai:
+        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
     });
     res.json({ success: true, ...result });
   } catch (err: any) {
@@ -267,26 +368,17 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
   }
 });
 
-// 3d. Voice STT Transcription Endpoint (gemini-3.5-transcribe with 10mb audio allowance)
-app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, res) => {
-  try {
-    const { audioBase64, mimeType, preferredLanguage, userApiKey } = req.body || {};
-    const result = await transcribeAudioWithGemini(
-      String(audioBase64 || ''),
-      mimeType ? String(mimeType) : undefined,
-      preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
-      userApiKey ? String(userApiKey) : undefined
-    );
-    res.json({ success: true, text: result.transcript, language: result.language });
-  } catch (err: any) {
-    sendGeminiErrorJson(res, err, 'अडियो ट्रान्सक्राइब गर्न असफल भयो।');
-  }
-});
-
-// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-lite-tts)
+// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-lite-tts, user key only)
 app.post('/api/gemini/tts', async (req, res) => {
   try {
-    const { text, style, language, voiceName, userApiKey } = req.body || {};
+    const {
+      text,
+      style,
+      language,
+      voiceName,
+      userApiKey,
+      preferredVertexai,
+    } = req.body || {};
     const allowedVoices = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
     const safeVoice = allowedVoices.includes(String(voiceName || ''))
       ? (voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
@@ -296,6 +388,8 @@ app.post('/api/gemini/tts', async (req, res) => {
       voiceName: safeVoice,
       style: style ? String(style) : undefined,
       userApiKey: userApiKey ? String(userApiKey) : undefined,
+      preferredVertexai:
+        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
     });
     res.json({ success: true, audioBase64 });
   } catch (err: any) {
@@ -303,15 +397,25 @@ app.post('/api/gemini/tts', async (req, res) => {
   }
 });
 
-// 3f. Voice Command Intent Parser Endpoint (gemini-4-hydrogen)
+// 3f. Voice Command Intent Parser Endpoint (user key only)
 app.post('/api/gemini/voice-command', async (req, res) => {
   try {
-    const { transcript, activeContext, preferredLanguage, userApiKey } = req.body || {};
+    const {
+      transcript,
+      activeContext,
+      preferredLanguage,
+      userApiKey,
+      preferredModel,
+      preferredVertexai,
+    } = req.body || {};
     const result = await parseVoiceCommandWithGemini({
       transcript: String(transcript || ''),
       preferredLanguage:
         preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
       userApiKey: userApiKey ? String(userApiKey) : undefined,
+      preferredModel: preferredModel ? String(preferredModel) : undefined,
+      preferredVertexai:
+        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
       activeContext,
     });
     res.json({ success: true, ...result });
@@ -320,13 +424,15 @@ app.post('/api/gemini/voice-command', async (req, res) => {
   }
 });
 
-// 3g. Folder 11 Intelligence & Grounding Research Endpoint
+// 3g. Folder 11 Intelligence & Grounding Research Endpoint (user key only)
 app.post('/api/gemini/folder11-research', async (req, res) => {
   try {
-    const { userApiKey, existingPdfs } = req.body || {};
+    const { userApiKey, existingPdfs, preferredModel, preferredVertexai } = req.body || {};
     const result = await runFolder11ResearchWithGemini(
       userApiKey ? String(userApiKey) : undefined,
-      Array.isArray(existingPdfs) ? existingPdfs.map(x => String(x || '')) : []
+      Array.isArray(existingPdfs) ? existingPdfs.map(x => String(x || '')) : [],
+      preferredModel ? String(preferredModel) : undefined,
+      typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined
     );
     res.json({ success: true, result });
   } catch (err: any) {

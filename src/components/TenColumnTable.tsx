@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import {
   Search, Eye, ArrowUpRight, Copy, Check, ChevronDown, ChevronRight,
   Download, FileSpreadsheet, RefreshCw, Folder, Columns3,
@@ -24,10 +24,12 @@ import { FontSizeScope } from '../context/FontSizeContext';
 import { AdSlot } from './AdSlot';
 import {
   buildRowSummarySearchText,
+  deduplicateRowsCanonical,
   extractMatchedSummarySnippet,
   hasSummaryMatch,
-  matchesSmartLegalRow,
-  scoreLegalRowMatch,
+  matchesPreparedLegalRow,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
@@ -86,6 +88,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
   isAdminOrOwner = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [folderFilter, setFolderFilter] = useState('all');
   const [docFilter, setDocFilter] = useState(selectedDocFilter || 'all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -163,9 +166,36 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
     return rows.some(r => r.pdf_name === docFilter);
   }, [rows, docFilter]);
 
+  // Precompute row -> cachedDafaRecord map once per rows/cachedDafaMap update
+  const rowDafaMap = useMemo(() => {
+    const m = new Map<LegalRow, StoredDafaSummaryRecord>();
+    if (!cachedDafaMap) return m;
+    for (const r of rows) {
+      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      if (rec) m.set(r, rec);
+    }
+    return m;
+  }, [rows, cachedDafaMap]);
+
+  // Precompute per-folder row counts for top pills instead of scanning 5,400+ rows per pill per render
+  const folderRowCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of sortedFolders) {
+      const targetId = folderNameToId.get(f) || '';
+      let count = 0;
+      for (const r of rows) {
+        if (rowBelongsToFolder(r, targetId, f)) count++;
+      }
+      map.set(f, count);
+    }
+    return map;
+  }, [rows, sortedFolders, folderNameToId]);
+
   // Filtered rows sorted serially (or by relevance score when searchTerm is active)
   const filteredRows = useMemo(() => {
-    const trimmedSearch = searchTerm.trim();
+    const trimmedSearch = deferredSearchTerm.trim();
+    const prepared = trimmedSearch ? prepareLegalQuery(trimmedSearch) : null;
+
     const res = rows.filter(r => {
       if (folderFilter !== 'all') {
         const targetId = folderNameToId.get(folderFilter) || '';
@@ -188,27 +218,24 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
         if (typeFilter === 'बुँदा' && (r.type !== 'बुँदा' && r.type !== 'महल')) return false;
       }
 
-      if (!trimmedSearch) return true;
-      const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(r));
-      return matchesSmartLegalRow(r, trimmedSearch, buildRowSummarySearchText(dafaRec));
+      if (!prepared) return true;
+      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r));
     });
 
-    if (trimmedSearch) {
+    if (prepared) {
       res.sort((a, b) => {
-        const da = cachedDafaMap?.get(buildDafaSummaryDocId(a));
-        const db = cachedDafaMap?.get(buildDafaSummaryDocId(b));
         const diff =
-          scoreLegalRowMatch(b, trimmedSearch, db) -
-          scoreLegalRowMatch(a, trimmedSearch, da);
+          scorePreparedLegalRowMatch(b, prepared, rowDafaMap.get(b)) -
+          scorePreparedLegalRowMatch(a, prepared, rowDafaMap.get(a));
         return diff !== 0 ? diff : compareLegalRows(a, b);
       });
-    } else {
-      // Ensure serial sorting: Folder ID -> Subfolder ID -> PDF numeric prefix -> Sections before Schedules -> Section/Schedule numeric parts
-      res.sort(compareLegalRows);
+      return folderFilter === 'all' ? deduplicateRowsCanonical(res) : res;
     }
 
+    // Ensure serial sorting: Folder ID -> Subfolder ID -> PDF numeric prefix -> Sections before Schedules -> Section/Schedule numeric parts
+    res.sort(compareLegalRows);
     return res;
-  }, [rows, cachedDafaMap, folderFilter, folderNameToId, docFilter, hasExactDocMatch, typeFilter, searchTerm]);
+  }, [rows, rowDafaMap, folderFilter, folderNameToId, docFilter, hasExactDocMatch, typeFilter, deferredSearchTerm]);
 
   // Group filtered rows by folder serially for unified master table
   const folderGroupedRows = useMemo(() => {
@@ -402,8 +429,8 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
 
         {/* Column 7: धारा/दफा/नियम/निर्देशन/बुँदा Title Name (५ उप-स्तम्भ वा १ स्तम्भ) */}
         {(() => {
-          const trimmedSearch = searchTerm.trim();
-          const dafaRec = trimmedSearch ? cachedDafaMap?.get(buildDafaSummaryDocId(r)) : undefined;
+          const trimmedSearch = deferredSearchTerm.trim();
+          const dafaRec = trimmedSearch ? rowDafaMap.get(r) : undefined;
           const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
           const matchedInSum = Boolean(trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText));
           const sumSnippet = matchedInSum
@@ -639,8 +666,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
             सबै फोल्डरहरू (All)
           </button>
           {sortedFolders.map(f => {
-            const targetId = folderNameToId.get(f) || '';
-            const count = rows.filter(r => rowBelongsToFolder(r, targetId, f)).length;
+            const count = folderRowCounts.get(f) ?? 0;
             const isSelected = folderFilter === f;
             return (
               <button

@@ -13,6 +13,12 @@ import {
   markModelInCooldown,
   runWithGeminiKeyFailover,
 } from './geminiKeyPool.ts';
+import {
+  createUserGeminiClient,
+  getClientAttemptsForKey,
+  parseApiErrorMessage,
+  pickHigherPriorityError,
+} from './geminiSmartSearchService.ts';
 import type {
   LegalRow,
   PdfSummaryLanguage,
@@ -401,90 +407,135 @@ Instructions:
     }
   }
 
+  const trimmedUserKey = String(req.userApiKey || '').trim();
+  const hasValidUserKey = trimmedUserKey.length >= 15 && !trimmedUserKey.startsWith('MY_GEMINI_API_KEY');
+  if (!hasValidUserKey && !req.allowServerKey) {
+    throw new GeminiServiceError(
+      401,
+      'कृपया व्यक्तिगत PDF सारांश तयार गर्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राख्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
+    );
+  }
+
+  const executeWithClient = async (
+    ai: any,
+    activeModel: string,
+    thinkingLevel: ThinkingLevel
+  ): Promise<PdfSummaryResult> => {
+    let uploadedFileName: string | null = null;
+    try {
+      let contents = staticContents;
+
+      if (inputMethod === 'files-api') {
+        const pdfBlob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
+        const uploaded = await ai.files.upload({
+          file: pdfBlob,
+          config: {
+            mimeType: 'application/pdf',
+            displayName: docDisplayName,
+          },
+        });
+        uploadedFileName = uploaded.name || null;
+
+        let activeFile = uploaded;
+        let attempts = 0;
+        while (activeFile.state === 'PROCESSING' && attempts < 10 && activeFile.name) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          activeFile = await ai.files.get({ name: activeFile.name });
+          attempts++;
+        }
+
+        if (activeFile.state === 'FAILED' || !activeFile.uri) {
+          throw new Error('PDF फाइल प्रशोधन गर्न असफल भयो। कृपया पृष्ठ दायरा छान्नुहोस्।');
+        }
+
+        const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType || 'application/pdf');
+        const textPart = {
+          text: isPartialRange
+            ? `${basePrompt}\n\nCRITICAL: Focus specifically on PDF pages ${extraction.startPage} through ${extraction.endPage} of this PDF.`
+            : basePrompt,
+        };
+        contents = { parts: [filePart, textPart] };
+      }
+
+      const response = await ai.models.generateContent({
+        model: activeModel,
+        contents,
+        config: {
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema,
+          systemInstruction:
+            'You are an expert, neutral, and accurate Nepali Legal Information Assistant for a free public legal portal. Official sources: lawcommission.gov.np, dop.gov.np, supremecourt.gov.np. Output pure JSON in the requested language without internal thoughts, English filler words, or corrupted font characters.',
+        },
+      });
+
+      const rawJson = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawJson);
+
+      const rawResult: PdfSummaryResult = {
+        documentTitle: parsed.documentTitle || docDisplayName.replace(/\.pdf$/i, ''),
+        overview: parsed.overview || '',
+        keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
+        importantSections: Array.isArray(parsed.importantSections) ? parsed.importantSections : [],
+        complianceAndDeadlines: Array.isArray(parsed.complianceAndDeadlines)
+          ? parsed.complianceAndDeadlines
+          : [],
+        schedulesOverview: Array.isArray(parsed.schedulesOverview) ? parsed.schedulesOverview : [],
+        customAnswer: parsed.customAnswer || '',
+        totalPages: extraction.totalPages,
+        analyzedRange,
+        inputMethod,
+        modelUsed: activeModel,
+      };
+
+      return sanitizePdfSummaryResult(rawResult, language);
+    } finally {
+      if (uploadedFileName) {
+        try {
+          await ai.files.delete({ name: uploadedFileName });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  };
+
+  if (hasValidUserKey) {
+    const attempts = getClientAttemptsForKey(
+      trimmedUserKey,
+      req.preferredVertexai,
+      req.preferredModel
+    );
+    let bestErr: any = null;
+    for (const attempt of attempts) {
+      const ai = createUserGeminiClient(trimmedUserKey, 24_000, attempt.vertexai);
+      try {
+        return await executeWithClient(
+          ai,
+          attempt.model,
+          attempt.thinkingLevel ?? ThinkingLevel.LOW
+        );
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
+    }
+    if (bestErr instanceof GeminiServiceError) throw bestErr;
+    const parsedErr = parseApiErrorMessage(bestErr, {
+      isExpressAqKey: trimmedUserKey.startsWith('AQ.'),
+    });
+    throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);
+  }
+
   const runAttempt = async (
     activeModel: string,
     thinkingLevel: ThinkingLevel,
     failoverOptions: { timeoutMs: number; budgetMs: number }
   ): Promise<PdfSummaryResult> => {
-    return runWithGeminiKeyFailover(async ai => {
-      let uploadedFileName: string | null = null;
-      try {
-        let contents = staticContents;
-
-        if (inputMethod === 'files-api') {
-          const pdfBlob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
-          const uploaded = await ai.files.upload({
-            file: pdfBlob,
-            config: {
-              mimeType: 'application/pdf',
-              displayName: docDisplayName,
-            },
-          });
-          uploadedFileName = uploaded.name || null;
-
-          let activeFile = uploaded;
-          let attempts = 0;
-          while (activeFile.state === 'PROCESSING' && attempts < 10 && activeFile.name) {
-            await new Promise(resolve => setTimeout(resolve, 1200));
-            activeFile = await ai.files.get({ name: activeFile.name });
-            attempts++;
-          }
-
-          if (activeFile.state === 'FAILED' || !activeFile.uri) {
-            throw new Error('PDF फाइल प्रशोधन गर्न असफल भयो। कृपया पृष्ठ दायरा छान्नुहोस्।');
-          }
-
-          const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType || 'application/pdf');
-          const textPart = {
-            text: isPartialRange
-              ? `${basePrompt}\n\nCRITICAL: Focus specifically on PDF pages ${extraction.startPage} through ${extraction.endPage} of this PDF.`
-              : basePrompt,
-          };
-          contents = { parts: [filePart, textPart] };
-        }
-
-        const response = await ai.models.generateContent({
-          model: activeModel,
-          contents,
-          config: {
-            thinkingConfig: { thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema,
-            systemInstruction:
-              'You are an expert, neutral, and accurate Nepali Legal Information Assistant for a free public legal portal. Official sources: lawcommission.gov.np, dop.gov.np, supremecourt.gov.np. Output pure JSON in the requested language without internal thoughts, English filler words, or corrupted font characters.',
-          },
-        });
-
-        const rawJson = (response.text ?? '{}').trim();
-        const parsed = JSON.parse(rawJson);
-
-        const rawResult: PdfSummaryResult = {
-          documentTitle: parsed.documentTitle || docDisplayName.replace(/\.pdf$/i, ''),
-          overview: parsed.overview || '',
-          keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
-          importantSections: Array.isArray(parsed.importantSections) ? parsed.importantSections : [],
-          complianceAndDeadlines: Array.isArray(parsed.complianceAndDeadlines)
-            ? parsed.complianceAndDeadlines
-            : [],
-          schedulesOverview: Array.isArray(parsed.schedulesOverview) ? parsed.schedulesOverview : [],
-          customAnswer: parsed.customAnswer || '',
-          totalPages: extraction.totalPages,
-          analyzedRange,
-          inputMethod,
-          modelUsed: activeModel,
-        };
-
-        return sanitizePdfSummaryResult(rawResult, language);
-      } finally {
-        if (uploadedFileName) {
-          try {
-            await ai.files.delete({ name: uploadedFileName });
-          } catch {
-            // ignore cleanup failure
-          }
-        }
-      }
-    }, activeModel, failoverOptions);
+    return runWithGeminiKeyFailover(
+      ai => executeWithClient(ai, activeModel, thinkingLevel),
+      activeModel,
+      failoverOptions
+    );
   };
 
   if (req.useFastFallback || isModelInCooldown(SUMMARY_MODEL)) {
@@ -494,8 +545,6 @@ Instructions:
     });
   }
 
-  // Try primary model first (~10.5s), then immediately fail over to fast model
-  // so total elapsed time remains safely below reverse-proxy timeouts.
   try {
     return await runAttempt(SUMMARY_MODEL, ThinkingLevel.LOW, {
       timeoutMs: 10_500,

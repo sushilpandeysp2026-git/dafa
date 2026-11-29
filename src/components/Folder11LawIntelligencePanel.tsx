@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Globe, RefreshCw, ExternalLink, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Sparkles, Globe, RefreshCw, ExternalLink, CheckCircle2, ShieldCheck, AlertCircle, KeyRound, Eye, EyeOff } from 'lucide-react';
 import type { GroundingSource, LegalRow, StoredDafaSummaryRecord } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
@@ -15,7 +15,16 @@ export const Folder11LawIntelligencePanel: React.FC<Folder11LawIntelligencePanel
   cachedDafaMap,
   onOpenPdf,
 }) => {
-  const { userApiKey, isKeyValid } = useUserGeminiKeySession();
+  const {
+    userApiKey,
+    keyStatus,
+    keyMessage,
+    verifiedMeta,
+    isKeyValid,
+    setUserApiKey,
+    checkApiKey,
+  } = useUserGeminiKeySession();
+  const [showKey, setShowKey] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [researchResult, setResearchResult] = useState<{
@@ -26,6 +35,13 @@ export const Folder11LawIntelligencePanel: React.FC<Folder11LawIntelligencePanel
   } | null>(null);
 
   const runFolder11Research = async () => {
+    if (!isKeyValid) {
+      setError(
+        'एकीकृत कानुनी विश्लेषण र वेब जाँच चलाउन कृपया तल आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्।'
+      );
+      return;
+    }
+
     setLoading(true);
     setError('');
     try {
@@ -36,7 +52,9 @@ export const Folder11LawIntelligencePanel: React.FC<Folder11LawIntelligencePanel
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userApiKey: isKeyValid ? userApiKey.trim() : undefined,
+          userApiKey: userApiKey.trim(),
+          preferredModel: verifiedMeta.model,
+          preferredVertexai: verifiedMeta.vertexai,
           existingPdfs: sampleTitles,
         }),
       });
@@ -85,6 +103,56 @@ export const Folder11LawIntelligencePanel: React.FC<Folder11LawIntelligencePanel
           <span>एकीकृत कानुन विश्लेषण र वेब जाँच</span>
         </button>
       </div>
+
+      {!isKeyValid && (
+        <div className="rounded-xl bg-white border border-purple-200 p-2.5 flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1 font-bold text-purple-900">
+            <KeyRound className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+            <span>AI विश्लेषणको लागि आफ्नो Gemini Key:</span>
+          </span>
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <input
+              type={showKey ? 'text' : 'password'}
+              value={userApiKey}
+              onChange={e => setUserApiKey(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void checkApiKey().then(ok => {
+                    if (ok) setError('');
+                  });
+                }
+              }}
+              placeholder="AIza... वा AQ...."
+              className="w-full pl-2.5 pr-7 py-1 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:border-purple-500"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey(v => !v)}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              aria-label="Key देखाउनुहोस्"
+            >
+              {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={keyStatus === 'checking' || !userApiKey.trim()}
+            onClick={() =>
+              void checkApiKey().then(ok => {
+                if (ok) setError('');
+              })
+            }
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold cursor-pointer"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{keyStatus === 'checking' ? '...' : 'Check'}</span>
+          </button>
+          {keyStatus === 'invalid' && keyMessage && (
+            <span className="text-[11px] text-rose-700 font-semibold">{keyMessage}</span>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900 flex items-center gap-2">

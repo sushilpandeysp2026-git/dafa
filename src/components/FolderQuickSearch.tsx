@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import {
   Search,
   X,
@@ -29,13 +29,12 @@ import {
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
-import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
   hasSummaryMatch,
-  matchesSmartLegalRow,
-  parseNaturalLegalQuery,
-  scoreLegalRowMatch,
+  matchesPreparedLegalRow,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { toDevaDigits } from '../utils/summaryCoverage';
@@ -211,6 +210,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [useExternalInternet, setUseExternalInternet] = useState(false);
   const [limit, setLimit] = useState(8);
   const [showInlineKeyBox, setShowInlineKeyBox] = useState(false);
@@ -225,8 +225,18 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     FOLDER_PLACEHOLDER_EXAMPLES[folderId] ||
     `${folderName} भित्र मात्र खोज्नुहोस्...`;
 
+  const rowDafaMap = useMemo(() => {
+    const m = new Map<LegalRow, StoredDafaSummaryRecord>();
+    if (!cachedDafaMap) return m;
+    for (const r of folderRows) {
+      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      if (rec) m.set(r, rec);
+    }
+    return m;
+  }, [folderRows, cachedDafaMap]);
+
   const searchResult = useMemo(() => {
-    const trimmed = query.trim();
+    const trimmed = deferredQuery.trim();
     if (!trimmed) {
       return {
         matches: [] as LegalRow[],
@@ -235,15 +245,14 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       };
     }
 
-    const parsed = parseNaturalLegalQuery(trimmed);
+    const prepared = prepareLegalQuery(trimmed);
+    const { parsed } = prepared;
     const scored: { row: LegalRow; score: number }[] = [];
 
     for (const row of folderRows) {
-      const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(row));
-      const cleanSummary = buildRowSummarySearchText(dafaRec);
-
-      if (!matchesSmartLegalRow(row, trimmed, cleanSummary)) continue;
-      const score = scoreLegalRowMatch(row, trimmed, dafaRec);
+      const dafaRec = rowDafaMap.get(row);
+      if (!matchesPreparedLegalRow(row, prepared, dafaRec)) continue;
+      const score = scorePreparedLegalRowMatch(row, prepared, dafaRec);
       scored.push({ row, score });
     }
 
@@ -262,7 +271,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       pdfCount: new Set(finalRows.map(r => r.pdf_path || r.pdf_name)).size,
       totalMatches: finalRows.length,
     };
-  }, [folderRows, cachedDafaMap, query, isKeyValid]);
+  }, [folderRows, rowDafaMap, deferredQuery]);
 
   const displayedMatches = useMemo(
     () => searchResult.matches.slice(0, limit),
@@ -294,15 +303,15 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     setLastAiSignature(sig);
 
     try {
+      const prepared = prepareLegalQuery(activeQuery);
       const candidates = folderRows
         .map(row => {
-          const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(row));
-          const cleanSum = buildRowSummarySearchText(dafaRec);
-          if (!matchesSmartLegalRow(row, activeQuery, cleanSum)) return null;
+          const dafaRec = rowDafaMap.get(row);
+          if (!matchesPreparedLegalRow(row, prepared, dafaRec)) return null;
           return {
             row,
-            cleanSum,
-            score: scoreLegalRowMatch(row, activeQuery, dafaRec),
+            cleanSum: buildRowSummarySearchText(dafaRec),
+            score: scorePreparedLegalRowMatch(row, prepared, dafaRec),
           };
         })
         .filter((x): x is { row: LegalRow; cleanSum: string; score: number } => Boolean(x))
@@ -764,10 +773,10 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                   ? row.anusuchi_print_page || secPage || '1'
                   : secPage || row.anusuchi_print_page || '1';
                 const physPage = toPhysicalPdfPage(row.pdf_path, devaToNum(rawPage));
-                const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(row));
+                const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const hasCleanSummary = Boolean(cleanSumText);
-                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(query, cleanSumText));
+                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
                 const highlightText = isAnu ? anuId || anuTitle : secId || secTitle;
 
                 return (
@@ -802,7 +811,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                         <div className="rounded bg-white border border-slate-200 px-2 py-1 text-[11px] text-slate-800 leading-relaxed">
                           <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                           <span>
-                            {splitTextForHighlight(dafaRec.summaryNepali, query).map((part, pIdx) =>
+                            {splitTextForHighlight(dafaRec.summaryNepali, deferredQuery).map((part, pIdx) =>
                               part.match ? (
                                 <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                   {part.text}

@@ -72,8 +72,8 @@ const DEFAULT_AGENCIES = [
     subtitle: 'Department of Printing · नेपाल राजपत्र तथा प्रकाशन',
     portalUrl: 'https://dop.gov.np/',
     quickLinks: [
-      { label: 'मुद्रण विभाग पोर्टल', url: 'https://dop.gov.np/' },
-      { label: 'नेपाल राजपत्र', url: 'http://rajpatra.dop.gov.np/' },
+      { label: 'मुद्रण विभाग पोर्टल', url: 'https://www.dop.gov.np/' },
+      { label: 'नेपाल राजपत्र (मुद्रण विभाग)', url: 'https://www.dop.gov.np/' },
       {
         label: 'राजपत्र संग्रह सूची',
         url: 'https://dop.gov.np/pages/nepal-gazette-collection-main-table-of-contents-book',

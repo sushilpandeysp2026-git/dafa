@@ -1,9 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AD_SLOTS,
-  ADSENSE_CLIENT_ID,
   SHOW_AD_SPACE_RESERVATIONS,
-  ensureAdSenseScriptLoaded,
   type AdSlotId,
 } from '../config/adsConfig';
 
@@ -37,25 +35,50 @@ function useMinViewportWidth(minWidthPx?: number): boolean {
 export const AdSlot: React.FC<AdSlotProps> = ({ slotId, className = '' }) => {
   const spec = AD_SLOTS[slotId];
   const isViewportEligible = useMinViewportWidth(spec.minViewportWidthPx);
-  const pushedRef = useRef<boolean>(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  const hasLiveAdUnit =
-    ADSENSE_CLIENT_ID.startsWith('ca-pub-') && Boolean(spec.envSlotId);
+  const hasLiveAdUnit = Boolean(spec.scriptUrl && spec.adsterraKey);
 
   useEffect(() => {
-    if (!isViewportEligible || !hasLiveAdUnit) return;
-    ensureAdSenseScriptLoaded(ADSENSE_CLIENT_ID);
+    if (!isViewportEligible || !hasLiveAdUnit || !spec.scriptUrl || !spec.adsterraKey) return;
+    const container = containerRef.current;
+    if (!container) return;
 
-    if (pushedRef.current) return;
-    try {
-      const w = window as unknown as { adsbygoogle?: unknown[] };
-      w.adsbygoogle = w.adsbygoogle || [];
-      w.adsbygoogle.push({});
-      pushedRef.current = true;
-    } catch {
-      // Ignore transient AdSense push errors (e.g., strict adblockers)
+    container.innerHTML = '';
+
+    const iframe = document.createElement('iframe');
+    iframe.style.width = `${spec.width || 300}px`;
+    iframe.style.height = `${spec.height || 250}px`;
+    iframe.style.border = 'none';
+    iframe.style.overflow = 'hidden';
+    iframe.scrolling = 'no';
+    iframe.title = spec.titleNe;
+    container.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(`
+        <!DOCTYPE html>
+        <html>
+          <head><style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;background:transparent;}</style></head>
+          <body>
+            <script>
+              atOptions = {
+                'key' : '${spec.adsterraKey}',
+                'format' : 'iframe',
+                'height' : ${spec.height || 250},
+                'width' : ${spec.width || 300},
+                'params' : {}
+              };
+            </script>
+            <script data-cfasync="false" src="${spec.scriptUrl}"></script>
+          </body>
+        </html>
+      `);
+      doc.close();
     }
-  }, [isViewportEligible, hasLiveAdUnit, slotId]);
+  }, [isViewportEligible, hasLiveAdUnit, spec]);
 
   if (!isViewportEligible) return null;
   if (!hasLiveAdUnit && !SHOW_AD_SPACE_RESERVATIONS) return null;
@@ -68,38 +91,12 @@ export const AdSlot: React.FC<AdSlotProps> = ({ slotId, className = '' }) => {
     >
       <div className="flex items-center justify-between px-1 mb-1 text-[10px] text-slate-400 select-none">
         <span>विज्ञापन · Advertisement</span>
-        {!hasLiveAdUnit && (
-          <span className="font-mono tabular-nums">
-            स्थान #{spec.slotNumberDeva} · {spec.desktopDimension}
-          </span>
-        )}
       </div>
 
-      {hasLiveAdUnit ? (
-        <div
-          className={`w-full ${spec.minHeightClass} rounded-xl bg-slate-50 border border-slate-200/80 overflow-hidden flex items-center justify-center`}
-        >
-          <ins
-            className="adsbygoogle block w-full"
-            style={{ display: 'block' }}
-            data-ad-client={ADSENSE_CLIENT_ID}
-            data-ad-slot={spec.envSlotId}
-            data-ad-format={spec.adSenseFormat === 'fluid' ? 'fluid' : 'auto'}
-            data-full-width-responsive="true"
-          />
-        </div>
-      ) : (
-        <div
-          className={`w-full ${spec.minHeightClass} rounded-xl border border-dashed border-slate-300/90 bg-slate-50/75 px-4 py-3 flex flex-col items-center justify-center text-center gap-1 text-slate-500`}
-        >
-          <div className="text-xs font-semibold text-slate-600">
-            विज्ञापन स्थान #{spec.slotNumberDeva} — {spec.titleNe}
-          </div>
-          <div className="text-[11px] text-slate-400">
-            {spec.placementNoteNe} · डेस्कटप: {spec.desktopDimension} · मोबाइल: {spec.mobileDimension}
-          </div>
-        </div>
-      )}
+      <div
+        ref={containerRef}
+        className={`w-full ${spec.minHeightClass} rounded-xl bg-slate-50/50 border border-slate-200/60 overflow-x-auto flex items-center justify-center`}
+      />
     </aside>
   );
 };

@@ -42,6 +42,10 @@ export interface PdfSummaryRequest {
   endPage?: number;
   customQuestion?: string;
   useFastFallback?: boolean;
+  userApiKey?: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
+  allowServerKey?: boolean;
 }
 
 export interface PdfSummarySectionItem {

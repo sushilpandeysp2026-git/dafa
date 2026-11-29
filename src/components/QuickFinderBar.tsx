@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import {
   Search,
   X,
@@ -32,13 +32,14 @@ import {
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
-import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
+  deduplicateRowsCanonical,
   hasSummaryMatch,
-  matchesSmartLegalRow,
+  matchesPreparedLegalRow,
   parseNaturalLegalQuery,
-  scoreLegalRowMatch,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { toDevaDigits } from '../utils/summaryCoverage';
@@ -105,6 +106,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
 
   // Search state
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [useGoogleSearch, setUseGoogleSearch] = useState(false);
   const [kindFilter, setKindFilter] = useState<'all' | 'dafa' | 'anusuchi'>('all');
   const [limit, setLimit] = useState(12);
@@ -133,8 +135,17 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     setAiError('');
   };
 
+  const rowDafaMap = useMemo(() => {
+    const m = new Map<LegalRow, StoredDafaSummaryRecord>();
+    for (const r of allRows) {
+      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      if (rec) m.set(r, rec);
+    }
+    return m;
+  }, [allRows, cachedDafaMap]);
+
   const searchResult = useMemo(() => {
-    const trimmed = query.trim();
+    const trimmed = deferredQuery.trim();
     if (!trimmed) {
       return {
         matches: [] as LegalRow[],
@@ -144,25 +155,19 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       };
     }
 
-    const parsed = parseNaturalLegalQuery(trimmed);
+    const prepared = prepareLegalQuery(trimmed);
+    const { parsed } = prepared;
     const scored: { row: LegalRow; score: number }[] = [];
-    const pdfSet = new Set<string>();
 
     for (const row of allRows) {
       if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) continue;
       if (kindFilter === 'dafa' && isAnusuchiRow(row)) continue;
 
-      const docId = buildDafaSummaryDocId(row);
-      const dafaRec = cachedDafaMap.get(docId);
-      const cleanSummaryText = buildRowSummarySearchText(dafaRec);
+      const dafaRec = rowDafaMap.get(row);
+      if (!matchesPreparedLegalRow(row, prepared, dafaRec)) continue;
 
-      if (!matchesSmartLegalRow(row, trimmed, cleanSummaryText)) continue;
-
-      const score = scoreLegalRowMatch(row, trimmed, dafaRec);
+      const score = scorePreparedLegalRowMatch(row, prepared, dafaRec);
       scored.push({ row, score });
-      if (row.pdf_path || row.pdf_name) {
-        pdfSet.add(row.pdf_path || row.pdf_name);
-      }
     }
 
     scored.sort(
@@ -179,13 +184,15 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
         .map(item => item.row);
     }
 
+    finalRows = deduplicateRowsCanonical(finalRows);
+
     return {
       matches: finalRows,
       pdfCount: new Set(finalRows.map(r => r.pdf_path || r.pdf_name)).size,
       totalMatches: finalRows.length,
       parsed,
     };
-  }, [allRows, cachedDafaMap, query, kindFilter, isKeyValid]);
+  }, [allRows, rowDafaMap, deferredQuery, kindFilter]);
 
   const displayedMatches = useMemo(
     () => searchResult.matches.slice(0, limit),
@@ -219,17 +226,16 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     setLastAiQueryKey(requestSignature);
 
     try {
+      const prepared = prepareLegalQuery(activeQuery);
       // Build top confirmed PDF structure candidates for PDF-only mode (or fallback context)
       const scoredCandidates = allRows
         .map(row => {
-          const docId = buildDafaSummaryDocId(row);
-          const dafaRec = cachedDafaMap.get(docId);
-          const cleanSum = buildRowSummarySearchText(dafaRec);
-          if (!matchesSmartLegalRow(row, activeQuery, cleanSum)) return null;
+          const dafaRec = rowDafaMap.get(row);
+          if (!matchesPreparedLegalRow(row, prepared, dafaRec)) return null;
           return {
             row,
-            cleanSum,
-            score: scoreLegalRowMatch(row, activeQuery, dafaRec),
+            cleanSum: buildRowSummarySearchText(dafaRec),
+            score: scorePreparedLegalRowMatch(row, prepared, dafaRec),
           };
         })
         .filter((x): x is { row: LegalRow; cleanSum: string; score: number } => Boolean(x))
@@ -297,7 +303,27 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       className="bg-white rounded-xl border border-slate-200 shadow-2xs p-3 sm:p-3.5 space-y-2.5"
     >
       {/* Row 1: Top-Left Horizontal Gemini API Key Box + Check Button + Green Tick + Font Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+      <div className="space-y-1.5 pb-2 border-b border-slate-100">
+        <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-slate-700">Gemini API Key:</span>
+          <span>मुफ्त key प्राप्त गर्न</span>
+          <a
+            href="https://aistudio.google.com/api-keys"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              e.preventDefault();
+              window.open('https://aistudio.google.com/api-keys', '_blank');
+            }}
+            className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:text-indigo-900 underline cursor-pointer"
+          >
+            <span>https://aistudio.google.com/api-keys</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+          <span>लिंकमा गएर Create API Key थिच्नुहोस् र key copy गर्नुहोस्।</span>
+        </div>
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 min-w-0">
           <label
             htmlFor="user-gemini-key-input"
@@ -391,6 +417,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
           </span>
           <FontSizeControls variant="light" />
         </div>
+      </div>
       </div>
 
       {/* Row 2: Search Box ("कुनै पनि विवरण खोज्नुहोस्") + Side Google Checkbox + Search Button */}
@@ -760,10 +787,10 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                   ? row.anusuchi_print_page || secPage || '1'
                   : secPage || row.anusuchi_print_page || '1';
                 const physPage = toPhysicalPdfPage(row.pdf_path, devaToNum(rawPage));
-                const dafaRec = cachedDafaMap.get(buildDafaSummaryDocId(row));
+                const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const hasCleanSummary = Boolean(cleanSumText);
-                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(query, cleanSumText));
+                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
                 const highlightText = isAnu ? anuId || anuTitle : secId || secTitle;
 
                 return (
@@ -799,7 +826,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                           <div className="rounded-lg bg-white border border-slate-200/90 px-2.5 py-1.5 text-xs text-slate-800 leading-relaxed">
                             <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                             <span>
-                              {splitTextForHighlight(dafaRec.summaryNepali, query).map((part, pIdx) =>
+                              {splitTextForHighlight(dafaRec.summaryNepali, deferredQuery).map((part, pIdx) =>
                                 part.match ? (
                                   <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                     {part.text}

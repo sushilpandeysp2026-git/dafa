@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import {
   FileText, Search, Download, FileSpreadsheet, Eye,
   Sparkles, Columns, ArrowRight, FolderTree, RefreshCw, CheckCircle2
@@ -28,8 +28,9 @@ import {
   buildRowSummarySearchText,
   extractMatchedSummarySnippet,
   hasSummaryMatch,
-  matchesSmartLegalRow,
-  scoreLegalRowMatch,
+  matchesPreparedLegalRow,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
@@ -241,13 +242,51 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   const [selectedSubfolder, setSelectedSubfolder] = useState<string>('all');
   const [selectedDoc, setSelectedDoc] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [typeFilter, setTypeFilter] = useState<'all' | 'दफा' | 'अनुसूची'>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(100);
 
+  // Precompute row -> cachedDafaRecord map once per folderRows/cachedDafaMap update
+  const rowDafaMap = useMemo(() => {
+    const m = new Map<LegalRow, StoredDafaSummaryRecord>();
+    if (!cachedDafaMap) return m;
+    for (const r of folderRows) {
+      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      if (rec) m.set(r, rec);
+    }
+    return m;
+  }, [folderRows, cachedDafaMap]);
+
+  // Precompute doc.filename -> { rows, sections, schedules } map for instant card & dropdown renders
+  const docStatsMap = useMemo(() => {
+    const map = new Map<string, { rows: LegalRow[]; sections: number; schedules: number }>();
+    for (const doc of folderDocs) {
+      const rows = folderRows.filter(r => matchesDocName(r.pdf_name, doc.filename));
+      const sections = rows.length > 0 ? rows.filter(r => r.section_id && !isAnusuchiRow(r)).length : doc.totalSections;
+      const schedules = rows.length > 0 ? rows.filter(r => isAnusuchiRow(r)).length : doc.totalSchedules;
+      map.set(doc.filename, { rows, sections, schedules });
+    }
+    return map;
+  }, [folderDocs, folderRows]);
+
+  // Precompute subfolder stats for instant subfolder pill rendering
+  const subfolderStatsMap = useMemo(() => {
+    const map = new Map<string, { docCount: number; rowCount: number; completeCount: number }>();
+    for (const sf of subfolders) {
+      const sfDocs = folderDocs.filter(d => d.subfolderName === sf);
+      const sfRowsCount = folderRows.filter(r => r.subfolder_name === sf).length;
+      const sfCompleteCount = sfDocs.filter(d => docStatusByPath?.get(d.path)?.isComplete).length;
+      map.set(sf, { docCount: sfDocs.length, rowCount: sfRowsCount, completeCount: sfCompleteCount });
+    }
+    return map;
+  }, [subfolders, folderDocs, folderRows, docStatusByPath]);
+
   // Filtered rows (searches titles + सारांश, ranked by relevance when searching)
   const filteredRows = useMemo(() => {
-    const trimmedSearch = searchTerm.trim();
+    const trimmedSearch = deferredSearchTerm.trim();
+    const prepared = trimmedSearch ? prepareLegalQuery(trimmedSearch) : null;
+
     const matched = folderRows.filter(r => {
       // Subfolder filter
       if (selectedSubfolder !== 'all' && r.subfolder_name !== selectedSubfolder && r.subfolder_id !== selectedSubfolder) {
@@ -266,29 +305,25 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
       }
 
       // Search term (title + metadata + सारांश)
-      if (!trimmedSearch) return true;
-      const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(r));
-      const sumText = buildRowSummarySearchText(dafaRec);
-      return matchesSmartLegalRow(r, trimmedSearch, sumText);
+      if (!prepared) return true;
+      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r));
     });
 
-    if (trimmedSearch) {
+    if (prepared) {
       matched.sort((a, b) => {
-        const da = cachedDafaMap?.get(buildDafaSummaryDocId(a));
-        const db = cachedDafaMap?.get(buildDafaSummaryDocId(b));
         const diff =
-          scoreLegalRowMatch(db ? b : b, trimmedSearch, db) -
-          scoreLegalRowMatch(da ? a : a, trimmedSearch, da);
+          scorePreparedLegalRowMatch(b, prepared, rowDafaMap.get(b)) -
+          scorePreparedLegalRowMatch(a, prepared, rowDafaMap.get(a));
         return diff !== 0 ? diff : compareLegalRows(a, b);
       });
     }
 
     return matched;
-  }, [folderRows, cachedDafaMap, selectedSubfolder, selectedDoc, typeFilter, searchTerm]);
+  }, [folderRows, rowDafaMap, selectedSubfolder, selectedDoc, typeFilter, deferredSearchTerm]);
 
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [selectedSubfolder, selectedDoc, typeFilter, searchTerm]);
+  }, [selectedSubfolder, selectedDoc, typeFilter, deferredSearchTerm]);
 
   const effectivePageSize = pageSize === 0 ? Math.max(1, filteredRows.length) : pageSize;
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / effectivePageSize));
@@ -615,19 +650,15 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
               सबै सब-फोल्डरहरू ({toDevaNum(folderDocs.length)} PDFs)
             </button>
             {subfolders.map(sf => {
-              const sfDocs = folderDocs.filter(d => d.subfolderName === sf);
-              const sfRows = folderRows.filter(r => r.subfolder_name === sf);
-              const sfCompleteCount = sfDocs.filter(
-                d => docStatusByPath?.get(d.path)?.isComplete
-              ).length;
-              const sfAllDone = sfDocs.length > 0 && sfCompleteCount === sfDocs.length;
+              const sfStat = subfolderStatsMap.get(sf) || { docCount: 0, rowCount: 0, completeCount: 0 };
+              const sfAllDone = sfStat.docCount > 0 && sfStat.completeCount === sfStat.docCount;
               const isSelected = selectedSubfolder === sf;
               return (
                 <button
                   key={sf}
                   onClick={() => handleSubfolderClick(sf)}
                   title={
-                    sfAllDone || sfCompleteCount > 0
+                    sfAllDone || sfStat.completeCount > 0
                       ? `${sf} — सारांश तयार`
                       : sf
                   }
@@ -639,7 +670,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  {(sfAllDone || sfCompleteCount > 0) && (
+                  {(sfAllDone || sfStat.completeCount > 0) && (
                     <span
                       className={`inline-flex items-center justify-center shrink-0 ${
                         isSelected ? 'bg-white rounded-full p-0.5' : ''
@@ -656,7 +687,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                   <span className={`text-[11px] font-mono tabular-nums ${
                     isSelected ? 'text-white/80' : 'text-slate-500'
                   }`}>
-                    ({toDevaNum(sfDocs.length)}/{toDevaNum(sfRows.length)})
+                    ({toDevaNum(sfStat.docCount)}/{toDevaNum(sfStat.rowCount)})
                   </span>
                 </button>
               );
@@ -694,16 +725,11 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {folderDocs.map((doc, docIdx) => {
             const isSelected = selectedDoc === doc.filename;
-            const docRows = folderRows.filter(r => matchesDocName(r.pdf_name, doc.filename));
+            const stat = docStatsMap.get(doc.filename);
+            const docRows = stat?.rows || [];
             const docStatus = docStatusByPath?.get(doc.path);
-            const docSectionsCount =
-              docRows.length > 0
-                ? docRows.filter(r => r.section_id && !isAnusuchiRow(r)).length
-                : doc.totalSections;
-            const docSchedulesCount =
-              docRows.length > 0
-                ? docRows.filter(r => isAnusuchiRow(r)).length
-                : doc.totalSchedules;
+            const docSectionsCount = stat ? stat.sections : doc.totalSections;
+            const docSchedulesCount = stat ? stat.schedules : doc.totalSchedules;
             const uniqueAccent = CARD_UNIQUE_ACCENTS[docIdx % CARD_UNIQUE_ACCENTS.length];
 
             return (
@@ -808,7 +834,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
           >
             <option value="all">सबै {toDevaNum(folderDocs.length)} कागजातहरू ({toDevaNum(folderRows.length)} रेकर्ड)</option>
             {folderDocs.map(d => {
-              const count = folderRows.filter(r => matchesDocName(r.pdf_name, d.filename)).length;
+              const count = docStatsMap.get(d.filename)?.rows.length ?? 0;
               return (
                 <option key={d.path} value={d.filename}>
                   {d.filename.replace('.pdf', '')} ({toDevaNum(count)} रेकर्ड)
@@ -1007,15 +1033,14 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       {/* Column 4: Title Name (Merged) */}
                       {secSpan?.isFirst && (() => {
                         const displayTitle = getDisplaySectionTitle(row);
-                        const dafaRec = searchTerm.trim()
-                          ? cachedDafaMap?.get(buildDafaSummaryDocId(row))
-                          : undefined;
+                        const trimmedSearch = deferredSearchTerm.trim();
+                        const dafaRec = trimmedSearch ? rowDafaMap.get(row) : undefined;
                         const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
                         const matchedInSum = Boolean(
-                          searchTerm.trim() && sumText && hasSummaryMatch(searchTerm, sumText)
+                          trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText)
                         );
                         const sumSnippet = matchedInSum
-                          ? extractMatchedSummarySnippet(dafaRec?.summaryNepali || sumText, searchTerm, 150)
+                          ? extractMatchedSummarySnippet(dafaRec?.summaryNepali || sumText, trimmedSearch, 150)
                           : '';
                         return (
                           <td 
@@ -1030,7 +1055,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                             {sumSnippet && (
                               <div className="mt-1 rounded bg-emerald-50/80 border border-emerald-200/80 px-2 py-1 text-[11px] font-sans font-normal text-slate-700 leading-snug">
                                 <span className="font-bold text-emerald-800 mr-1">सारांशमा भेटियो:</span>
-                                {splitTextForHighlight(sumSnippet, searchTerm).map((part, pIdx) =>
+                                {splitTextForHighlight(sumSnippet, trimmedSearch).map((part, pIdx) =>
                                   part.match ? (
                                     <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5 font-semibold">
                                       {part.text}

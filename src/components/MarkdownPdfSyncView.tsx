@@ -663,8 +663,13 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
                     return (
                       <button
                         key={`${item.id}-${idx}`}
-                        onClick={() => {
+                        onClick={e => {
+                          e.preventDefault();
+                          const scrollY = window.scrollY;
                           handleSyncToPage(item.page, item.title, true, item.title);
+                          requestAnimationFrame(() => {
+                            window.scrollTo(0, scrollY);
+                          });
                         }}
                         className={`text-[11px] px-2 py-1 rounded-md border text-left shrink-0 transition-all cursor-pointer flex items-center gap-1.5 ${
                           isCurrent
@@ -945,7 +950,13 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setMiniPdfOpen(false)}
+                onClick={() => {
+                  const scrollY = window.scrollY;
+                  setMiniPdfOpen(false);
+                  requestAnimationFrame(() => {
+                    window.scrollTo(0, scrollY);
+                  });
+                }}
                 className="p-1 rounded bg-slate-800 hover:bg-red-700 text-slate-200 hover:text-white cursor-pointer"
                 title="सानो विन्डो बन्द गर्नुहोस्"
               >

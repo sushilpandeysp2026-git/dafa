@@ -1,16 +1,16 @@
 import { Content, ThinkingLevel } from '@google/genai';
+import { GeminiServiceError } from './geminiKeyPool.ts';
 import {
-  GeminiServiceError,
-  isModelInCooldown,
-  markModelInCooldown,
-  runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
+  createUserGeminiClient,
+  getClientAttemptsForKey,
+  parseApiErrorMessage,
+  pickHigherPriorityError,
+} from './geminiSmartSearchService.ts';
 import type { ChatTaskMode, GroundingSource } from '../types';
 
 export { GeminiServiceError };
 
 const GENERAL_MODEL = 'gemini-4-hydrogen';
-const FLASH_38_MODEL = 'gemini-3.8-flash';
 const FAST_MODEL = 'gemini-3.1-flash-lite';
 const DEEP_MODEL = 'gemini-4-carbon';
 const COMPLEX_MODEL = 'gemini-4-argon';
@@ -45,6 +45,9 @@ export interface LegalChatRequest {
   taskMode?: ChatTaskMode;
   enableSearch?: boolean;
   activeContext?: ChatContextInfo;
+  userApiKey?: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
 }
 
 export interface LegalChatResponse {
@@ -59,6 +62,9 @@ export interface LegalChatResponse {
 export interface SearchGroundingRequest {
   query: string;
   contextTitle?: string;
+  userApiKey?: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
 }
 
 export interface SearchGroundingResponse {
@@ -70,18 +76,41 @@ export interface SearchGroundingResponse {
   searchQueries: string[];
 }
 
-function getModelChainForTaskMode(taskMode: ChatTaskMode): string[] {
+const MISSING_CHAT_USER_KEY_ERR =
+  'कृपया AI कानुनी च्याट र बाह्य इन्टरनेट खोज प्रयोग गर्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राख्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।';
+
+function requireUserApiKey(userApiKey?: string): string {
+  const trimmed = String(userApiKey || '').trim();
+  if (trimmed.length < 15 || trimmed.startsWith('MY_GEMINI_API_KEY')) {
+    throw new GeminiServiceError(401, MISSING_CHAT_USER_KEY_ERR);
+  }
+  return trimmed;
+}
+
+function getModelChainForTaskMode(taskMode: ChatTaskMode, preferredModel?: string): string[] {
+  let chain: string[];
   switch (taskMode) {
     case 'deep':
-      return [DEEP_MODEL, GENERAL_MODEL, FAST_MODEL];
+      chain = [DEEP_MODEL, GENERAL_MODEL, FAST_MODEL];
+      break;
     case 'complex':
-      return [COMPLEX_MODEL, GENERAL_MODEL, FAST_MODEL];
+      chain = [COMPLEX_MODEL, GENERAL_MODEL, FAST_MODEL];
+      break;
     case 'fast':
-      return [FAST_MODEL, GENERAL_MODEL];
+      chain = [FAST_MODEL, GENERAL_MODEL];
+      break;
     case 'general':
     default:
-      return [GENERAL_MODEL, FAST_MODEL];
+      chain = [GENERAL_MODEL, FAST_MODEL];
+      break;
   }
+  if (preferredModel && taskMode === 'general') {
+    const idx = chain.indexOf(preferredModel);
+    if (idx > 0) {
+      chain = [preferredModel, ...chain.filter(m => m !== preferredModel)];
+    }
+  }
+  return chain;
 }
 
 function getThinkingLevelForModel(model: string, taskMode: ChatTaskMode): ThinkingLevel {
@@ -137,39 +166,6 @@ function buildSystemInstructionWithContext(activeContext?: ChatContextInfo): str
   return `${LEGAL_CHAT_SYSTEM_INSTRUCTION}\n\n=== हालको सक्रिय पोर्टल सन्दर्भ ===\n${parts.join('\n')}`;
 }
 
-function shouldFallbackFromModelError(err: any): { fallback: boolean; cooldownMs: number } {
-  const status = typeof err?.status === 'number' ? err.status : 0;
-  const msg = String(err?.message || err || '').toLowerCase();
-  // Paid-tier restriction, unsupported model/tool, permission denied, or invalid argument -> long cooldown + fallback
-  if (
-    status === 400 ||
-    status === 401 ||
-    status === 403 ||
-    status === 404 ||
-    msg.includes('permission_denied') ||
-    msg.includes('billing') ||
-    msg.includes('paid') ||
-    msg.includes('not_found') ||
-    msg.includes('not supported')
-  ) {
-    return { fallback: true, cooldownMs: 5 * 60_000 };
-  }
-  // Rate limits or transient upstream overload -> short cooldown + fallback
-  if (
-    status === 429 ||
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
-    msg.includes('timeout') ||
-    msg.includes('unavailable') ||
-    msg.includes('quota')
-  ) {
-    return { fallback: true, cooldownMs: 60_000 };
-  }
-  return { fallback: false, cooldownMs: 0 };
-}
-
 export async function chatWithLegalAssistant(
   req: LegalChatRequest
 ): Promise<LegalChatResponse> {
@@ -178,6 +174,7 @@ export async function chatWithLegalAssistant(
     throw new GeminiServiceError(400, 'कृपया प्रश्न वा सन्देश लेख्नुहोस्।');
   }
 
+  const apiKey = requireUserApiKey(req.userApiKey);
   const taskMode: ChatTaskMode = ['general', 'deep', 'complex', 'fast'].includes(
     String(req.taskMode)
   )
@@ -185,8 +182,14 @@ export async function chatWithLegalAssistant(
     : 'general';
 
   const enableSearch = Boolean(req.enableSearch);
-  const modelChain = getModelChainForTaskMode(taskMode);
+  const modelChain = getModelChainForTaskMode(taskMode, req.preferredModel);
   const requestedModel = modelChain[0];
+
+  const baseAttempts = getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel);
+  const endpointFlags =
+    typeof req.preferredVertexai === 'boolean'
+      ? [req.preferredVertexai]
+      : Array.from(new Set(baseAttempts.map(a => a.vertexai)));
 
   const recentHistory: Content[] = (Array.isArray(req.history) ? req.history : [])
     .filter(turn => turn && (turn.role === 'user' || turn.role === 'model') && String(turn.text || '').trim())
@@ -197,116 +200,87 @@ export async function chatWithLegalAssistant(
     }));
 
   const systemInstruction = buildSystemInstructionWithContext(req.activeContext);
+  let bestErr: any = null;
 
-  let lastError: any = null;
-
-  for (let i = 0; i < modelChain.length; i++) {
-    const candidateModel = modelChain[i];
-    const hasNextFallback = i < modelChain.length - 1;
-
-    if (hasNextFallback && isModelInCooldown(candidateModel)) {
-      continue;
-    }
-
-    const isPaidPrimary =
-      (candidateModel === DEEP_MODEL || candidateModel === COMPLEX_MODEL) && hasNextFallback;
-    const timeoutMs = 10_500;
-    // Cap primary model attempt strictly when a fast fallback exists so total HTTP latency stays well below proxy timeouts
-    const budgetMs = hasNextFallback ? 11_200 : 22_000;
-    const maxAttempts = isPaidPrimary ? 1 : hasNextFallback ? 2 : undefined;
-
-    try {
-      const response = await runWithGeminiKeyFailover(
-        async ai => {
-          const config: Record<string, any> = {
-            systemInstruction,
-            thinkingConfig: {
-              thinkingLevel: getThinkingLevelForModel(candidateModel, taskMode),
-            },
-          };
-          if (enableSearch) {
-            config.tools = [{ googleSearch: {} }];
-          }
-
-          const chat = ai.chats.create({
-            model: candidateModel,
-            history: recentHistory,
-            config,
-          });
-          return chat.sendMessage({ message });
-        },
-        enableSearch ? `${candidateModel}:googleSearch` : candidateModel,
-        {
-          timeoutMs,
-          budgetMs,
-          maxAttempts,
+  for (const vertexai of endpointFlags) {
+    const ai = createUserGeminiClient(apiKey, 20_000, vertexai);
+    for (const candidateModel of modelChain) {
+      try {
+        const config: Record<string, any> = {
+          systemInstruction,
+          thinkingConfig: {
+            thinkingLevel: getThinkingLevelForModel(candidateModel, taskMode),
+          },
+        };
+        if (enableSearch) {
+          config.tools = [{ googleSearch: {} }];
         }
-      );
 
-      const replyText = String(response.text || '').trim();
-      if (!replyText) {
-        throw new GeminiServiceError(502, 'AI बाट खाली जवाफ प्राप्त भयो।');
-      }
+        const chat = ai.chats.create({
+          model: candidateModel,
+          history: recentHistory,
+          config,
+        });
+        const response = await chat.sendMessage({ message });
 
-      const { groundingSources, searchQueries } = extractGroundingDetails(response);
-      return {
-        reply: replyText,
-        modelUsed: candidateModel,
-        requestedModel,
-        usedFallback: candidateModel !== requestedModel,
-        groundingSources,
-        searchQueries,
-      };
-    } catch (err: any) {
-      lastError = err;
-      const { fallback, cooldownMs } = shouldFallbackFromModelError(err);
-      if (hasNextFallback && fallback) {
-        markModelInCooldown(candidateModel, cooldownMs);
-        continue;
-      }
-      // If Google Search Grounding exhausted quota on free keys during chat, retry once cleanly without search tool
-      if (enableSearch && !hasNextFallback && (err?.status === 429 || err?.status === 403)) {
-        try {
-          const plainRes = await runWithGeminiKeyFailover(
-            ai => {
-              const chat = ai.chats.create({
-                model: FAST_MODEL,
-                history: recentHistory,
-                config: {
-                  systemInstruction,
-                  thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-                },
-              });
-              return chat.sendMessage({ message });
-            },
-            FAST_MODEL,
-            { timeoutMs: 12_000, budgetMs: 22_000 }
-          );
-          const replyText = String(plainRes.text || '').trim();
-          if (replyText) {
-            return {
-              reply: `${replyText}\n\n*(नोट: निःशुल्क कुञ्जी कोटामा Google वेब खोज सीमा पुगेकाले आधारभूत कानुनी ज्ञानका आधारमा उत्तर दिइएको छ।)*`,
-              modelUsed: FAST_MODEL,
-              requestedModel,
-              usedFallback: true,
-              groundingSources: [],
-              searchQueries: [],
-            };
-          }
-        } catch {
-          // fall through to original error
+        const replyText = String(response.text || '').trim();
+        if (!replyText) {
+          throw new GeminiServiceError(502, 'AI बाट खाली जवाफ प्राप्त भयो।');
         }
+
+        const { groundingSources, searchQueries } = extractGroundingDetails(response);
+        return {
+          reply: replyText,
+          modelUsed: candidateModel,
+          requestedModel,
+          usedFallback: candidateModel !== requestedModel,
+          groundingSources,
+          searchQueries,
+        };
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
       }
-      if (err instanceof GeminiServiceError) throw err;
-      throw new GeminiServiceError(
-        typeof err?.status === 'number' ? err.status : 500,
-        err?.message || 'च्याट जवाफ तयार गर्न असफल भयो।'
-      );
     }
   }
 
-  if (lastError instanceof GeminiServiceError) throw lastError;
-  throw new GeminiServiceError(503, lastError?.message || 'कुनै पनि Gemini मोडल उपलब्ध हुन सकेन।');
+  // If Google Search Grounding exhausted quota on user's key during chat, retry cleanly WITHOUT search tool using user's own key
+  const bestStatus = typeof bestErr?.status === 'number' ? bestErr.status : 500;
+  if (enableSearch && (bestStatus === 429 || bestStatus === 403)) {
+    for (const vertexai of endpointFlags) {
+      try {
+        const ai = createUserGeminiClient(apiKey, 16_000, vertexai);
+        const chat = ai.chats.create({
+          model: FAST_MODEL,
+          history: recentHistory,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          },
+        });
+        const plainRes = await chat.sendMessage({ message });
+        const replyText = String(plainRes.text || '').trim();
+        if (replyText) {
+          return {
+            reply: `${replyText}\n\n*(नोट: तपाईंको API Key मा बाह्य Google वेब खोज कोटा सीमा रहेकाले पोर्टलको स्थानीय कानुनी सन्दर्भ र ज्ञानका आधारमा उत्तर दिइएको छ।)*`,
+            modelUsed: FAST_MODEL,
+            requestedModel,
+            usedFallback: true,
+            groundingSources: [],
+            searchQueries: [],
+          };
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  if (bestErr instanceof GeminiServiceError) throw bestErr;
+  const parsed = parseApiErrorMessage(bestErr, {
+    isExpressAqKey: apiKey.startsWith('AQ.'),
+    useGoogleSearch: enableSearch,
+  });
+  throw new GeminiServiceError(parsed.status, parsed.messageNe);
 }
 
 export async function searchLegalUpdatesWithGrounding(
@@ -317,43 +291,30 @@ export async function searchLegalUpdatesWithGrounding(
     throw new GeminiServiceError(400, 'कृपया खोज्न चाहेको कानुनी विषय वा प्रश्न लेख्नुहोस्।');
   }
 
+  const apiKey = requireUserApiKey(req.userApiKey);
+  const attempts = getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel);
+
   const contextPrefix = req.contextTitle
     ? `सन्दर्भ दस्तावेज: "${req.contextTitle}"\n\nखोज प्रश्न: `
     : 'नेपाल कानुन सम्बन्धी खोज प्रश्न: ';
 
   const fullPrompt = `${contextPrefix}${rawQuery}\n\nनिर्देशन: Google Search प्रयोग गरी आधिकारिक नेपाल राजपत्र, कानुन आयोग वा सम्बन्धित सरकारी पोर्टलहरूमा उपलब्ध पछिल्लो अद्यावधिक, संशोधन मिति वा मुख्य तथ्य नेपालीमा संक्षेपमा प्रस्तुत गर्नुहोस्।`;
 
-  const modelChain = [GENERAL_MODEL, FLASH_38_MODEL, FAST_MODEL];
-  let lastError: any = null;
-
-  for (let i = 0; i < modelChain.length; i++) {
-    const model = modelChain[i];
-    const hasNextFallback = i < modelChain.length - 1;
-    if (hasNextFallback && isModelInCooldown(`${model}:googleSearch`)) {
-      continue;
-    }
-
+  let bestErr: any = null;
+  for (const attempt of attempts) {
+    const ai = createUserGeminiClient(apiKey, 20_000, attempt.vertexai);
     try {
-      const response = await runWithGeminiKeyFailover(
-        ai =>
-          ai.models.generateContent({
-            model,
-            contents: fullPrompt,
-            config: {
-              systemInstruction: SEARCH_GROUNDING_SYSTEM_INSTRUCTION,
-              tools: [{ googleSearch: {} }],
-              thinkingConfig: {
-                thinkingLevel: model === FAST_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-              },
-            },
-          }),
-        `${model}:googleSearch`,
-        {
-          timeoutMs: 10_500,
-          budgetMs: hasNextFallback ? 11_200 : 22_000,
-          maxAttempts: hasNextFallback ? 2 : undefined,
-        }
-      );
+      const response = await ai.models.generateContent({
+        model: attempt.model,
+        contents: fullPrompt,
+        config: {
+          systemInstruction: SEARCH_GROUNDING_SYSTEM_INSTRUCTION,
+          tools: [{ googleSearch: {} }],
+          thinkingConfig: {
+            thinkingLevel: attempt.thinkingLevel ?? ThinkingLevel.LOW,
+          },
+        },
+      });
 
       const answer = String(response.text || '').trim();
       if (!answer) {
@@ -363,27 +324,21 @@ export async function searchLegalUpdatesWithGrounding(
       const { groundingSources, searchQueries } = extractGroundingDetails(response);
       return {
         answer,
-        modelUsed: model,
+        modelUsed: attempt.model,
         requestedModel: GENERAL_MODEL,
-        usedFallback: model !== GENERAL_MODEL,
+        usedFallback: attempt.model !== GENERAL_MODEL,
         groundingSources,
         searchQueries,
       };
     } catch (err: any) {
-      lastError = err;
-      const { fallback, cooldownMs } = shouldFallbackFromModelError(err);
-      if (hasNextFallback && fallback) {
-        markModelInCooldown(`${model}:googleSearch`, cooldownMs);
-        continue;
-      }
-      if (err instanceof GeminiServiceError) throw err;
-      throw new GeminiServiceError(
-        typeof err?.status === 'number' ? err.status : 500,
-        err?.message || 'Google Search ग्राउन्डिङ असफल भयो।'
-      );
+      bestErr = pickHigherPriorityError(bestErr, err);
     }
   }
 
-  if (lastError instanceof GeminiServiceError) throw lastError;
-  throw new GeminiServiceError(503, lastError?.message || 'Google Search ग्राउन्डिङ उपलब्ध हुन सकेन।');
+  if (bestErr instanceof GeminiServiceError) throw bestErr;
+  const parsed = parseApiErrorMessage(bestErr, {
+    isExpressAqKey: apiKey.startsWith('AQ.'),
+    useGoogleSearch: true,
+  });
+  throw new GeminiServiceError(parsed.status, parsed.messageNe);
 }

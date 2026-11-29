@@ -1295,9 +1295,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       while (!done && !stopFlagRef.current) {
         setStatusText(`PDF सारांश तयार हुँदैछ (${toDevaNum(i + 1)}/${toDevaNum(queue.length)}): ${docInfo.filename}`);
         try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (currentUser) {
+            const idToken = await currentUser.getIdToken();
+            if (idToken) headers.Authorization = `Bearer ${idToken}`;
+          }
           const { ok: httpOk, status, data } = await safeFetchJson('/api/gemini/summarize-pdf', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
               pdfPath: docInfo.path,
               mode: 'executive',
@@ -1489,9 +1494,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         );
 
         try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (currentUser) {
+            const idToken = await currentUser.getIdToken();
+            if (idToken) headers.Authorization = `Bearer ${idToken}`;
+          }
           const { ok: httpOk, status, data } = await safeFetchJson('/api/gemini/summarize-dafas', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
               pdfPath,
               items: chunk.map(e => ({ docId: e.docId, row: e.row })),

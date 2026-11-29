@@ -16,6 +16,12 @@ import {
   markModelInCooldown,
   runWithGeminiKeyFailover,
 } from './geminiKeyPool.ts';
+import {
+  createUserGeminiClient,
+  getClientAttemptsForKey,
+  parseApiErrorMessage,
+  pickHigherPriorityError,
+} from './geminiSmartSearchService.ts';
 import type { DafaSummaryItem, LegalRow } from '../types';
 
 const SUMMARY_MODEL = 'gemini-4-hydrogen';
@@ -109,9 +115,23 @@ async function extractPageRangeText(
 export async function summarizeDafasBatchWithGemini(
   pdfPath: string,
   items: DafaBatchInputRow[],
-  useFastFallback = false
+  useFastFallback = false,
+  authOptions?: {
+    userApiKey?: string;
+    preferredModel?: string;
+    preferredVertexai?: boolean;
+    allowServerKey?: boolean;
+  }
 ): Promise<DafaSummaryItem[]> {
-  if (getGeminiKeysCount() === 0) {
+  const trimmedUserKey = String(authOptions?.userApiKey || '').trim();
+  const hasValidUserKey = trimmedUserKey.length >= 15 && !trimmedUserKey.startsWith('MY_GEMINI_API_KEY');
+  if (!hasValidUserKey && !authOptions?.allowServerKey) {
+    throw new GeminiServiceError(
+      401,
+      'कृपया दफा सारांश तयार गर्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राख्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
+    );
+  }
+  if (!hasValidUserKey && getGeminiKeysCount() === 0) {
     throw new GeminiServiceError(
       503,
       'सर्भरमा GEMINI_API_KEY_1..10 वा GEMINI_API_KEYS कन्फिगर गरिएको छैन (प्रोजेक्टको डिफल्ट GEMINI_API_KEY प्रयोग गरिँदैन)। कृपया Settings > Secrets प्यानलमा Key हरू सेट गर्नुहोस्।'
@@ -220,114 +240,150 @@ STRICT INSTRUCTIONS:
     }
   }
 
+  const executeWithClient = async (
+    ai: any,
+    activeModel: string,
+    thinkingLevel: ThinkingLevel
+  ): Promise<DafaSummaryItem[]> => {
+    let uploadedFileName: string | null = null;
+    try {
+      let contents = staticContents;
+      if (needsFilesApi) {
+        const pdfBlob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
+        const uploaded = await ai.files.upload({
+          file: pdfBlob,
+          config: { mimeType: 'application/pdf', displayName: docDisplayName },
+        });
+        uploadedFileName = uploaded.name || null;
+
+        let activeFile = uploaded;
+        let attempts = 0;
+        while (activeFile.state === 'PROCESSING' && attempts < 10 && activeFile.name) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          activeFile = await ai.files.get({ name: activeFile.name });
+          attempts++;
+        }
+        if (activeFile.state === 'FAILED' || !activeFile.uri) {
+          throw new Error('ठूलो PDF फाइल प्रशोधन गर्न असफल भयो।');
+        }
+        contents = {
+          parts: [
+            createPartFromUri(activeFile.uri, activeFile.mimeType || 'application/pdf'),
+            { text: prompt },
+          ],
+        };
+      }
+
+      const response = await ai.models.generateContent({
+        model: activeModel,
+        contents,
+        config: {
+          thinkingConfig: { thinkingLevel },
+          responseMimeType: 'application/json',
+          responseSchema,
+          systemInstruction:
+            'You are a neutral, accurate Nepali Legal Information Assistant summarizing Nepal statutory sections/schedules into 100% pure Nepali Devanagari JSON (educational awareness only). Never emit English text, self-corrections, thoughts, placeholders, or corrupted glyphs.',
+        },
+      });
+
+      const rawText = (response.text ?? '[]').trim();
+      const parsed = JSON.parse(rawText);
+      const byIndex = new Map<number, { summaryNepali: string; keyObligations: string[] }>();
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (typeof entry?.rowIndex === 'number') {
+            byIndex.set(entry.rowIndex, {
+              summaryNepali: String(entry.summaryNepali || '').trim(),
+              keyObligations: Array.isArray(entry.keyObligations)
+                ? entry.keyObligations.map((x: any) => String(x || '').trim()).filter(Boolean)
+                : [],
+            });
+          }
+        }
+      }
+
+      const validResults: DafaSummaryItem[] = [];
+      for (let idx = 0; idx < batchItems.length; idx++) {
+        const it = batchItems[idx];
+        const generated = byIndex.get(idx);
+        if (!generated?.summaryNepali) continue;
+
+        const cleaned = sanitizeDafaSummaryItem<DafaSummaryItem>({
+          docId: it.docId,
+          pdfPath: it.row.pdf_path || pdfPath,
+          pdfName: it.row.pdf_name || docDisplayName,
+          folderId: it.row.folder_id || '',
+          sectionId: it.row.section_id || '',
+          titleName: it.row.title_name || '',
+          titlePage: it.row.title_page || it.row.anusuchi_print_page || '',
+          recordType: it.row.type || '',
+          anusuchiId: it.row.anusuchi_id || '',
+          anusuchiTitle: it.row.anusuchi_title || '',
+          summaryNepali: generated.summaryNepali,
+          keyObligations: generated.keyObligations || [],
+          modelUsed: activeModel,
+        });
+
+        if (!isDirtyOrIncompleteDafaRecord(cleaned)) {
+          validResults.push(cleaned);
+        }
+      }
+
+      if (validResults.length === 0) {
+        throw new GeminiServiceError(
+          503,
+          'AI बाट मान्य र सफा नेपाली सारांश प्राप्त हुन सकेन — सानो समूहबाट पुनः प्रयास गरिँदैछ।'
+        );
+      }
+
+      return validResults;
+    } finally {
+      if (uploadedFileName) {
+        try {
+          await ai.files.delete({ name: uploadedFileName });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  };
+
+  if (hasValidUserKey) {
+    const attempts = getClientAttemptsForKey(
+      trimmedUserKey,
+      authOptions?.preferredVertexai,
+      authOptions?.preferredModel
+    );
+    let bestErr: any = null;
+    for (const attempt of attempts) {
+      const ai = createUserGeminiClient(trimmedUserKey, 24_000, attempt.vertexai);
+      try {
+        return await executeWithClient(
+          ai,
+          attempt.model,
+          attempt.thinkingLevel ?? ThinkingLevel.LOW
+        );
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
+    }
+    if (bestErr instanceof GeminiServiceError) throw bestErr;
+    const parsedErr = parseApiErrorMessage(bestErr, {
+      isExpressAqKey: trimmedUserKey.startsWith('AQ.'),
+    });
+    throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);
+  }
+
   const runBatchWithModel = async (
     activeModel: string,
     thinkingLevel: ThinkingLevel,
     failoverOptions: { timeoutMs: number; budgetMs: number }
   ): Promise<DafaSummaryItem[]> => {
-    return runWithGeminiKeyFailover(async ai => {
-      let uploadedFileName: string | null = null;
-      try {
-        let contents = staticContents;
-        if (needsFilesApi) {
-          const pdfBlob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
-          const uploaded = await ai.files.upload({
-            file: pdfBlob,
-            config: { mimeType: 'application/pdf', displayName: docDisplayName },
-          });
-          uploadedFileName = uploaded.name || null;
-
-          let activeFile = uploaded;
-          let attempts = 0;
-          while (activeFile.state === 'PROCESSING' && attempts < 10 && activeFile.name) {
-            await new Promise(resolve => setTimeout(resolve, 1200));
-            activeFile = await ai.files.get({ name: activeFile.name });
-            attempts++;
-          }
-          if (activeFile.state === 'FAILED' || !activeFile.uri) {
-            throw new Error('ठूलो PDF फाइल प्रशोधन गर्न असफल भयो।');
-          }
-          contents = {
-            parts: [
-              createPartFromUri(activeFile.uri, activeFile.mimeType || 'application/pdf'),
-              { text: prompt },
-            ],
-          };
-        }
-
-        const response = await ai.models.generateContent({
-          model: activeModel,
-          contents,
-          config: {
-            thinkingConfig: { thinkingLevel },
-            responseMimeType: 'application/json',
-            responseSchema,
-            systemInstruction:
-              'You are a neutral, accurate Nepali Legal Information Assistant summarizing Nepal statutory sections/schedules into 100% pure Nepali Devanagari JSON (educational awareness only). Never emit English text, self-corrections, thoughts, placeholders, or corrupted glyphs.',
-          },
-        });
-
-        const rawText = (response.text ?? '[]').trim();
-        const parsed = JSON.parse(rawText);
-        const byIndex = new Map<number, { summaryNepali: string; keyObligations: string[] }>();
-        if (Array.isArray(parsed)) {
-          for (const entry of parsed) {
-            if (typeof entry?.rowIndex === 'number') {
-              byIndex.set(entry.rowIndex, {
-                summaryNepali: String(entry.summaryNepali || '').trim(),
-                keyObligations: Array.isArray(entry.keyObligations)
-                  ? entry.keyObligations.map((x: any) => String(x || '').trim()).filter(Boolean)
-                  : [],
-              });
-            }
-          }
-        }
-
-        const validResults: DafaSummaryItem[] = [];
-        for (let idx = 0; idx < batchItems.length; idx++) {
-          const it = batchItems[idx];
-          const generated = byIndex.get(idx);
-          if (!generated?.summaryNepali) continue;
-
-          const cleaned = sanitizeDafaSummaryItem<DafaSummaryItem>({
-            docId: it.docId,
-            pdfPath: it.row.pdf_path || pdfPath,
-            pdfName: it.row.pdf_name || docDisplayName,
-            folderId: it.row.folder_id || '',
-            sectionId: it.row.section_id || '',
-            titleName: it.row.title_name || '',
-            titlePage: it.row.title_page || it.row.anusuchi_print_page || '',
-            recordType: it.row.type || '',
-            anusuchiId: it.row.anusuchi_id || '',
-            anusuchiTitle: it.row.anusuchi_title || '',
-            summaryNepali: generated.summaryNepali,
-            keyObligations: generated.keyObligations || [],
-            modelUsed: activeModel,
-          });
-
-          if (!isDirtyOrIncompleteDafaRecord(cleaned)) {
-            validResults.push(cleaned);
-          }
-        }
-
-        if (validResults.length === 0) {
-          throw new GeminiServiceError(
-            503,
-            'AI बाट मान्य र सफा नेपाली सारांश प्राप्त हुन सकेन — सानो समूहबाट पुनः प्रयास गरिँदैछ।'
-          );
-        }
-
-        return validResults;
-      } finally {
-        if (uploadedFileName) {
-          try {
-            await ai.files.delete({ name: uploadedFileName });
-          } catch {
-            // ignore cleanup failure
-          }
-        }
-      }
-    }, activeModel, failoverOptions);
+    return runWithGeminiKeyFailover(
+      ai => executeWithClient(ai, activeModel, thinkingLevel),
+      activeModel,
+      failoverOptions
+    );
   };
 
   if (useFastFallback || isModelInCooldown(SUMMARY_MODEL)) {

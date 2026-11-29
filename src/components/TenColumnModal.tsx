@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   X, Copy, Check, ExternalLink, ShieldCheck, ChevronLeft, ChevronRight,
   FileText, Folder, BookOpen, Sparkles, Database, RefreshCw, ArrowRight, LogIn, MessageSquareText,
-  GitCompare
+  GitCompare, KeyRound, Eye, EyeOff, CheckCircle2
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { LegalRow, DafaSummaryItem, StoredDafaSummaryRecord } from '../types';
@@ -24,6 +24,7 @@ import {
   saveDafaSummariesAcrossFoldersToFirestore,
 } from '../services/firestoreSummaryStore';
 import { safeFetchJson } from '../utils/safeFetchJson';
+import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
   isDirtyOrIncompleteDafaRecord,
   sanitizeDafaSummaryItem,
@@ -74,6 +75,16 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   onCompareRow,
   onAskInChat,
 }) => {
+  const {
+    userApiKey,
+    keyStatus,
+    keyMessage,
+    verifiedMeta,
+    isKeyValid,
+    setUserApiKey,
+    checkApiKey,
+  } = useUserGeminiKeySession();
+  const [showKeyText, setShowKeyText] = useState(false);
   const [copied, setCopied] = useState(false);
   const [dafaSummary, setDafaSummary] = useState<DafaSummaryItem | null>(null);
   const [dafaLoading, setDafaLoading] = useState(false);
@@ -136,15 +147,36 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   if (!isOpen || !row) return null;
 
   const handleGenerateDafaSummary = async () => {
+    const isAuthorizedAdmin = Boolean(isAdminOrOwner && currentUser && isAuthorizedMasterUser(currentUser));
+    if (!isKeyValid && !isAuthorizedAdmin) {
+      setDafaError(
+        'नयाँ दफा सारांश तयार गर्न वा ताजा पार्न तल आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्।'
+      );
+      return;
+    }
+
     setDafaGenerating(true);
     setDafaError('');
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (!isKeyValid && isAuthorizedAdmin && currentUser) {
+        const idToken = await currentUser.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
+
       const { ok, data } = await safeFetchJson('/api/gemini/summarize-dafas', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           pdfPath: row.pdf_path,
           items: [{ docId: dafaDocId, row }],
+          ...(isKeyValid
+            ? {
+                userApiKey: userApiKey.trim(),
+                preferredModel: verifiedMeta.model,
+                preferredVertexai: verifiedMeta.vertexai,
+              }
+            : {}),
         }),
       });
       if (!ok || !data.success || !Array.isArray(data.results) || data.results.length === 0) {
@@ -545,6 +577,56 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
             {dafaError && (
               <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
                 {dafaError}
+              </div>
+            )}
+
+            {!isKeyValid && !(isAdminOrOwner && isAuthorizedMasterUser(currentUser)) && (
+              <div className="mb-2.5 rounded-lg bg-white border border-indigo-200 p-2 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="inline-flex items-center gap-1 font-bold text-slate-700 text-[11px]">
+                  <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                  <span>ताजा दफा सारांशको लागि Gemini Key:</span>
+                </span>
+                <div className="relative flex-1 min-w-[160px] max-w-xs">
+                  <input
+                    type={showKeyText ? 'text' : 'password'}
+                    value={userApiKey}
+                    onChange={e => setUserApiKey(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void checkApiKey().then(ok => {
+                          if (ok) setDafaError('');
+                        });
+                      }
+                    }}
+                    placeholder="AIza... वा AQ...."
+                    className="w-full pl-2 pr-7 py-1 rounded border border-slate-300 text-xs font-mono focus:outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKeyText(v => !v)}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="Key देखाउनुहोस्"
+                  >
+                    {showKeyText ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={keyStatus === 'checking' || !userApiKey.trim()}
+                  onClick={() =>
+                    void checkApiKey().then(ok => {
+                      if (ok) setDafaError('');
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                  <span>{keyStatus === 'checking' ? '...' : 'Check'}</span>
+                </button>
+                {keyStatus === 'invalid' && keyMessage && (
+                  <span className="text-[11px] text-rose-700 font-semibold">{keyMessage}</span>
+                )}
               </div>
             )}
 

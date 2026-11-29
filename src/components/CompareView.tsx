@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
@@ -17,6 +17,8 @@ import {
   Search,
   Sparkles,
   AlertTriangle,
+  KeyRound,
+  EyeOff,
 } from 'lucide-react';
 import { marked } from 'marked';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord } from '../types';
@@ -39,10 +41,12 @@ import { toDevaDigits } from '../utils/summaryCoverage';
 import { computeWordDiff } from '../utils/diffUtils';
 import {
   buildRowSummarySearchText,
-  matchesSmartLegalRow,
-  scoreLegalRowMatch,
+  matchesPreparedLegalRow,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
 } from '../utils/legalSearch';
 import { safeFetchJson } from '../utils/safeFetchJson';
+import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import { PdfCanvasViewer, type PdfHighlightMatchInfo } from './PdfCanvasViewer';
 import { HighlightedPdfSummaryBar } from './HighlightedPdfSummaryBar';
 import { LegalDisclaimerNotice } from './LegalDisclaimerNotice';
@@ -177,12 +181,35 @@ export const CompareView: React.FC<CompareViewProps> = ({
     return map;
   }, [cachedDafaMap]);
 
+  const {
+    userApiKey,
+    keyStatus,
+    keyMessage,
+    verifiedMeta,
+    isKeyValid,
+    setUserApiKey,
+    checkApiKey,
+  } = useUserGeminiKeySession();
+  const [showKeyText, setShowKeyText] = useState(false);
+
+  const rowDafaMap = useMemo(() => {
+    const map = new Map<LegalRow, StoredDafaSummaryRecord>();
+    for (const row of allRows) {
+      const direct = cachedDafaMap.get(buildDafaSummaryDocId(row));
+      if (direct) {
+        map.set(row, direct);
+        continue;
+      }
+      const k = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
+      const fallback = canonicalDafaLookup.get(k);
+      if (fallback) map.set(row, fallback);
+    }
+    return map;
+  }, [allRows, cachedDafaMap, canonicalDafaLookup]);
+
   const getCleanDafaRecord = (row: LegalRow | null): StoredDafaSummaryRecord | undefined => {
     if (!row) return undefined;
-    const direct = cachedDafaMap.get(buildDafaSummaryDocId(row));
-    if (direct) return direct;
-    const k = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
-    return canonicalDafaLookup.get(k);
+    return rowDafaMap.get(row);
   };
 
   const getRowsForDoc = (docPath: string): LegalRow[] => {
@@ -234,6 +261,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const [rightRowIndex, setRightRowIndex] = useState<number>(0);
   const [leftFilter, setLeftFilter] = useState<string>('');
   const [rightFilter, setRightFilter] = useState<string>('');
+  const deferredLeftFilter = useDeferredValue(leftFilter);
+  const deferredRightFilter = useDeferredValue(rightFilter);
   const [syncSectionNumber, setSyncSectionNumber] = useState<boolean>(false);
   const [diffSourceMode, setDiffSourceMode] = useState<DiffSourceMode>('summary');
   const [showDiffPanel, setShowDiffPanel] = useState<boolean>(true);
@@ -480,40 +509,40 @@ export const CompareView: React.FC<CompareViewProps> = ({
   };
 
   const filteredLeftRows = useMemo(() => {
-    const q = leftFilter.trim();
-    const list = leftRows
-      .map((row, idx) => ({ row, idx, dafa: getCleanDafaRecord(row) }))
-      .filter(({ row, dafa }) => {
-        if (!q) return true;
-        return matchesSmartLegalRow(row, q, buildRowSummarySearchText(dafa));
-      });
-    if (q) {
-      list.sort(
-        (a, b) =>
-          scoreLegalRowMatch(b.row, q, b.dafa) - scoreLegalRowMatch(a.row, q, a.dafa) ||
-          a.idx - b.idx
-      );
+    const q = deferredLeftFilter.trim();
+    if (!q) {
+      return leftRows.map((row, idx) => ({ row, idx }));
     }
+    const prepared = prepareLegalQuery(q);
+    const list: { row: LegalRow; idx: number; score: number }[] = [];
+    for (let idx = 0; idx < leftRows.length; idx++) {
+      const row = leftRows[idx];
+      const dafa = rowDafaMap.get(row);
+      const sumText = buildRowSummarySearchText(dafa);
+      if (!matchesPreparedLegalRow(row, prepared, sumText)) continue;
+      list.push({ row, idx, score: scorePreparedLegalRowMatch(row, prepared, dafa) });
+    }
+    list.sort((a, b) => b.score - a.score || a.idx - b.idx);
     return list.map(({ row, idx }) => ({ row, idx }));
-  }, [leftRows, leftFilter, cachedDafaMap]);
+  }, [leftRows, deferredLeftFilter, rowDafaMap]);
 
   const filteredRightRows = useMemo(() => {
-    const q = rightFilter.trim();
-    const list = rightRows
-      .map((row, idx) => ({ row, idx, dafa: getCleanDafaRecord(row) }))
-      .filter(({ row, dafa }) => {
-        if (!q) return true;
-        return matchesSmartLegalRow(row, q, buildRowSummarySearchText(dafa));
-      });
-    if (q) {
-      list.sort(
-        (a, b) =>
-          scoreLegalRowMatch(b.row, q, b.dafa) - scoreLegalRowMatch(a.row, q, a.dafa) ||
-          a.idx - b.idx
-      );
+    const q = deferredRightFilter.trim();
+    if (!q) {
+      return rightRows.map((row, idx) => ({ row, idx }));
     }
+    const prepared = prepareLegalQuery(q);
+    const list: { row: LegalRow; idx: number; score: number }[] = [];
+    for (let idx = 0; idx < rightRows.length; idx++) {
+      const row = rightRows[idx];
+      const dafa = rowDafaMap.get(row);
+      const sumText = buildRowSummarySearchText(dafa);
+      if (!matchesPreparedLegalRow(row, prepared, sumText)) continue;
+      list.push({ row, idx, score: scorePreparedLegalRowMatch(row, prepared, dafa) });
+    }
+    list.sort((a, b) => b.score - a.score || a.idx - b.idx);
     return list.map(({ row, idx }) => ({ row, idx }));
-  }, [rightRows, rightFilter, cachedDafaMap]);
+  }, [rightRows, deferredRightFilter, rowDafaMap]);
 
   const leftDafaRec = getCleanDafaRecord(leftRow);
   const rightDafaRec = getCleanDafaRecord(rightRow);
@@ -537,6 +566,13 @@ export const CompareView: React.FC<CompareViewProps> = ({
 
   const handleRunAiComparison = async () => {
     if (!leftRow || !rightRow || aiAnalysisLoading) return;
+    if (!isKeyValid) {
+      setAiAnalysisError(
+        'AI तुलनात्मक विश्लेषण चलाउन कृपया तल आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
+      );
+      return;
+    }
+
     setAiAnalysisLoading(true);
     setAiAnalysisError('');
     try {
@@ -567,6 +603,9 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
           message: prompt,
           taskMode: 'fast',
           enableSearch: false,
+          userApiKey: userApiKey.trim(),
+          preferredModel: verifiedMeta.model,
+          preferredVertexai: verifiedMeta.vertexai,
         }),
       });
       if (!ok || !data?.success || !data?.reply) {
@@ -1316,23 +1355,72 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
       )}
 
       {/* Optional AI Legal Comparison Output */}
-      {(aiAnalysisError || aiAnalysisText) && (
+      {(aiAnalysisError || aiAnalysisText || (!isKeyValid && leftRow && rightRow)) && (
         <div className="bg-white rounded-xl border border-indigo-200 shadow-2xs p-4 sm:p-5 space-y-2.5">
           <div className="flex items-center gap-2 text-indigo-950">
             <Sparkles className="w-4 h-4 text-indigo-600" />
             <h3 className="text-sm font-extrabold">AI तुलनात्मक कानुनी विश्लेषण</h3>
           </div>
+          {!isKeyValid && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 font-bold text-slate-700">
+                <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>तुलनात्मक AI विश्लेषणका लागि आफ्नो Gemini Key:</span>
+              </span>
+              <div className="relative flex-1 min-w-[170px] max-w-xs">
+                <input
+                  type={showKeyText ? 'text' : 'password'}
+                  value={userApiKey}
+                  onChange={e => setUserApiKey(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void checkApiKey().then(ok => {
+                        if (ok) setAiAnalysisError('');
+                      });
+                    }
+                  }}
+                  placeholder="AIza... वा AQ...."
+                  className="w-full pl-2.5 pr-7 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKeyText(v => !v)}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Key देखाउनुहोस्"
+                >
+                  {showKeyText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={keyStatus === 'checking' || !userApiKey.trim()}
+                onClick={() =>
+                  void checkApiKey().then(ok => {
+                    if (ok) setAiAnalysisError('');
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{keyStatus === 'checking' ? '...' : 'Check'}</span>
+              </button>
+              {keyStatus === 'invalid' && keyMessage && (
+                <span className="text-[11px] text-rose-700 font-semibold">{keyMessage}</span>
+              )}
+            </div>
+          )}
           {aiAnalysisError ? (
             <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <span>{aiAnalysisError}</span>
             </div>
-          ) : (
+          ) : aiAnalysisText ? (
             <div
               className="prose prose-sm max-w-none prose-slate leading-relaxed text-xs sm:text-sm"
               dangerouslySetInnerHTML={{ __html: renderSafeMarkdownHtml(aiAnalysisText) }}
             />
-          )}
+          ) : null}
         </div>
       )}
     </FontSizeScope>

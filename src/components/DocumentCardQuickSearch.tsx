@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import {
   Search,
   X,
@@ -23,9 +23,9 @@ import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
   hasSummaryMatch,
-  matchesSmartLegalRow,
-  parseNaturalLegalQuery,
-  scoreLegalRowMatch,
+  matchesPreparedLegalRow,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { toDevaDigits } from '../utils/summaryCoverage';
@@ -70,6 +70,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   const { userApiKey, verifiedMeta, isKeyValid } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [limit, setLimit] = useState(4);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiAnswer, setAiAnswer] = useState('');
@@ -80,20 +81,29 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     [pdfName]
   );
 
+  const rowDafaMap = useMemo(() => {
+    const m = new Map<LegalRow, StoredDafaSummaryRecord>();
+    if (!cachedDafaMap) return m;
+    for (const r of docRows) {
+      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      if (rec) m.set(r, rec);
+    }
+    return m;
+  }, [docRows, cachedDafaMap]);
+
   // Searches strictly inside THIS PDF's rows ONLY
   const matches = useMemo(() => {
-    const trimmed = query.trim();
+    const trimmed = deferredQuery.trim();
     if (!trimmed) return [] as LegalRow[];
 
-    const parsed = parseNaturalLegalQuery(trimmed);
+    const prepared = prepareLegalQuery(trimmed);
+    const { parsed } = prepared;
     const scored: { row: LegalRow; score: number }[] = [];
 
     for (const row of docRows) {
-      const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(row));
-      const cleanSummary = buildRowSummarySearchText(dafaRec);
-
-      if (!matchesSmartLegalRow(row, trimmed, cleanSummary)) continue;
-      const score = scoreLegalRowMatch(row, trimmed, dafaRec);
+      const dafaRec = rowDafaMap.get(row);
+      if (!matchesPreparedLegalRow(row, prepared, dafaRec)) continue;
+      const score = scorePreparedLegalRowMatch(row, prepared, dafaRec);
       scored.push({ row, score });
     }
 
@@ -107,7 +117,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     }
 
     return scored.map(item => item.row);
-  }, [docRows, cachedDafaMap, query, isKeyValid]);
+  }, [docRows, rowDafaMap, deferredQuery]);
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,7 +137,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
 
     try {
       const candidates = matches.slice(0, 4).map(row => {
-        const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(row));
+        const dafaRec = rowDafaMap.get(row);
         const cleanSum = buildRowSummarySearchText(dafaRec);
         const isAnu = isAnusuchiRow(row);
         const secId = getDisplaySectionId(row);
@@ -283,13 +293,13 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                   : `${row.type || 'दफा'} ${secId || ''}`.trim();
                 const titleText = isAnu ? anuTitle || secTitle : secTitle || anuTitle;
 
-                const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(row));
+                const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const cleanSummary =
                   dafaRec && !isDirtyOrIncompleteDafaRecord(dafaRec)
                     ? dafaRec.summaryNepali
                     : '';
-                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(query, cleanSumText));
+                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
 
                 return (
                   <div
@@ -315,7 +325,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                         <div className="text-[10px] text-slate-700 leading-snug bg-white rounded border border-slate-100 px-1.5 py-0.5">
                           <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                           <span>
-                            {splitTextForHighlight(cleanSummary, query).map((part, pIdx) =>
+                            {splitTextForHighlight(cleanSummary, deferredQuery).map((part, pIdx) =>
                               part.match ? (
                                 <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                   {part.text}

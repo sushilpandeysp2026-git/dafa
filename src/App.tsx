@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense, lazy, startTransition } from 'react';
 import {
   getRedirectResult,
   onAuthStateChanged,
@@ -85,12 +85,22 @@ import {
 import { isAnusuchiRow } from './utils/urlUtils';
 import { toDeva } from './utils/markdownUtils';
 import {
+  buildDafaSummaryDocId,
   checkIsAdminOrOwner,
   listAllCachedPdfSummaries,
   listAllCachedDafaSummaries,
   saveDafaSummariesBatchToFirestore,
   savePdfSummaryToFirestore,
 } from './services/firestoreSummaryStore';
+import {
+  buildRowSummarySearchText,
+  canonicalizeRomanToken,
+  foldNepaliPhonetic,
+  matchesPreparedLegalRow,
+  normalizeSearchText,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
+} from './utils/legalSearch';
 import {
   computePendingFirestoreSyncRecords,
   mergeDafaSummariesWithRepairs,
@@ -311,6 +321,11 @@ export default function App() {
 
   // Navigation tab state - serial order default 'folder-1'
   const [activeTab, setActiveTab] = useState<string>('folder-1');
+  const switchTab = useCallback((tab: string) => {
+    startTransition(() => {
+      setActiveTab(tab);
+    });
+  }, []);
   const [compareInitialRow, setCompareInitialRow] = useState<LegalRow | null>(null);
 
   // Gemini PDF Summary state
@@ -421,8 +436,14 @@ export default function App() {
   const refreshMasterStore = useCallback(async (forceRefresh: boolean = false) => {
     try {
       const [pdfs, dafas] = await Promise.all([
-        listAllCachedPdfSummaries({ forceRefresh }),
-        listAllCachedDafaSummaries({ forceRefresh }),
+        listAllCachedPdfSummaries({
+          forceRefresh,
+          onBackgroundUpdate: updatedPdfs => setRawFirestorePdfSummaries(updatedPdfs),
+        }),
+        listAllCachedDafaSummaries({
+          forceRefresh,
+          onBackgroundUpdate: updatedDafas => setRawFirestoreDafaSummaries(updatedDafas),
+        }),
       ]);
       setRawFirestorePdfSummaries(pdfs);
       setRawFirestoreDafaSummaries(dafas);
@@ -896,8 +917,8 @@ export default function App() {
 
   const handleOpenAdminSubWindow = useCallback((sub: AdminSubWindow) => {
     setAdminSubWindow(sub);
-    setActiveTab('admin-folder');
-  }, []);
+    switchTab('admin-folder');
+  }, [switchTab]);
 
   const handleSubmissionCreated = useCallback((rec: PdfSubmissionRecord) => {
     setSubmissions(prev => [rec, ...prev.filter(x => x.submissionId !== rec.submissionId)]);
@@ -1417,21 +1438,21 @@ export default function App() {
   // Switch to All Docs table with specific doc filtered
   const handleSelectDocFromDirectory = (filename: string) => {
     setSelectedDocFilter(filename);
-    setActiveTab('all');
+    switchTab('all');
   };
 
   // Switch to MD + PDF Sync Dual View with a specific document
   const handleOpenInMdSync = (filename: string, page: string = '1') => {
     setMdSyncDoc(filename);
     setMdSyncPage(page);
-    setActiveTab('md-sync');
+    switchTab('md-sync');
   };
 
   // Switch to Compare View with optional initial row
   const handleOpenCompare = useCallback((row?: LegalRow) => {
     if (row) setCompareInitialRow(row);
-    setActiveTab('compare');
-  }, []);
+    switchTab('compare');
+  }, [switchTab]);
 
   // Open Gemini PDF Summary modal
   const handleOpenPdfSummary = (docPath: string, page: string = '') => {
@@ -1482,8 +1503,38 @@ export default function App() {
   }, [activeTab]);
   const isFolderView = Boolean(activeFolderConfig) || activeTab === 'folder-13';
 
-  const getVoiceActiveContext = useCallback(() => {
+  const getVoiceActiveContext = useCallback((transcript?: string) => {
     const mdDocObj = documents.find(d => d.filename === mdSyncDoc);
+    const activeRowSummary = activeModalRow
+      ? cachedDafaMap.get(buildDafaSummaryDocId(activeModalRow))?.summaryNepali || ''
+      : '';
+
+    let matchedRowSnippets: string[] = [];
+    const cleanTranscript = (transcript || '').trim();
+    if (cleanTranscript) {
+      const prepared = prepareLegalQuery(cleanTranscript);
+      const scored: { row: LegalRow; score: number; rec?: StoredDafaSummaryRecord }[] = [];
+      for (const r of allRows) {
+        const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+        if (!matchesPreparedLegalRow(r, prepared, rec)) continue;
+        const score = scorePreparedLegalRowMatch(r, prepared, rec);
+        scored.push({ row: r, score, rec });
+      }
+      scored.sort(
+        (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+      );
+      matchedRowSnippets = scored.slice(0, 6).map(({ row: r, rec }) => {
+        const isAnu = isAnusuchiRow(r);
+        const secId = isAnu ? r.anusuchi_id || 'अनुसूची' : `${r.type || 'दफा'} ${r.section_id || ''}`.trim();
+        const secTitle = (isAnu ? r.anusuchi_title || r.title_name : r.title_name || r.anusuchi_title || '').trim();
+        const secLabel = `${secId}${secTitle ? ` — ${secTitle}` : ''}`.trim();
+        const pg = r.title_page || r.anusuchi_print_page || '1';
+        const rawSum = rec?.summaryNepali || buildRowSummarySearchText(rec) || 'शीर्षक विवरण उपलब्ध छ।';
+        const summarySnippet = rawSum.replace(/\s+/g, ' ').trim().slice(0, 240);
+        return `[${r.folder_name} -> ${r.pdf_name}, पृ.${pg}] ${secLabel}: ${summarySnippet}`;
+      });
+    }
+
     return {
       activeTab,
       activeFolderName:
@@ -1497,6 +1548,8 @@ export default function App() {
       sectionLabel: activeModalRow
         ? activeModalRow.section_id || activeModalRow.anusuchi_id || activeModalRow.title_name
         : '',
+      activeRowSummary,
+      matchedRowSnippets,
       mdSyncDoc,
       mdSyncPage,
       availableDocs: documents.map(d => ({
@@ -1517,6 +1570,8 @@ export default function App() {
     mdSyncDoc,
     mdSyncPage,
     documents,
+    allRows,
+    cachedDafaMap,
   ]);
 
   const handleExecuteVoiceAction = useCallback(
@@ -1532,12 +1587,54 @@ export default function App() {
           const exact = documents.find(d => d.path === params.pdfPath);
           if (exact) return exact;
         }
-        const q = (params?.pdfQuery || '').normalize('NFC').toLowerCase().trim();
-        if (!q) return undefined;
-        return (
-          documents.find(d => d.filename.normalize('NFC').toLowerCase().includes(q)) ||
-          documents.find(d => d.folderName.normalize('NFC').toLowerCase().includes(q))
+        const rawQ = (params?.pdfQuery || '').trim();
+        if (!rawQ) return undefined;
+
+        const qNorm = normalizeSearchText(rawQ);
+        const qFolded = foldNepaliPhonetic(qNorm);
+        const prepared = prepareLegalQuery(rawQ);
+        const tokens = Array.from(
+          new Set([
+            ...prepared.parsed.docHintTokens,
+            ...prepared.parsed.topicTokens,
+            ...qNorm.split(' ').filter(Boolean),
+          ])
         );
+
+        let bestDoc: DocumentSummary | undefined;
+        let bestScore = 0;
+
+        for (const d of documents) {
+          const fileNorm = normalizeSearchText(d.filename);
+          const folderNorm = normalizeSearchText(d.folderName);
+          const fileFolded = foldNepaliPhonetic(fileNorm);
+          const folderFolded = foldNepaliPhonetic(folderNorm);
+
+          let score = 0;
+          if (qNorm && fileNorm.includes(qNorm)) score += 200;
+          else if (qFolded && fileFolded.includes(qFolded)) score += 160;
+          if (qNorm && folderNorm.includes(qNorm)) score += 80;
+          else if (qFolded && folderFolded.includes(qFolded)) score += 60;
+
+          for (const tok of tokens) {
+            const fTok = foldNepaliPhonetic(tok);
+            const rTok = /^[a-z]+$/i.test(tok) ? canonicalizeRomanToken(tok) : '';
+            if (fileNorm.includes(tok) || (fTok && fileFolded.includes(fTok))) {
+              score += 50;
+            } else if (folderNorm.includes(tok) || (fTok && folderFolded.includes(fTok))) {
+              score += 20;
+            } else if (rTok && (fileFolded.includes(rTok) || folderFolded.includes(rTok))) {
+              score += 15;
+            }
+          }
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestDoc = d;
+          }
+        }
+
+        return bestScore > 0 ? bestDoc : undefined;
       };
 
       if (action === 'close_viewer') {
@@ -1555,19 +1652,19 @@ export default function App() {
           validSpecial.includes(tabCandidate) ||
           FOLDERS_CONFIG.some(f => f.id === tabCandidate)
         ) {
-          setActiveTab(tabCandidate);
+          switchTab(tabCandidate);
           return;
         }
         const fId = (params?.folderId || '').trim();
         if (fId === '१३' || fId === '१३.' || fId === '13') {
-          setActiveTab('folder-13');
+          switchTab('folder-13');
           return;
         }
         const found = FOLDERS_CONFIG.find(
           f => f.folderId === fId || f.folderId === `${fId}.` || f.id === `folder-${fId}`
         );
         if (found) {
-          setActiveTab(found.id);
+          switchTab(found.id);
         }
         return;
       }
@@ -1608,7 +1705,7 @@ export default function App() {
         }
       }
     },
-    [documents, pdfViewerOpen, currentPdfPath]
+    [documents, pdfViewerOpen, currentPdfPath, switchTab]
   );
 
   return (
@@ -1722,7 +1819,7 @@ export default function App() {
           externalVoiceQuery={voiceSearchTrigger}
           onSelectFolderById={fId => {
             const found = FOLDERS_CONFIG.find(f => f.folderId === fId);
-            if (found) setActiveTab(found.id);
+            if (found) switchTab(found.id);
           }}
         />
 
@@ -1730,7 +1827,7 @@ export default function App() {
         <div className="bg-white rounded-xl border border-slate-200 p-1.5 shadow-2xs flex flex-wrap sm:flex-nowrap gap-1">
           <button
             onClick={() => {
-              if (!isFolderView) setActiveTab('folder-1');
+              if (!isFolderView) switchTab('folder-1');
             }}
             className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
               isFolderView
@@ -1743,7 +1840,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setActiveTab('all')}
+            onClick={() => switchTab('all')}
             className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
               activeTab === 'all'
                 ? 'bg-slate-900 text-white'
@@ -1755,7 +1852,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setActiveTab('md-sync')}
+            onClick={() => switchTab('md-sync')}
             className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
               activeTab === 'md-sync'
                 ? 'bg-slate-900 text-white'
@@ -1767,7 +1864,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setActiveTab('compare')}
+            onClick={() => switchTab('compare')}
             className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
               activeTab === 'compare'
                 ? 'bg-slate-900 text-white'
@@ -1779,7 +1876,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setActiveTab('upload')}
+            onClick={() => switchTab('upload')}
             className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
               activeTab === 'upload'
                 ? 'bg-indigo-600 text-white'
@@ -1792,7 +1889,7 @@ export default function App() {
 
           {isAdminOrOwner && (
             <button
-              onClick={() => setActiveTab('admin-folder')}
+              onClick={() => switchTab('admin-folder')}
               className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
                 activeTab === 'admin-folder'
                   ? 'bg-amber-600 text-white'
@@ -1824,7 +1921,7 @@ export default function App() {
               return (
                 <button
                   key={f.id}
-                  onClick={() => setActiveTab(f.id)}
+                  onClick={() => switchTab(f.id)}
                   title={
                     totalDocs > 0
                       ? `${f.folderName}: ${toDevaDigits(completeDocs)}/${toDevaDigits(totalDocs)} PDF सारांश तयार`
@@ -1856,7 +1953,7 @@ export default function App() {
               );
             })}
             <button
-              onClick={() => setActiveTab('folder-13')}
+              onClick={() => switchTab('folder-13')}
               title="जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया — ४ कार्यप्रवाह, कानुन नबाझिने नियम र अनुसूची-११ चेकलिस्ट"
               className={`shrink-0 inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'folder-13'
@@ -1907,7 +2004,7 @@ export default function App() {
             onOpenModal={handleOpenModal}
             onOpenCompare={handleOpenCompare}
             onSummarizePdf={handleOpenPdfSummary}
-            onOpenPurjaPrakriya={() => setActiveTab('folder-13')}
+            onOpenPurjaPrakriya={() => switchTab('folder-13')}
             isAdminOrOwner={isAdminOrOwner}
           />
         )}
@@ -1922,7 +2019,7 @@ export default function App() {
               onOpenPdf={handleOpenPdf}
               onOpenMdSync={handleOpenInMdSync}
               onOpenModal={handleOpenModal}
-              onJumpToFolder={folderId => setActiveTab(folderId)}
+              onJumpToFolder={folderId => switchTab(folderId)}
             />
           </Suspense>
         )}
@@ -2023,7 +2120,7 @@ export default function App() {
                   onToggleAutoMonitorOfficial={setAutoMonitorOfficial}
                   onCheckOfficialNow={() => void checkOfficialSourcesNow()}
                   onMarkOfficialSeen={() => void handleMarkOfficialSeen()}
-                  onGoToUploadTab={() => setActiveTab('upload')}
+                  onGoToUploadTab={() => switchTab('upload')}
                   githubDiffs={effectiveGithubDiffs}
                   githubRepoInfo={githubRepoInfo}
                   githubScanError={githubScanError}

@@ -257,7 +257,7 @@ export function isPlaceholderDafaSummary(summaryNepali: string | undefined | nul
 export function isWatermarkOrRefusalText(text: string | undefined | null): boolean {
   const s = (text || '').trim();
   if (!s) return true;
-  return /वाटरमार्क|उपलब्ध नभएकाले|उपलब्ध सामग्रीमा समावेश छैन|शीर्षकअनुसारको (?:विषय|विवरण) मात्र अभिलेख गरिएको छ|सारांश तयार गर्न सकिएन|सारांश प्रस्तुत गर्न सम्भव भएन|स्पष्ट पाठ भएको पीडीएफ|मूल पाठ सहितको पृष्ठ|not present in the provided|cannot be summarized|blank with only a watermark/i.test(
+  return /वाटरमार्क|उपलब्ध नभएकाले|उपलब्ध सामग्रीमा समावेश छैन|शीर्षकअनुसारको (?:विषय|विवरण) मात्र अभिलेख गरिएको छ|सारांश तयार गर्न सकिएन|सारांश प्रस्तुत गर्न सम्भव भएन|स्पष्ट पाठ भएको पीडीएफ|मूल पाठ सहितको पृष्ठ|पाठ संलग्न (?:PDF\s+)?सामग्रीमा उपलब्ध छैन|सारांश दिन सकिँदैन|विस्तृत पाठ समावेश छैन|मूल पाठ उपलब्ध छैन|समावेश छैनन्; त्यसैले|not present in the provided|cannot be summarized|blank with only a watermark/i.test(
     s
   );
 }

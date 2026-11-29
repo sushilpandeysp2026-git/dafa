@@ -4,6 +4,7 @@ import {
   getDisplaySectionTitle,
   formatAnusuchiIdOnly,
   formatAnusuchiTitleClean,
+  canonicalPdfKey,
 } from './urlUtils';
 import { isDirtyOrIncompleteDafaRecord } from './summarySanitizer';
 
@@ -176,8 +177,12 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   hak: 'हक',
   haq: 'हक',
   sanpati: 'सम्पत्ति',
-  nagarikta: 'नागरिकता',
-  nagrikta: 'नागरिकता',
+  nagarik: 'नागरिक',
+  nagrik: 'नागरिक',
+  nagarikta: 'नागरिक',
+  nagrikta: 'नागरिक',
+  citizen: 'नागरिक',
+  citizenship: 'नागरिक',
   purja: 'पुर्जा',
   lalpurja: 'लालपुर्जा',
   hadbandi: 'हदबन्दी',
@@ -360,6 +365,7 @@ export function normalizeSearchText(text: string): string {
     .replace(/संविधान/g, 'संबिधान')
     .replace(/भुमि/g, 'भूमि')
     .replace(/संसोधन/g, 'संशोधन')
+    .replace(/नागरीक/g, 'नागरिक')
     .replace(/सम्बन्धि|संबन्धि|संबन्धी|सम्वन्धी|सम्वन्धि/g, 'सम्बन्धी')
     .replace(/अध्यावधिक/g, 'अद्यावधिक')
     .replace(/ब्यवस्था|ब्यबस्था|व्यबस्था/g, 'व्यवस्था')
@@ -390,6 +396,8 @@ export function foldNepaliPhoneticDeva(normalizedText: string): string {
     .replace(/ण/g, 'न')
     .replace(/ँ/g, 'ं');
 }
+
+export const foldNepaliPhonetic = foldNepaliPhoneticDeva;
 
 // ============================================================================
 // Universal Devanagari -> Canonical Phonetic Roman Transliteration Engine
@@ -690,33 +698,240 @@ function extractNumericTokenFromId(idStr: string): string {
   return match ? match[0].toLowerCase() : '';
 }
 
+interface PreparedSummaryIndex {
+  rawText: string;
+  summaryNorm: string;
+  foldedSummary: string;
+  obligationsNorm: string;
+  phoneticTokens: string[] | null;
+}
+
+const summaryIndexCache = new WeakMap<StoredDafaSummaryRecord, PreparedSummaryIndex>();
+
+function getSummaryIndex(dafaRec?: StoredDafaSummaryRecord | null): PreparedSummaryIndex | null {
+  if (!dafaRec) return null;
+  const cached = summaryIndexCache.get(dafaRec);
+  if (cached) return cached;
+
+  if (isDirtyOrIncompleteDafaRecord(dafaRec)) {
+    const empty: PreparedSummaryIndex = {
+      rawText: '',
+      summaryNorm: '',
+      foldedSummary: '',
+      obligationsNorm: '',
+      phoneticTokens: [],
+    };
+    summaryIndexCache.set(dafaRec, empty);
+    return empty;
+  }
+
+  const s = (dafaRec.summaryNepali || '').trim();
+  const obl = Array.isArray(dafaRec.keyObligations) ? dafaRec.keyObligations.join(' ').trim() : '';
+  const rawText = [s, obl].filter(Boolean).join(' ').trim();
+  const summaryNorm = normalizeSearchText(s);
+  const obligationsNorm = obl ? normalizeSearchText(obl) : '';
+  const combinedNorm = obligationsNorm ? `${summaryNorm} ${obligationsNorm}`.trim() : summaryNorm;
+
+  const built: PreparedSummaryIndex = {
+    rawText,
+    summaryNorm: combinedNorm,
+    foldedSummary: foldNepaliPhoneticDeva(combinedNorm),
+    obligationsNorm,
+    phoneticTokens: null,
+  };
+  summaryIndexCache.set(dafaRec, built);
+  return built;
+}
+
 /**
  * Builds the complete searchable सारांश text for a LegalRow from its cached DafaSummaryRecord
  * (including summaryNepali + keyObligations). Returns '' if missing or dirty/incomplete.
  */
 export function buildRowSummarySearchText(dafaRec?: StoredDafaSummaryRecord | null): string {
-  if (!dafaRec || isDirtyOrIncompleteDafaRecord(dafaRec)) return '';
-  const parts: string[] = [];
-  if (dafaRec.summaryNepali) parts.push(dafaRec.summaryNepali);
-  if (Array.isArray(dafaRec.keyObligations) && dafaRec.keyObligations.length > 0) {
-    parts.push(dafaRec.keyObligations.join(' '));
-  }
-  return parts.join(' ').trim();
+  return getSummaryIndex(dafaRec)?.rawText || '';
+}
+
+interface PreparedRowIndex {
+  secIdRaw: string;
+  anuIdRaw: string;
+  secIdNum: string;
+  anuIdNum: string;
+  secIdNorm: string;
+  anuIdNorm: string;
+  secTitleNorm: string;
+  anuTitleNorm: string;
+  titleCombined: string;
+  foldedTitle: string;
+  pdfNorm: string;
+  folderNorm: string;
+  typeNorm: string;
+  docNorm: string;
+  foldedDoc: string;
+  baseHaystackNorm: string;
+  foldedBaseHaystack: string;
+  isRowAnusuchi: boolean;
+}
+
+const rowIndexCache = new WeakMap<LegalRow, PreparedRowIndex>();
+
+function getRowIndex(row: LegalRow): PreparedRowIndex {
+  const cached = rowIndexCache.get(row);
+  if (cached) return cached;
+
+  const secIdRaw = getDisplaySectionId(row) || row.section_id || '';
+  const anuIdRaw = formatAnusuchiIdOnly(row.anusuchi_id) || row.anusuchi_id || '';
+  const secIdNum = extractNumericTokenFromId(secIdRaw);
+  const anuIdNum = extractNumericTokenFromId(anuIdRaw);
+
+  const secIdNorm = normalizeSearchText(secIdRaw);
+  const anuIdNorm = normalizeSearchText(anuIdRaw);
+  const secTitleNorm = normalizeSearchText(getDisplaySectionTitle(row) || row.title_name);
+  const anuTitleNorm = normalizeSearchText(
+    formatAnusuchiTitleClean(row.anusuchi_title) || row.anusuchi_title
+  );
+  const titleCombined = `${secTitleNorm} ${anuTitleNorm}`.trim();
+  const foldedTitle = foldNepaliPhoneticDeva(titleCombined);
+
+  const pdfNorm = normalizeSearchText(row.pdf_name);
+  const folderNorm = normalizeSearchText(row.folder_name);
+  const subfolderNorm = normalizeSearchText(row.subfolder_name);
+  const typeNorm = normalizeSearchText(row.type || '');
+  const docNorm = `${pdfNorm} ${folderNorm} ${subfolderNorm}`.trim();
+  const foldedDoc = foldNepaliPhoneticDeva(docNorm);
+
+  const baseHaystackNorm = [
+    secIdNorm,
+    secTitleNorm,
+    normalizeSearchText(row.title_page),
+    anuIdNorm,
+    anuTitleNorm,
+    normalizeSearchText(row.anusuchi_print_page),
+    docNorm,
+    typeNorm,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const built: PreparedRowIndex = {
+    secIdRaw,
+    anuIdRaw,
+    secIdNum,
+    anuIdNum,
+    secIdNorm,
+    anuIdNorm,
+    secTitleNorm,
+    anuTitleNorm,
+    titleCombined,
+    foldedTitle,
+    pdfNorm,
+    folderNorm,
+    typeNorm,
+    docNorm,
+    foldedDoc,
+    baseHaystackNorm,
+    foldedBaseHaystack: foldNepaliPhoneticDeva(baseHaystackNorm),
+    isRowAnusuchi: typeNorm === 'अनुसूची' || (!!anuIdRaw && !secIdRaw),
+  };
+  rowIndexCache.set(row, built);
+  return built;
+}
+
+export interface PreparedLegalQuery {
+  parsed: ParsedLegalQuery;
+  kindHintNorm: string;
+  foldedDocHints: string[];
+  foldedTopics: string[];
+  requiredWordTokens: Array<{
+    tok: string;
+    isDeva: boolean;
+    folded: string;
+    stemFolded: string;
+    isAscii: boolean;
+    romanCanon: string;
+  }>;
+  allContentTokens: Array<{
+    tok: string;
+    folded: string;
+    isAscii: boolean;
+    romanCanon: string;
+  }>;
+  fullPhrase: string;
+}
+
+const DEVA_STEM_SUFFIX_RE = /(?:ता|त्व|हरु|हरू|ियत|िक|ीय)$/u;
+
+export function prepareLegalQuery(rawQuery: string): PreparedLegalQuery {
+  const parsed = parseNaturalLegalQuery(rawQuery);
+  const kindHintNorm = parsed.kindHint ? normalizeSearchText(parsed.kindHint) : '';
+  const reqWords =
+    parsed.numberTokens.length > 0
+      ? parsed.topicTokens
+      : [...parsed.docHintTokens, ...parsed.topicTokens];
+
+  const toEntry = (tok: string) => {
+    const isDeva = /[\u0900-\u097f]/.test(tok);
+    const folded = isDeva ? foldNepaliPhoneticDeva(tok) : '';
+    let stemFolded = '';
+    if (isDeva && tok.length >= 4) {
+      const stripped = tok.replace(DEVA_STEM_SUFFIX_RE, '');
+      if (stripped !== tok && stripped.length >= 4) {
+        stemFolded = foldNepaliPhoneticDeva(stripped);
+      } else if (tok.length >= 6) {
+        stemFolded = folded.slice(0, -1);
+      }
+    }
+    const isAscii = /^[a-z]+$/i.test(tok);
+    return {
+      tok,
+      isDeva,
+      folded,
+      stemFolded,
+      isAscii,
+      romanCanon: isAscii ? canonicalizeRomanToken(tok) : '',
+    };
+  };
+
+  const allContentRaw = [...parsed.docHintTokens, ...parsed.topicTokens];
+  return {
+    parsed,
+    kindHintNorm,
+    foldedDocHints: parsed.docHintTokens.map(foldNepaliPhoneticDeva),
+    foldedTopics: parsed.topicTokens.map(foldNepaliPhoneticDeva),
+    requiredWordTokens: reqWords.map(toEntry),
+    allContentTokens: allContentRaw.map(tok => {
+      const e = toEntry(tok);
+      return {
+        tok: e.tok,
+        folded: e.folded,
+        isAscii: e.isAscii,
+        romanCanon: e.romanCanon,
+      };
+    }),
+    fullPhrase: allContentRaw.join(' '),
+  };
 }
 
 function tokenMatchesHaystack(
   tok: string,
   normHaystack: string,
   getFoldedHaystack: () => string,
-  getPhoneticTokens: () => string[]
+  getPhoneticTokens: () => string[],
+  precomputed?: { isDeva: boolean; folded: string; stemFolded: string; isAscii: boolean }
 ): boolean {
   if (!tok) return true;
   if (normHaystack.includes(tok)) return true;
-  if (/[\u0900-\u097f]/.test(tok)) {
-    const foldedTok = foldNepaliPhoneticDeva(tok);
-    if (foldedTok && getFoldedHaystack().includes(foldedTok)) return true;
+  const isDeva = precomputed ? precomputed.isDeva : /[\u0900-\u097f]/.test(tok);
+  if (isDeva) {
+    const foldedTok = precomputed ? precomputed.folded : foldNepaliPhoneticDeva(tok);
+    const fh = getFoldedHaystack();
+    if (foldedTok && fh.includes(foldedTok)) return true;
+    const stem =
+      precomputed?.stemFolded ||
+      (tok.length >= 4 ? foldNepaliPhoneticDeva(tok.replace(DEVA_STEM_SUFFIX_RE, '')) : '');
+    if (stem && stem.length >= 4 && stem !== foldedTok && fh.includes(stem)) return true;
   }
-  if (/^[a-z]+$/i.test(tok)) {
+  const isAscii = precomputed ? precomputed.isAscii : /^[a-z]+$/i.test(tok);
+  if (isAscii) {
     if (matchesPhoneticToken(getPhoneticTokens(), tok)) return true;
   }
   return false;
@@ -742,82 +957,77 @@ export function matchesNormalizedAllTokens(haystackText: string, rawQuery: strin
   );
 }
 
-export function matchesSmartLegalRow(
+export function matchesPreparedLegalRow(
   row: LegalRow,
-  rawQuery: string,
-  summaryText?: string
+  prepared: PreparedLegalQuery,
+  dafaSummary?: StoredDafaSummaryRecord | string | null
 ): boolean {
-  const parsed = parseNaturalLegalQuery(rawQuery);
+  const { parsed, kindHintNorm, foldedDocHints, requiredWordTokens } = prepared;
   if (parsed.meaningfulTokens.length === 0) return true;
 
-  const secIdRaw = getDisplaySectionId(row) || row.section_id || '';
-  const anuIdRaw = formatAnusuchiIdOnly(row.anusuchi_id) || row.anusuchi_id || '';
-  const secIdNum = extractNumericTokenFromId(secIdRaw);
-  const anuIdNum = extractNumericTokenFromId(anuIdRaw);
+  const rIdx = getRowIndex(row);
+  let summaryNorm = '';
+  let foldedSummary = '';
+  let summaryObj: PreparedSummaryIndex | null = null;
 
-  const docText = normalizeSearchText(
-    [row.pdf_name, row.folder_name, row.subfolder_name].join(' ')
-  );
-  const recordTypeNorm = normalizeSearchText(row.type || '');
-  const fullHaystack = normalizeSearchText(
-    [
-      row.section_id,
-      row.title_name,
-      row.title_page,
-      row.anusuchi_id,
-      row.anusuchi_title,
-      row.anusuchi_print_page,
-      row.pdf_name,
-      row.folder_name,
-      row.subfolder_name,
-      row.type || '',
-      summaryText || '',
-    ].join(' ')
-  );
+  if (typeof dafaSummary === 'string') {
+    if (dafaSummary) {
+      summaryNorm = normalizeSearchText(dafaSummary);
+      foldedSummary = foldNepaliPhoneticDeva(summaryNorm);
+    }
+  } else if (dafaSummary) {
+    summaryObj = getSummaryIndex(dafaSummary);
+    if (summaryObj && summaryObj.summaryNorm) {
+      summaryNorm = summaryObj.summaryNorm;
+      foldedSummary = summaryObj.foldedSummary;
+    }
+  }
 
-  let foldedDocCache: string | null = null;
-  let foldedFullCache: string | null = null;
-  let phoneticFullCache: string[] | null = null;
-  const getFoldedDoc = () => (foldedDocCache ??= foldNepaliPhoneticDeva(docText));
-  const getFoldedFull = () => (foldedFullCache ??= foldNepaliPhoneticDeva(fullHaystack));
-  const getPhoneticFull = () =>
-    (phoneticFullCache ??= summaryText
-      ? buildPhoneticTokensForText(fullHaystack)
-      : getRowPhoneticTokens(row).allTokens);
+  const fullHaystack = summaryNorm ? `${rIdx.baseHaystackNorm} ${summaryNorm}` : rIdx.baseHaystackNorm;
+  const getFoldedFull = () =>
+    foldedSummary ? `${rIdx.foldedBaseHaystack} ${foldedSummary}` : rIdx.foldedBaseHaystack;
 
-  // Only enforce docHintTokens strictly against document/folder metadata when the user ALSO asked
-  // for a section/article/schedule number (e.g., "संविधान धारा ५", "मालपोत दफा ८").
-  // For multi-word topic queries without numbers (e.g., "जग्गा रोक्का", "वन क्षेत्र"), allow those words
-  // to match ANYWHERE across titles + सारांश + PDF names so relevant सारांश matches aren't hidden!
+  let combinedPhoneticCache: string[] | null = null;
+  const getPhoneticFull = () => {
+    if (combinedPhoneticCache) return combinedPhoneticCache;
+    const basePhon = getRowPhoneticTokens(row).allTokens;
+    if (!summaryNorm) {
+      combinedPhoneticCache = basePhon;
+      return combinedPhoneticCache;
+    }
+    const sumPhon = summaryObj
+      ? (summaryObj.phoneticTokens ??= buildPhoneticTokensForText(summaryNorm))
+      : buildPhoneticTokensForText(summaryNorm);
+    combinedPhoneticCache = [...basePhon, ...sumPhon];
+    return combinedPhoneticCache;
+  };
+
   if (parsed.docHintTokens.length > 0 && parsed.numberTokens.length > 0) {
     const matchesDoc = parsed.docHintTokens.every(
-      tok => docText.includes(tok) || getFoldedDoc().includes(foldNepaliPhoneticDeva(tok))
+      (tok, idx) => rIdx.docNorm.includes(tok) || rIdx.foldedDoc.includes(foldedDocHints[idx])
     );
     if (!matchesDoc) return false;
   }
 
-  // If user asked for a specific kind ("धारा", "दफा", "नियम", "अनुसूची") AND a number ("5"), check cleanly
   if (parsed.numberTokens.length > 0) {
     const targetNum = parsed.numberTokens[0];
-    const matchesSecNum = secIdNum === targetNum;
-    const matchesAnuNum = anuIdNum === targetNum;
-    const isRowAnusuchi = recordTypeNorm === 'अनुसूची' || (!!anuIdRaw && !secIdRaw);
+    const matchesSecNum = rIdx.secIdNum === targetNum;
+    const matchesAnuNum = rIdx.anuIdNum === targetNum;
 
     if (parsed.kindHint === 'अनुसूची') {
-      if (!matchesAnuNum && !(isRowAnusuchi && matchesSecNum)) return false;
+      if (!matchesAnuNum && !(rIdx.isRowAnusuchi && matchesSecNum)) return false;
     } else if (parsed.kindHint) {
-      if (isRowAnusuchi) return false;
-      const typeMatches = recordTypeNorm
-        ? recordTypeNorm === normalizeSearchText(parsed.kindHint)
-        : fullHaystack.includes(normalizeSearchText(parsed.kindHint));
+      if (rIdx.isRowAnusuchi) return false;
+      const typeMatches = rIdx.typeNorm
+        ? rIdx.typeNorm === kindHintNorm
+        : fullHaystack.includes(kindHintNorm);
       if (!matchesSecNum || !typeMatches) return false;
     } else {
-      // Just a number like "5" or "५." -> match exact section/anusuchi ID (or number inside summary/year inside title)
       if (!matchesSecNum && !matchesAnuNum) {
         if (targetNum.length === 4 && fullHaystack.includes(targetNum)) {
           // Allow 4-digit year queries like "२०७२" or "2074"
-        } else if (summaryText && normalizeSearchText(summaryText).split(' ').includes(targetNum)) {
-          // Allow exact numeric match inside सारांश (e.g. "३५ दिन", "५० प्रतिशत", "२ वर्ष")
+        } else if (summaryNorm && summaryNorm.includes(targetNum)) {
+          // Allow numeric match inside सारांश
         } else {
           return false;
         }
@@ -825,125 +1035,117 @@ export function matchesSmartLegalRow(
     }
   }
 
-  // Every required content token (topicTokens + non-numbered docHintTokens) must match across title + metadata + सारांश
-  const requiredWordTokens =
-    parsed.numberTokens.length > 0
-      ? parsed.topicTokens
-      : [...parsed.docHintTokens, ...parsed.topicTokens];
-
   if (requiredWordTokens.length > 0) {
-    for (const tok of requiredWordTokens) {
-      if (!tokenMatchesHaystack(tok, fullHaystack, getFoldedFull, getPhoneticFull)) {
+    for (const entry of requiredWordTokens) {
+      if (!tokenMatchesHaystack(entry.tok, fullHaystack, getFoldedFull, getPhoneticFull, entry)) {
         return false;
       }
     }
   }
 
-  // If query ONLY had a kindHint like "dafa", "DAFAA", "अनुसूची", "धारा" without numbers or other words
   if (
     parsed.kindHint &&
     parsed.numberTokens.length === 0 &&
     parsed.docHintTokens.length === 0 &&
     parsed.topicTokens.length === 0
   ) {
-    const isRowAnusuchi = recordTypeNorm === 'अनुसूची' || (!!anuIdRaw && !secIdRaw);
     if (parsed.kindHint === 'अनुसूची') {
-      return isRowAnusuchi;
+      return rIdx.isRowAnusuchi;
     }
     if (parsed.kindHint === 'संशोधन') {
-      return recordTypeNorm === 'संशोधन' || fullHaystack.includes('संशोधन');
+      return rIdx.typeNorm === 'संशोधन' || fullHaystack.includes('संशोधन');
     }
-    if (recordTypeNorm) {
-      return recordTypeNorm === normalizeSearchText(parsed.kindHint);
+    if (rIdx.typeNorm) {
+      return rIdx.typeNorm === kindHintNorm;
     }
-    return fullHaystack.includes(normalizeSearchText(parsed.kindHint));
+    return fullHaystack.includes(kindHintNorm);
   }
 
   return true;
 }
 
-export function scoreLegalRowMatch(
+export function matchesSmartLegalRow(
   row: LegalRow,
   rawQuery: string,
-  dafaSummary?: StoredDafaSummaryRecord | string
+  summaryText?: string
+): boolean {
+  const prepared = prepareLegalQuery(rawQuery);
+  return matchesPreparedLegalRow(row, prepared, summaryText);
+}
+
+export function scorePreparedLegalRowMatch(
+  row: LegalRow,
+  prepared: PreparedLegalQuery,
+  dafaSummary?: StoredDafaSummaryRecord | string | null
 ): number {
-  const parsed = parseNaturalLegalQuery(rawQuery);
+  const { parsed, kindHintNorm, foldedTopics, allContentTokens, fullPhrase } = prepared;
   if (parsed.meaningfulTokens.length === 0) return 0;
 
-  const secIdRaw = getDisplaySectionId(row) || row.section_id || '';
-  const anuIdRaw = formatAnusuchiIdOnly(row.anusuchi_id) || row.anusuchi_id || '';
-  const secIdNum = extractNumericTokenFromId(secIdRaw);
-  const anuIdNum = extractNumericTokenFromId(anuIdRaw);
+  const rIdx = getRowIndex(row);
+  let summaryNorm = '';
+  let foldedSummary = '';
+  let obligationsNorm = '';
+  let summaryObj: PreparedSummaryIndex | null = null;
 
-  const secId = normalizeSearchText(secIdRaw);
-  const secTitle = normalizeSearchText(getDisplaySectionTitle(row) || row.title_name);
-  const anuId = normalizeSearchText(anuIdRaw);
-  const anuTitle = normalizeSearchText(
-    formatAnusuchiTitleClean(row.anusuchi_title) || row.anusuchi_title
-  );
-  const titleCombined = `${secTitle} ${anuTitle}`.trim();
-  const foldedTitle = foldNepaliPhoneticDeva(titleCombined);
-
-  const pdfNorm = normalizeSearchText(row.pdf_name);
-  const folderNorm = normalizeSearchText(row.folder_name);
-  const typeNorm = normalizeSearchText(row.type || '');
-
-  const rawSummaryStr =
-    typeof dafaSummary === 'string'
-      ? dafaSummary
-      : buildRowSummarySearchText(dafaSummary);
-  const summaryNorm = normalizeSearchText(rawSummaryStr);
-  const foldedSummary = summaryNorm ? foldNepaliPhoneticDeva(summaryNorm) : '';
-  const obligationsNorm =
-    typeof dafaSummary === 'object' && dafaSummary && Array.isArray(dafaSummary.keyObligations)
-      ? normalizeSearchText(dafaSummary.keyObligations.join(' '))
-      : '';
+  if (typeof dafaSummary === 'string') {
+    if (dafaSummary) {
+      summaryNorm = normalizeSearchText(dafaSummary);
+      foldedSummary = foldNepaliPhoneticDeva(summaryNorm);
+    }
+  } else if (dafaSummary) {
+    summaryObj = getSummaryIndex(dafaSummary);
+    if (summaryObj && summaryObj.summaryNorm) {
+      summaryNorm = summaryObj.summaryNorm;
+      foldedSummary = summaryObj.foldedSummary;
+      obligationsNorm = summaryObj.obligationsNorm;
+    }
+  }
 
   let score = 0;
 
   for (const numTok of parsed.numberTokens) {
     if (parsed.kindHint === 'अनुसूची') {
-      if (anuIdNum === numTok) score += 230;
-      else if (secIdNum === numTok) score += 160;
+      if (rIdx.anuIdNum === numTok) score += 230;
+      else if (rIdx.secIdNum === numTok) score += 160;
     } else {
-      if (secIdNum === numTok) score += 230;
-      else if (anuIdNum === numTok) score += 180;
+      if (rIdx.secIdNum === numTok) score += 230;
+      else if (rIdx.anuIdNum === numTok) score += 180;
     }
-    if (secId === numTok || anuId === numTok) {
+    if (rIdx.secIdNorm === numTok || rIdx.anuIdNorm === numTok) {
       score += 150;
-    } else if (secId.split(' ').includes(numTok) || anuId.split(' ').includes(numTok)) {
+    } else if (rIdx.secIdNorm.includes(numTok) || rIdx.anuIdNorm.includes(numTok)) {
       score += 80;
     }
-    if (summaryNorm && summaryNorm.split(' ').includes(numTok)) {
+    if (summaryNorm && summaryNorm.includes(numTok)) {
       score += 20;
     }
   }
 
-  if (parsed.kindHint && typeNorm === normalizeSearchText(parsed.kindHint)) {
+  if (kindHintNorm && rIdx.typeNorm === kindHintNorm) {
     score += 90;
   }
 
   for (const docTok of parsed.docHintTokens) {
-    if (pdfNorm.includes(docTok)) score += 110;
-    else if (folderNorm.includes(docTok)) score += 45;
-    if (titleCombined.includes(docTok)) score += 45;
+    if (rIdx.pdfNorm.includes(docTok)) score += 110;
+    else if (rIdx.folderNorm.includes(docTok)) score += 45;
+    if (rIdx.titleCombined.includes(docTok)) score += 45;
     if (summaryNorm.includes(docTok)) score += 22;
   }
 
-  const allContentTokens = [...parsed.docHintTokens, ...parsed.topicTokens];
   let titleMatchedCount = 0;
   let summaryMatchedCount = 0;
 
-  for (const tok of parsed.topicTokens) {
-    const foldedTok = foldNepaliPhoneticDeva(tok);
-    if (titleCombined.includes(tok)) {
+  for (let i = 0; i < parsed.topicTokens.length; i++) {
+    const tok = parsed.topicTokens[i];
+    const foldedTok = foldedTopics[i];
+    if (rIdx.titleCombined.includes(tok)) {
       score += 55;
       titleMatchedCount++;
-    } else if (foldedTok && foldedTitle.includes(foldedTok)) {
+    } else if (foldedTok && rIdx.foldedTitle.includes(foldedTok)) {
       score += 35;
       titleMatchedCount++;
     }
-    if (pdfNorm.includes(tok)) {
+    if (rIdx.pdfNorm.includes(tok)) {
       score += 25;
     }
     if (summaryNorm.includes(tok)) {
@@ -961,27 +1163,69 @@ export function scoreLegalRowMatch(
       if (matchesPhoneticToken(docTokens, tok)) score += 25;
       else if (matchesPhoneticToken(allTokens, tok)) score += 20;
       else if (summaryNorm) {
-        const sumPhon = buildPhoneticTokensForText(summaryNorm);
+        const sumPhon = summaryObj
+          ? (summaryObj.phoneticTokens ??= buildPhoneticTokensForText(summaryNorm))
+          : buildPhoneticTokensForText(summaryNorm);
         if (matchesPhoneticToken(sumPhon, tok)) score += 18;
       }
     }
   }
 
   for (const docTok of parsed.docHintTokens) {
-    if (titleCombined.includes(docTok)) titleMatchedCount++;
+    if (rIdx.titleCombined.includes(docTok)) titleMatchedCount++;
     if (summaryNorm.includes(docTok)) summaryMatchedCount++;
   }
 
-  // Multi-word combination bonuses (exact phrase & all-words-together inside title or सारांश)
-  const fullPhrase = allContentTokens.join(' ');
   if (allContentTokens.length > 1 && fullPhrase) {
-    if (titleCombined.includes(fullPhrase)) score += 140;
+    if (rIdx.titleCombined.includes(fullPhrase)) score += 140;
     if (summaryNorm && summaryNorm.includes(fullPhrase)) score += 115;
     if (titleMatchedCount === allContentTokens.length) score += 75;
     if (summaryMatchedCount === allContentTokens.length) score += 65;
   }
 
   return score;
+}
+
+export function scoreLegalRowMatch(
+  row: LegalRow,
+  rawQuery: string,
+  dafaSummary?: StoredDafaSummaryRecord | string
+): number {
+  const prepared = prepareLegalQuery(rawQuery);
+  return scorePreparedLegalRowMatch(row, prepared, dafaSummary);
+}
+
+/**
+ * Deduplicates LegalRow entries when the same PDF & section/anusuchi appears in multiple folders
+ * (e.g. Folder 2/4/5 and Folder 12). Prefers primary folders (outside Folder 12) when deduplicating.
+ */
+export function deduplicateRowsCanonical(rows: LegalRow[]): LegalRow[] {
+  if (rows.length <= 1) return rows;
+  const bestByKey = new Map<string, LegalRow>();
+  const keyOrder: string[] = [];
+
+  for (const row of rows) {
+    const pdfKey = canonicalPdfKey(row.pdf_name || row.pdf_path);
+    const sec = (row.section_id || '').trim();
+    const anu = (row.anusuchi_id || '').trim();
+    const page = (row.title_page || row.anusuchi_print_page || '').trim();
+    const fallbackTitle = sec || anu ? '' : (row.title_name || row.anusuchi_title || '').trim();
+    const key = `${pdfKey}||${sec}||${anu}||${page}||${fallbackTitle}`;
+
+    const existing = bestByKey.get(key);
+    if (!existing) {
+      bestByKey.set(key, row);
+      keyOrder.push(key);
+    } else {
+      const existingIsDuplicateFolder = existing.folder_id === '१२.' || (existing.pdf_name || '').startsWith('१२.');
+      const currentIsDuplicateFolder = row.folder_id === '१२.' || (row.pdf_name || '').startsWith('१२.');
+      if (existingIsDuplicateFolder && !currentIsDuplicateFolder) {
+        bestByKey.set(key, row);
+      }
+    }
+  }
+
+  return keyOrder.map(k => bestByKey.get(k)!);
 }
 
 /**
