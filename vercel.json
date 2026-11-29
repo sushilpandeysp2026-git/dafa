@@ -17,6 +17,14 @@
       "destination": "/api/pdf-proxy"
     },
     {
+      "source": "/api/summaries",
+      "destination": "/api/summaries"
+    },
+    {
+      "source": "/api/admins",
+      "destination": "/api/admins"
+    },
+    {
       "source": "/((?!api/|assets/|pdfs/|favicon\\.ico).*)*",
       "destination": "/index.html"
     }

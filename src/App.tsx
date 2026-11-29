@@ -84,14 +84,14 @@ import {
 } from './types';
 import { isAnusuchiRow } from './utils/urlUtils';
 import { toDeva } from './utils/markdownUtils';
+import { buildDafaSummaryDocId } from './services/firestoreSummaryStore';
 import {
-  buildDafaSummaryDocId,
-  checkIsAdminOrOwner,
-  listAllCachedPdfSummaries,
+  clearClientAuthRole,
+  fetchAuthRoleFromServer,
   listAllCachedDafaSummaries,
-  saveDafaSummariesBatchToFirestore,
-  savePdfSummaryToFirestore,
-} from './services/firestoreSummaryStore';
+  listAllCachedPdfSummaries,
+  migrateSummariesAndMetadataToTurso,
+} from './services/tursoSummaryStore';
 import {
   buildRowSummarySearchText,
   canonicalizeRomanToken,
@@ -189,7 +189,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '५. निर्देशिका',
     shortLabel: '५. निर्देशिका',
     themeColor: 'teal',
-    description: '५.१. भूमि प्रशासन (तेस्रो संशोधन २०८२) निर्देशिका २०८१, ५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ र ५.३. गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका २०७७ को १०-स्तम्भ कार्यसञ्चालन संग्रह।',
+    description: '५.१. भूमि प्रशासन (तेस्रो संशोधन २०८२) निर्देशिका २०८१, ५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ र ५.३.१.–५.३.७. (संगालो–५ देखि ११ सम्मका ७ स्वतन्त्र निर्देशिका र कार्यविधिहरू)।',
   },
   {
     id: 'folder-8',
@@ -213,7 +213,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '१०. कानुनी संगालो',
     shortLabel: '१०. कानुनी संगालो',
     themeColor: 'amber',
-    description: 'सुकुम्बासी समस्या समाधान आयोगका विगतका ऐतिहासिक गठन आदेश तथा कार्यादेशहरूको ऐतिहासिक संग्रह।',
+    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू तथा १०.२.१.–१०.२.७. (संगालो–५ देखि संगालो–११ सम्मका ७ स्वतन्त्र नापी निर्देशिका, डिजिटल SOP र हालसाविक परिपत्र संग्रह)।',
   },
   {
     id: 'folder-11',
@@ -359,9 +359,16 @@ export default function App() {
   // Pre-selected document filter when user clicks from Directory
   const [selectedDocFilter, setSelectedDocFilter] = useState<string>('all');
 
-  // Firebase Auth & Firestore Master Summary Store state
+  // Firebase Auth & Turso + GitHub Master Summary Store state
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isOwner, setIsOwner] = useState<boolean>(false);
   const [isAdminOrOwner, setIsAdminOrOwner] = useState<boolean>(false);
+  const [ownerInfo, setOwnerInfo] = useState<{
+    ownerEmail?: string;
+    ownerUidConfigured?: boolean;
+    githubRepo?: string;
+    tursoConfigured?: boolean;
+  }>({});
   const [masterHubOpen, setMasterHubOpen] = useState<boolean>(false);
   const [privacyOpen, setPrivacyOpen] = useState<boolean>(false);
   const [termsOpen, setTermsOpen] = useState<boolean>(false);
@@ -384,11 +391,9 @@ export default function App() {
 
   const [rawFirestorePdfSummaries, setRawFirestorePdfSummaries] = useState<StoredPdfSummaryRecord[]>([]);
   const [rawFirestoreDafaSummaries, setRawFirestoreDafaSummaries] = useState<StoredDafaSummaryRecord[]>([]);
-  const [firestoreStoreReady, setFirestoreStoreReady] = useState<boolean>(false);
   const [syncingToFirestore, setSyncingToFirestore] = useState<boolean>(false);
   const [recoveringFromFirestore, setRecoveringFromFirestore] = useState<boolean>(false);
   const [firestoreSyncStatus, setFirestoreSyncStatus] = useState<string>('');
-  const hasAutoSyncedRef = useRef<boolean>(false);
 
   const rawMergedPdfSummaries = useMemo(
     () => mergePdfSummariesWithRepairs(rawFirestorePdfSummaries, repairedPdfs),
@@ -447,7 +452,6 @@ export default function App() {
       ]);
       setRawFirestorePdfSummaries(pdfs);
       setRawFirestoreDafaSummaries(dafas);
-      setFirestoreStoreReady(true);
       return { pdfsCount: pdfs.length, dafasCount: dafas.length };
     } catch {
       // Gracefully ignore offline/initial transient read failures
@@ -458,15 +462,15 @@ export default function App() {
   const handleRecoverFromFirestore = useCallback(async () => {
     if (recoveringFromFirestore) return;
     setRecoveringFromFirestore(true);
-    setFirestoreSyncStatus('Firestore बाट सबै PDF र दफा सारांश रिकभर हुँदैछ...');
+    setFirestoreSyncStatus('Turso + GitHub बाट सबै PDF र दफा सारांश रिकभर हुँदैछ...');
     try {
       const res = await refreshMasterStore(true);
       if (res) {
         setFirestoreSyncStatus(
-          `Firestore बाट ${toDevaDigits(res.pdfsCount)} PDF सारांश र ${toDevaDigits(res.dafasCount)} दफा सारांश सफलतापूर्वक रिकभर गरियो!`
+          `Turso + GitHub बाट ${toDevaDigits(res.pdfsCount)} PDF सारांश र ${toDevaDigits(res.dafasCount)} दफा सारांश सफलतापूर्वक रिकभर गरियो!`
         );
       } else {
-        setFirestoreSyncStatus('Firestore बाट सारांश रिकभर गर्न सकिएन — कृपया एकछिन पछि पुन: प्रयास गर्नुहोस्।');
+        setFirestoreSyncStatus('Turso + GitHub बाट सारांश रिकभर गर्न सकिएन — कृपया एकछिन पछि पुन: प्रयास गर्नुहोस्।');
       }
     } finally {
       setRecoveringFromFirestore(false);
@@ -660,12 +664,7 @@ export default function App() {
               prev && prevIds?.has(prev.id) ? null : prev
             );
           } else if (knownGithubIdsRef.current === null && diffs.length > 0) {
-            setLiveToastAlert({
-              id: diffs[0].id,
-              title: `GitHub रिपोमा ${toDevaDigits(diffs.length)} नयाँ वा परिवर्तित PDF भेटिए!`,
-              subtitle: `${diffs[0].filename} (${diffs[0].folderName}${diffs[0].subfolderName ? ` → ${diffs[0].subfolderName}` : ''})`,
-              targetSubWindow: 'new-version',
-            });
+            // Do not pop up unsolicited toast on initial load when user has not added anything
           } else if (knownGithubIdsRef.current !== null) {
             const newlyDetected = diffs.find(d => !knownGithubIdsRef.current!.has(d.id));
             if (newlyDetected) {
@@ -750,9 +749,25 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async user => {
       if (!active) return;
       setCurrentUser(user);
-      const authorized = await checkIsAdminOrOwner(user);
+      if (!user) {
+        clearClientAuthRole();
+      }
+      const role = user ? await fetchAuthRoleFromServer(user) : null;
+      const authorized = Boolean(role?.isAdminOrOwner);
+      const ownerFlag = Boolean(role?.isOwner);
       if (active) {
+        setIsOwner(ownerFlag);
         setIsAdminOrOwner(authorized);
+        if (role) {
+          setOwnerInfo({
+            ownerEmail: role.ownerEmail,
+            ownerUidConfigured: role.ownerUidConfigured,
+            githubRepo: role.githubRepo,
+            tursoConfigured: role.tursoConfigured,
+          });
+        } else {
+          setOwnerInfo({});
+        }
         if (!authorized) {
           setMasterHubOpen(false);
           setOfficialMonitor(null);
@@ -861,6 +876,19 @@ export default function App() {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       setAuthErrorMessage('');
+      if (cred.user) {
+        const role = await fetchAuthRoleFromServer(cred.user);
+        setIsOwner(Boolean(role?.isOwner));
+        setIsAdminOrOwner(Boolean(role?.isAdminOrOwner));
+        if (role) {
+          setOwnerInfo({
+            ownerEmail: role.ownerEmail,
+            ownerUidConfigured: role.ownerUidConfigured,
+            githubRepo: role.githubRepo,
+            tursoConfigured: role.tursoConfigured,
+          });
+        }
+      }
       return cred.user;
     } catch (err: any) {
       const code = String(err?.code || '');
@@ -900,6 +928,10 @@ export default function App() {
   }, []);
 
   const handleSignOut = useCallback(async (): Promise<void> => {
+    clearClientAuthRole();
+    setIsOwner(false);
+    setIsAdminOrOwner(false);
+    setOwnerInfo({});
     await signOut(auth);
   }, []);
 
@@ -1215,6 +1247,14 @@ export default function App() {
     });
   }, []);
 
+  const handlePdfDeleted = useCallback((docId: string) => {
+    setRawFirestorePdfSummaries(prev => prev.filter(p => p.docId !== docId));
+  }, []);
+
+  const handleDafaDeleted = useCallback((docId: string) => {
+    setRawFirestoreDafaSummaries(prev => prev.filter(r => r.docId !== docId));
+  }, []);
+
   const isMountedRef = useRef<boolean>(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -1239,72 +1279,36 @@ export default function App() {
     );
 
     if (pending.pdfsToSync.length === 0 && pending.dafasToSync.length === 0) {
-      setFirestoreSyncStatus('सबै PDF र दफा सारांशहरू पहिले नै नयाँ Firestore मा सुरक्षित छन्।');
+      setFirestoreSyncStatus('सबै PDF र दफा सारांशहरू पहिले नै Turso + GitHub मा सुरक्षित छन्।');
       return;
     }
 
     setSyncingToFirestore(true);
     setFirestoreSyncStatus(
-      `नयाँ Firestore मा सिंक सुरु हुँदैछ (${toDevaDigits(pending.pdfsToSync.length)} PDF, ${toDevaDigits(pending.dafasToSync.length)} दफा)...`
+      `Turso + GitHub मा सिंक सुरु हुँदैछ (${toDevaDigits(pending.pdfsToSync.length)} PDF, ${toDevaDigits(pending.dafasToSync.length)} दफा)...`
     );
 
     try {
-      const savedPdfsBatch: StoredPdfSummaryRecord[] = [];
-      for (let idx = 0; idx < pending.pdfsToSync.length; idx++) {
-        if (!isMountedRef.current) return;
-        const pdfRec = pending.pdfsToSync[idx];
-        const docInfo = documents.find(d => d.path === pdfRec.pdfPath);
-        const saved = await savePdfSummaryToFirestore({
-          docId: pdfRec.docId,
-          docInfo,
-          pdfPath: pdfRec.pdfPath,
-          mode: pdfRec.mode,
-          language: pdfRec.language,
-          summary: pdfRec,
-        });
-        savedPdfsBatch.push(saved);
-        if ((idx + 1) % 5 === 0 || idx + 1 === pending.pdfsToSync.length) {
-          setFirestoreSyncStatus(
-            `PDF सारांश सेभ हुँदैछ: ${toDevaDigits(idx + 1)} / ${toDevaDigits(pending.pdfsToSync.length)}`
-          );
-        }
-      }
-      if (isMountedRef.current && savedPdfsBatch.length > 0) {
-        handlePdfsSaved(savedPdfsBatch);
-      }
-
-      if (isMountedRef.current && pending.dafasToSync.length > 0) {
-        const rawDafaMap = new Map<string, StoredDafaSummaryRecord>(
-          rawFirestoreDafaSummaries.map(d => [d.docId, d])
-        );
-        const skipExistenceCheck = rawFirestoreDafaSummaries.length === 0;
-        const CHUNK = 100;
-        let savedDafaCount = 0;
-        for (let i = 0; i < pending.dafasToSync.length; i += CHUNK) {
-          if (!isMountedRef.current) return;
-          const slice = pending.dafasToSync.slice(i, i + CHUNK);
-          const savedChunk = await saveDafaSummariesBatchToFirestore(slice, rawDafaMap, {
-            skipExistenceCheck,
-          });
-          savedDafaCount += savedChunk.length;
-          if (isMountedRef.current && savedChunk.length > 0) {
-            handleDafasSaved(savedChunk);
+      const result = await migrateSummariesAndMetadataToTurso({
+        pdfSummaries: pending.pdfsToSync,
+        dafaSummaries: pending.dafasToSync,
+        pdfMetadata: [],
+        onProgress: msg => {
+          if (isMountedRef.current) {
+            setFirestoreSyncStatus(msg);
           }
-          setFirestoreSyncStatus(
-            `दफा सारांश सेभ हुँदैछ: ${toDevaDigits(savedDafaCount)} / ${toDevaDigits(pending.dafasToSync.length)}`
-          );
-        }
-      }
-
+        },
+      });
+      await refreshMasterStore(true);
       if (isMountedRef.current) {
         setFirestoreSyncStatus(
-          `सफलतापूर्वक नयाँ Firestore (${firebaseConfig.projectId}) मा सेभ भयो!`
+          `सफलतापूर्वक Turso मा सेभ भयो (${toDevaDigits(result.savedPdfCount)} PDF, ${toDevaDigits(result.savedDafaCount)} दफा)${result.githubSynced ? ' र GitHub data/summaries.json मा सिंक भयो!' : '।'}`
         );
       }
     } catch (err: any) {
       if (isMountedRef.current) {
         setFirestoreSyncStatus(
-          `सिंक गर्दा त्रुटि: ${err?.message || 'Firestore लेख्न सकिएन'}`
+          `सिंक गर्दा त्रुटि: ${err?.message || 'Turso मा लेख्न सकिएन'}`
         );
       }
     } finally {
@@ -1322,51 +1326,7 @@ export default function App() {
     rawFirestoreDafaSummaries,
     repairedPdfs,
     repairedDafas,
-    handlePdfsSaved,
-    handleDafasSaved,
-  ]);
-
-  // Automatically sync mirrored cross-folder PDF/Dafa summaries & verified repairs to Firestore when Admin/Owner signs in
-  useEffect(() => {
-    if (!currentUser || !isAdminOrOwner) {
-      hasAutoSyncedRef.current = false;
-      return;
-    }
-    if (!firestoreStoreReady || hasAutoSyncedRef.current) {
-      return;
-    }
-
-    const mirroredForSync = mirrorRepeatedDocumentSummaries(
-      documents,
-      allRows,
-      [...rawFirestorePdfSummaries, ...repairedPdfs],
-      [...rawFirestoreDafaSummaries, ...repairedDafas]
-    );
-    const pending = computePendingFirestoreSyncRecords(
-      rawFirestorePdfSummaries,
-      rawFirestoreDafaSummaries,
-      mirroredForSync.pdfs,
-      mirroredForSync.dafas
-    );
-
-    if (pending.pdfsToSync.length === 0 && pending.dafasToSync.length === 0) {
-      hasAutoSyncedRef.current = true;
-      return;
-    }
-
-    hasAutoSyncedRef.current = true;
-    void handleSyncAllSeedToFirestore();
-  }, [
-    isAdminOrOwner,
-    currentUser,
-    firestoreStoreReady,
-    documents,
-    allRows,
-    rawFirestorePdfSummaries,
-    rawFirestoreDafaSummaries,
-    repairedPdfs,
-    repairedDafas,
-    handleSyncAllSeedToFirestore,
+    refreshMasterStore,
   ]);
 
   // Open 10-column Modal
@@ -2149,6 +2109,11 @@ export default function App() {
                     void handlePreviewStagedPdf(stagingId, pdfName)
                   }
                   onOpenApprovedPdf={pdfPath => handleOpenPdf(pdfPath, '1')}
+                  isOwner={isOwner}
+                  ownerInfo={ownerInfo}
+                  onRefreshSummaryStore={async (force = true) => {
+                    await refreshMasterStore(force);
+                  }}
                 />
               </Suspense>
             )}
@@ -2185,8 +2150,10 @@ export default function App() {
             cachedDafaMap={cachedDafaMap}
             currentUser={currentUser}
             isAdminOrOwner={isAdminOrOwner}
+            isOwner={isOwner}
             onSignIn={handleSignIn}
             onDafaSaved={handleDafasSaved}
+            onDafaDeleted={handleDafaDeleted}
             onCompareRow={row => {
               setActiveModalRow(null);
               handleOpenCompare(row);
@@ -2229,9 +2196,11 @@ export default function App() {
             defaultPage={summaryPage}
             currentUser={currentUser}
             isAdminOrOwner={isAdminOrOwner}
+            isOwner={isOwner}
             onSignIn={handleSignIn}
             onSummarySaved={handlePdfSaved}
             onSummariesSaved={handlePdfsSaved}
+            onSummaryDeleted={handlePdfDeleted}
             onOpenPdf={handleOpenPdf}
             onOpenMdSync={handleOpenInMdSync}
             onAskInChat={ctx => {
@@ -2265,6 +2234,10 @@ export default function App() {
             onPdfSaved={handlePdfSaved}
             onPdfsSaved={handlePdfsSaved}
             onDafasSaved={handleDafasSaved}
+            onPdfDeleted={handlePdfDeleted}
+            onDafaDeleted={handleDafaDeleted}
+            isOwner={isOwner}
+            isAdminOrOwner={isAdminOrOwner}
             onRowsSaved={handleExternalAiRowsSaved}
           />
         </Suspense>

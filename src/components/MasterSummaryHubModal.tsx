@@ -20,6 +20,7 @@ import {
   Zap,
   Copy,
   Upload,
+  Trash2,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -31,16 +32,18 @@ import {
   StoredPdfSummaryRecord,
 } from '../types';
 import {
-  ADMIN_EMAIL,
-  OWNER_EMAIL,
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
-  isAuthorizedMasterUser,
-  saveDafaSummariesAcrossFoldersToFirestore,
-  saveDafaSummariesBatchToFirestore,
-  savePdfSummaryAcrossFoldersToFirestore,
-  savePdfSummaryToFirestore,
 } from '../services/firestoreSummaryStore';
+import {
+  deleteSummaryFromTurso,
+  fetchAuthRoleFromServer,
+  isCurrentUserAdminOrOwner,
+  saveDafaSummariesAcrossFoldersToTurso,
+  saveDafaSummariesBatchToTurso,
+  savePdfSummaryAcrossFoldersToTurso,
+  savePdfSummaryToTurso,
+} from '../services/tursoSummaryStore';
 import { canonicalPdfKey, compareNumericPrefixes, isAnusuchiRow } from '../utils/urlUtils';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import {
@@ -73,6 +76,10 @@ interface MasterSummaryHubModalProps {
   onPdfSaved: (record: StoredPdfSummaryRecord) => void;
   onPdfsSaved?: (records: StoredPdfSummaryRecord[]) => void;
   onDafasSaved: (records: StoredDafaSummaryRecord[]) => void;
+  onPdfDeleted?: (docId: string) => void;
+  onDafaDeleted?: (docId: string) => void;
+  isOwner?: boolean;
+  isAdminOrOwner?: boolean;
   onRowsSaved?: (pdfPath: string, rows: LegalRow[], updatedEntry?: ApprovedRepoDocumentEntry) => void;
 }
 
@@ -97,9 +104,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   onPdfSaved,
   onPdfsSaved,
   onDafasSaved,
+  onPdfDeleted,
+  onDafaDeleted,
+  isOwner = false,
+  isAdminOrOwner = false,
   onRowsSaved,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'batch' | 'browse' | 'import'>('batch');
+  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string>('');
+  const [deletingDocId, setDeletingDocId] = useState<string>('');
+  const [browseDeleteError, setBrowseDeleteError] = useState<string>('');
   const [externalJsonInput, setExternalJsonInput] = useState<string>('');
   const [importingJson, setImportingJson] = useState<boolean>(false);
   const [importMessage, setImportMessage] = useState<string>('');
@@ -937,7 +951,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           totalRows: 0,
         };
 
-        const savedList = await savePdfSummaryAcrossFoldersToFirestore({
+        const savedList = await savePdfSummaryAcrossFoldersToTurso({
           docId: resolvedDocId,
           docInfo,
           pdfPath: resolvedPath,
@@ -1086,7 +1100,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       }
 
       if (dafaItemsToSave.length > 0) {
-        const savedDafas = await saveDafaSummariesAcrossFoldersToFirestore({
+        const savedDafas = await saveDafaSummariesAcrossFoldersToTurso({
           items: dafaItemsToSave,
           allRows: activeAllRows,
           existingMap: rawFirestoreDafaMap,
@@ -1233,14 +1247,35 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   if (!isOpen) return null;
 
   const ensureSignedIn = async (): Promise<boolean> => {
-    if (isAuthorizedMasterUser(currentUser)) return true;
+    if (isAdminOrOwner || isCurrentUserAdminOrOwner(currentUser?.uid)) return true;
     const u = currentUser ? currentUser : await onSignIn();
-    return isAuthorizedMasterUser(u);
+    if (!u) return false;
+    const role = await fetchAuthRoleFromServer(u);
+    return Boolean(role?.isAdminOrOwner);
+  };
+
+  const handleOwnerDeleteSummary = async (targetType: 'pdf' | 'dafa', docId: string) => {
+    if (!isOwner) return;
+    setDeletingDocId(docId);
+    setBrowseDeleteError('');
+    try {
+      await deleteSummaryFromTurso({ targetType, docId });
+      if (targetType === 'pdf') {
+        onPdfDeleted?.(docId);
+      } else {
+        onDafaDeleted?.(docId);
+      }
+      setConfirmDeleteDocId('');
+    } catch (err: any) {
+      setBrowseDeleteError(err?.message || 'डिलिट गर्न सकिएन।');
+    } finally {
+      setDeletingDocId('');
+    }
   };
 
   const handleStopBatch = () => {
     stopFlagRef.current = true;
-    setStatusText('प्रक्रिया रोकिँदैछ (हालसम्म बनेका सारांशहरू Firestore मा सेभ भइसकेका छन्)...');
+    setStatusText('प्रक्रिया रोकिँदैछ (हालसम्म बनेका सारांशहरू Turso मा सेभ भइसकेका छन्)...');
   };
 
   const waitWithStop = async (seconds: number, reasonLabel: string): Promise<boolean> => {
@@ -1336,7 +1371,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             done = true;
           } else {
             const docId = buildPdfSummaryDocId(docInfo.path, 'executive', 'ne');
-            const savedList = await savePdfSummaryAcrossFoldersToFirestore({
+            const savedList = await savePdfSummaryAcrossFoldersToTurso({
               docId,
               docInfo,
               pdfPath: docInfo.path,
@@ -1576,7 +1611,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
 
           const items: DafaSummaryItem[] = data.results;
           const gotIds = new Set(items.map(it => it.docId));
-          const saved = await saveDafaSummariesAcrossFoldersToFirestore({
+          const saved = await saveDafaSummariesAcrossFoldersToTurso({
             items,
             allRows,
             existingMap: rawFirestoreDafaMap,
@@ -1706,7 +1741,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const ok = await ensureSignedIn();
     if (!ok) {
       setBatchError(
-        `Firestore मास्टर स्टोरमा सेभ गर्ने अनुमति Owner (${OWNER_EMAIL}) वा Admin (${ADMIN_EMAIL}) लाई मात्र छ।`
+        'Turso मास्टर स्टोरमा सेभ गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
       );
       return;
     }
@@ -1725,7 +1760,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const ok = await ensureSignedIn();
     if (!ok) {
       setBatchError(
-        `Firestore मास्टर स्टोरमा सेभ गर्ने अनुमति Owner (${OWNER_EMAIL}) वा Admin (${ADMIN_EMAIL}) लाई मात्र छ।`
+        'Turso मास्टर स्टोरमा सेभ गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
       );
       return;
     }
@@ -1737,7 +1772,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const ok = await ensureSignedIn();
     if (!ok) {
       setBatchError(
-        `Firestore मास्टर स्टोर अपडेट गर्ने अनुमति Owner (${OWNER_EMAIL}) वा Admin (${ADMIN_EMAIL}) लाई मात्र छ।`
+        'Turso मास्टर स्टोर अपडेट गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
       );
       return;
     }
@@ -1745,7 +1780,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const { pdfsToSync, dafasToSync } = pendingFirestoreSync;
     const total = pdfsToSync.length + dafasToSync.length;
     if (total === 0) {
-      setStatusText('Firestore मास्टर स्टोरमा सबै सारांश पहिले नै पूर्ण र सफा छन्!');
+      setStatusText('Turso मास्टर स्टोरमा सबै सारांश पहिले नै पूर्ण र सफा छन्!');
       return;
     }
 
@@ -1756,7 +1791,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     setProgressCurrent(0);
     setProgressTotal(total);
     appendBatchLog(
-      `प्रमाणित सफा सारांशहरू Firestore मा सिंक सुरु (${toDevaNum(pdfsToSync.length)} PDF र ${toDevaNum(dafasToSync.length)} दफा)`,
+      `प्रमाणित सफा सारांशहरू Turso + GitHub मा सिंक सुरु (${toDevaNum(pdfsToSync.length)} PDF र ${toDevaNum(dafasToSync.length)} दफा)`,
       'info'
     );
 
@@ -1766,7 +1801,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         if (stopFlagRef.current) break;
         setStatusText(`PDF सारांश अपडेट हुँदैछ: ${pdfRec.pdfName}`);
         const docInfo = uniqueDocs.find(d => d.path === pdfRec.pdfPath);
-        const saved = await savePdfSummaryToFirestore({
+        const saved = await savePdfSummaryToTurso({
           docId: pdfRec.docId,
           docInfo,
           pdfPath: pdfRec.pdfPath,
@@ -1781,29 +1816,29 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       }
 
       if (!stopFlagRef.current && dafasToSync.length > 0) {
-        const CHUNK = 100;
+        const CHUNK = 150;
         for (let i = 0; i < dafasToSync.length; i += CHUNK) {
           if (stopFlagRef.current) break;
           const slice = dafasToSync.slice(i, i + CHUNK);
           setStatusText(
-            `दफा सारांश Firestore मा अपडेट हुँदैछ (${toDevaNum(i + slice.length)}/${toDevaNum(dafasToSync.length)})`
+            `दफा सारांश Turso मा अपडेट हुँदैछ (${toDevaNum(i + slice.length)}/${toDevaNum(dafasToSync.length)})`
           );
-          const saved = await saveDafaSummariesBatchToFirestore(slice, rawFirestoreDafaMap);
+          const saved = await saveDafaSummariesBatchToTurso(slice, rawFirestoreDafaMap);
           onDafasSaved(saved);
           synced += saved.length;
           setProgressCurrent(synced);
-          appendBatchLog(`दफा ब्याज अपडेट ✅ ${toDevaNum(saved.length)} दफाहरू सेभ भयो`, 'success');
+          appendBatchLog(`दफा ब्याच अपडेट ✅ ${toDevaNum(saved.length)} दफाहरू सेभ भयो`, 'success');
         }
       }
 
       await onRefreshStore();
       setStatusText(
-        `सफलतापूर्वक ${toDevaNum(synced)} सफा र प्रमाणित सारांशहरू Firestore मास्टर स्टोरमा अपडेट गरियो!`
+        `सफलतापूर्वक ${toDevaNum(synced)} सफा र प्रमाणित सारांशहरू Turso + GitHub मास्टर स्टोरमा अपडेट गरियो!`
       );
     } catch (err: any) {
-      const msg = err?.message || 'Firestore सिंक त्रुटि';
+      const msg = err?.message || 'Turso सिंक त्रुटि';
       setBatchError(msg);
-      appendBatchLog(`Firestore सिंक त्रुटि: ${msg}`, 'error');
+      appendBatchLog(`Turso सिंक त्रुटि: ${msg}`, 'error');
     } finally {
       setRunning(false);
       setRunningKind(null);
@@ -1814,7 +1849,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     setBatchError('');
     if (skipCached && pendingBatchDocs.length === 0 && pendingBatchRows.length === 0) {
       setStatusText(
-        'छानिएका सबै PDF र दफा सारांशहरू पहिले नै Firestore मास्टर स्टोरमा सुरक्षित छन् — "पहिले नै तयार भएका छोड्नुहोस्" सक्रिय भएकाले पुनः बनाइएन ✅'
+        'छानिएका सबै PDF र दफा सारांशहरू पहिले नै Turso मास्टर स्टोरमा सुरक्षित छन् — "पहिले नै तयार भएका छोड्नुहोस्" सक्रिय भएकाले पुनः बनाइएन ✅'
       );
       return;
     }
@@ -1822,7 +1857,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const ok = await ensureSignedIn();
     if (!ok) {
       setBatchError(
-        `Firestore मास्टर स्टोरमा सेभ गर्ने अनुमति Owner (${OWNER_EMAIL}) वा Admin (${ADMIN_EMAIL}) लाई मात्र छ।`
+        'Turso मास्टर स्टोरमा सेभ गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
       );
       return;
     }
@@ -1854,10 +1889,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         setStatusText(
           `सबै सारांश पूरा भयो! ${toDevaNum(pdfRes.savedCount)} PDF र ${toDevaNum(
             dafaRes.savedCount
-          )} दफा सारांश Firestore मास्टर स्टोरमा सेभ गरियो।`
+          )} दफा सारांश Turso मास्टर स्टोरमा सेभ गरियो।`
         );
       } else if (pdfRes.failedCount === 0 && dafaRes.failedCount === 0) {
-        setStatusText('छानिएका सबै PDF र दफा सारांशहरू पहिले नै Firestore मास्टर स्टोरमा सुरक्षित छन्!');
+        setStatusText('छानिएका सबै PDF र दफा सारांशहरू पहिले नै Turso मास्टर स्टोरमा सुरक्षित छन्!');
       } else {
         setStatusText('सारांश प्रक्रिया असफल भयो — तलको त्रुटि विवरण हेर्नुहोस्।');
       }
@@ -1905,7 +1940,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-bold text-sm sm:text-base leading-tight">
-                Firestore मास्टर सारांश भण्डार
+                Turso + GitHub मास्टर सारांश भण्डार
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
                 सबै PDF र {toDevaNum(allRows.length)} दफाहरूको सारांश जेनेरेट, सेभ, अपडेट र ब्याकअप निर्यात गर्नुहोस्
@@ -2798,6 +2833,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                 </div>
               </div>
 
+              {browseDeleteError && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800">
+                  {browseDeleteError}
+                </div>
+              )}
+
               {browseType === 'pdfs' ? (
                 filteredBrowsePdfs.length === 0 ? (
                   <div className="text-center py-10 text-slate-400">
@@ -2809,9 +2850,41 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       <div key={item.docId} className="rounded-xl border border-slate-200 p-3.5 bg-white space-y-1">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <span className="font-bold text-slate-900 text-sm">{item.documentTitle}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono">
-                            {item.mode} • {item.language} • {item.analyzedRange}
-                          </span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono">
+                              {item.mode} • {item.language} • {item.analyzedRange}
+                            </span>
+                            {isOwner && (
+                              confirmDeleteDocId === item.docId ? (
+                                <span className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded px-2 py-0.5 text-[11px]">
+                                  <button
+                                    type="button"
+                                    disabled={deletingDocId === item.docId}
+                                    onClick={() => void handleOwnerDeleteSummary('pdf', item.docId)}
+                                    className="font-bold text-rose-700 hover:underline cursor-pointer"
+                                  >
+                                    {deletingDocId === item.docId ? 'हटाउँदै...' : 'हटाउने पक्का ✓'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteDocId('')}
+                                    className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                                  >
+                                    रद्द
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteDocId(item.docId)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>डिलिट</span>
+                                </button>
+                              )
+                            )}
+                          </div>
                         </div>
                         <p className="text-slate-700 leading-relaxed line-clamp-3">{item.overview}</p>
                       </div>
@@ -2837,9 +2910,41 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                             )}
                             {d.sectionId || d.anusuchiId} — {d.titleName || d.anusuchiTitle}
                           </span>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 truncate max-w-xs">
-                            {d.pdfName} (पृष्ठ {d.titlePage || '१'})
-                          </span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 truncate max-w-xs">
+                              {d.pdfName} (पृष्ठ {d.titlePage || '१'})
+                            </span>
+                            {isOwner && (
+                              confirmDeleteDocId === d.docId ? (
+                                <span className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded px-2 py-0.5 text-[11px]">
+                                  <button
+                                    type="button"
+                                    disabled={deletingDocId === d.docId}
+                                    onClick={() => void handleOwnerDeleteSummary('dafa', d.docId)}
+                                    className="font-bold text-rose-700 hover:underline cursor-pointer"
+                                  >
+                                    {deletingDocId === d.docId ? 'हटाउँदै...' : 'हटाउने पक्का ✓'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteDocId('')}
+                                    className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                                  >
+                                    रद्द
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteDocId(d.docId)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>डिलिट</span>
+                                </button>
+                              )
+                            )}
+                          </div>
                         </div>
                         <p className="text-slate-700 leading-relaxed">{d.summaryNepali}</p>
                       </div>
@@ -2853,7 +2958,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
 
         {/* Footer */}
         <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>Master Store Engine: Firebase Firestore + Gemini 4 Hydrogen</span>
+          <span>Master Store Engine: Turso LibSQL + GitHub + Gemini 4 Hydrogen</span>
           <button
             type="button"
             onClick={onClose}

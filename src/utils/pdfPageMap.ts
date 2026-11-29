@@ -1,5 +1,6 @@
 import { stripDocPrefix } from './urlUtils';
 import { devaToNum, toDeva } from './markdownUtils';
+import { SANGALO_5_TO_11_CATALOG } from '../data/sangaloCatalog';
 
 export interface PdfPageRule {
   /** Offset added to all_rows data page (title_page / anusuchi_print_page) to reach physical PDF page (1-based) */
@@ -26,9 +27,22 @@ const USER_OFFSET_STORAGE_KEY = 'any_pdf_page_offsets_v1';
  * Duplicates across folders (e.g., 5.2 & 12.8, or 9 & 10 & 11) share the exact same key automatically.
  */
 const BUILT_IN_RULES: Array<{ match: (key: string) => boolean; rule: PdfPageRule }> = [
+  ...SANGALO_5_TO_11_CATALOG.map(spec => ({
+    match: (key: string) =>
+      key.startsWith(`${spec.sangaloLabel} `) ||
+      key.startsWith(`${spec.sangaloLabel}-`) ||
+      key.startsWith(`${spec.sangaloLabel}:`) ||
+      key.includes(spec.fullTitle),
+    rule: {
+      toPhysicalOffset: -(spec.bookStart - 1),
+      printedOffset: spec.bookStart - 1,
+      frontMatterPages: 0,
+      noteNe: `स्वतन्त्र ${spec.sangaloLabel} PDF (${toDeva(spec.totalSlicePages)} पृष्ठ): पुस्तक पृष्ठ ${toDeva(spec.bookStart)}–${toDeva(spec.bookEnd)} क्रमशः PDF पृष्ठ १–${toDeva(spec.totalSlicePages)} सँग मिलान गरिएको छ।`,
+    },
+  })),
   {
-    // Folder 10.2 / 12.10: कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७ (293 PDF pages; book p.1 starts at PDF p.6)
-    match: key => key.includes('गाउँब्लक क्षेत्रको नापजाँच'),
+    // Legacy monolithic Sangalo fallback (293 PDF pages; book p.1 starts at PDF p.6)
+    match: key => key.includes('कानुनको संगालो') && key.includes('गाउँब्लक'),
     rule: {
       toPhysicalOffset: 5,
       printedOffset: -5,
@@ -164,7 +178,7 @@ export function setUserPdfPageOffset(pdfPathOrName: string, offset: number): voi
   const docKey = normalizePdfOffsetKey(pdfPathOrName);
   if (!docKey) return;
   const map = readUserOffsetsMap();
-  const cleanOffset = Math.max(-100, Math.min(200, Math.trunc(offset)));
+  const cleanOffset = Math.max(-400, Math.min(400, Math.trunc(offset)));
   map[docKey] = cleanOffset;
   writeUserOffsetsMap(map);
 }

@@ -23,6 +23,7 @@ import {
   KeyRound,
   EyeOff,
   CheckCircle2,
+  Trash2,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -33,12 +34,14 @@ import {
   StoredPdfSummaryRecord,
 } from '../types';
 import { canonicalPdfKey, compareNumericPrefixes } from '../utils/urlUtils';
+import { buildPdfSummaryDocId } from '../services/firestoreSummaryStore';
 import {
-  buildPdfSummaryDocId,
+  deleteSummaryFromTurso,
+  fetchAuthRoleFromServer,
   getCachedPdfSummary,
-  isAuthorizedMasterUser,
-  savePdfSummaryAcrossFoldersToFirestore,
-} from '../services/firestoreSummaryStore';
+  isCurrentUserAdminOrOwner,
+  savePdfSummaryAcrossFoldersToTurso,
+} from '../services/tursoSummaryStore';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
@@ -63,9 +66,11 @@ interface PdfSummaryModalProps {
   defaultPage?: string;
   currentUser: User | null;
   isAdminOrOwner?: boolean;
+  isOwner?: boolean;
   onSignIn: () => Promise<User | null>;
   onSummarySaved?: (record: StoredPdfSummaryRecord) => void;
   onSummariesSaved?: (records: StoredPdfSummaryRecord[]) => void;
+  onSummaryDeleted?: (docId: string) => void;
   onOpenPdf: (path: string, page: string) => void;
   onOpenMdSync?: (filename: string, page?: string) => void;
   onAskInChat?: (context: { pdfName: string; folderName?: string; summarySnippet?: string }) => void;
@@ -124,9 +129,11 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
   defaultPage,
   currentUser,
   isAdminOrOwner = false,
+  isOwner = false,
   onSignIn,
   onSummarySaved,
   onSummariesSaved,
+  onSummaryDeleted,
   onOpenPdf,
   onOpenMdSync,
   onAskInChat,
@@ -158,6 +165,8 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
   const [checkingCache, setCheckingCache] = useState<boolean>(false);
   const [savingToStore, setSavingToStore] = useState<boolean>(false);
   const [savedToStore, setSavedToStore] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
+  const [deletingSummary, setDeletingSummary] = useState<boolean>(false);
   const [summarySource, setSummarySource] = useState<'firestore' | 'gemini' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const {
@@ -275,11 +284,15 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
 
   if (!isOpen) return null;
 
-  const persistToFirestore = async (summaryData: PdfSummaryResult) => {
-    if (!isAuthorizedMasterUser(currentUser)) return;
+  const canWriteMasterStore = Boolean(
+    currentUser && (isAdminOrOwner || isCurrentUserAdminOrOwner(currentUser.uid))
+  );
+
+  const persistToMasterStore = async (summaryData: PdfSummaryResult) => {
+    if (!canWriteMasterStore) return;
     setSavingToStore(true);
     try {
-      const savedList = await savePdfSummaryAcrossFoldersToFirestore({
+      const savedList = await savePdfSummaryAcrossFoldersToTurso({
         docId: currentDocId,
         docInfo: currentDoc,
         pdfPath: selectedPath,
@@ -310,7 +323,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
 
     const hasQuestion = Boolean(customQuestion.trim());
     try {
-      // Cache-first unless forced refresh or custom question asked (reject incomplete Firestore cache)
+      // Cache-first unless forced refresh or custom question asked (reject incomplete cache)
       if (!forceRefresh && !hasQuestion) {
         try {
           const cached = await getCachedPdfSummary(currentDocId);
@@ -326,8 +339,8 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
             const cleanRep = sanitizePdfSummaryResult(repaired, repaired.language || language);
             setResult(cleanRep);
             setSummarySource('firestore');
-            if (isAuthorizedMasterUser(currentUser)) {
-              await persistToFirestore(cleanRep);
+            if (canWriteMasterStore) {
+              await persistToMasterStore(cleanRep);
             }
             setLoading(false);
             return;
@@ -337,8 +350,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
         }
       }
 
-      const isAuthorizedAdmin = Boolean(isAdminOrOwner && currentUser && isAuthorizedMasterUser(currentUser));
-      if (!isKeyValid && !isAuthorizedAdmin) {
+      if (!isKeyValid && !canWriteMasterStore) {
         setErrorMsg(
           'नयाँ AI PDF सारांश तयार गर्न वा विशेष प्रश्न सोध्न कृपया माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। मास्टर स्टोरमा पहिले नै उपलब्ध सारांश हेर्न Key चाहिँदैन।'
         );
@@ -347,7 +359,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
       }
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (!isKeyValid && isAuthorizedAdmin && currentUser) {
+      if (!isKeyValid && canWriteMasterStore && currentUser) {
         const idToken = await currentUser.getIdToken();
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
       }
@@ -380,8 +392,8 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
       setSummarySource('gemini');
 
       // Auto-persist standard summaries when signed in as Owner/Admin
-      if (!hasQuestion && isAuthorizedMasterUser(currentUser)) {
-        await persistToFirestore(data.summary);
+      if (!hasQuestion && canWriteMasterStore) {
+        await persistToMasterStore(data.summary);
       }
     } catch (err: any) {
       setErrorMsg('सर्भरसँग सम्पर्क हुन सकेन: ' + (err?.message || 'Network error'));
@@ -392,11 +404,19 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
 
   const handleSignInAndSave = async () => {
     if (!result) return;
-    const signedUser = isAuthorizedMasterUser(currentUser) ? currentUser : await onSignIn();
-    if (isAuthorizedMasterUser(signedUser)) {
+    let allowed = canWriteMasterStore;
+    let signedUser = currentUser;
+    if (!allowed) {
+      signedUser = currentUser ? currentUser : await onSignIn();
+      if (signedUser) {
+        const role = await fetchAuthRoleFromServer(signedUser);
+        allowed = Boolean(role?.isAdminOrOwner);
+      }
+    }
+    if (allowed && signedUser) {
       setSavingToStore(true);
       try {
-        const savedList = await savePdfSummaryAcrossFoldersToFirestore({
+        const savedList = await savePdfSummaryAcrossFoldersToTurso({
           docId: currentDocId,
           docInfo: currentDoc,
           pdfPath: selectedPath,
@@ -417,6 +437,23 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
       }
     } else if (signedUser) {
       setErrorMsg('मास्टर स्टोरमा सेभ गर्ने अनुमति Owner वा Admin लाई मात्र छ।');
+    }
+  };
+
+  const handleOwnerDeleteSummary = async () => {
+    if (!isOwner) return;
+    setDeletingSummary(true);
+    setErrorMsg('');
+    try {
+      await deleteSummaryFromTurso({ targetType: 'pdf', docId: currentDocId });
+      setSavedToStore(false);
+      setConfirmDelete(false);
+      setSummarySource('gemini');
+      onSummaryDeleted?.(currentDocId);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'सारांश डिलिट गर्न सकिएन।');
+    } finally {
+      setDeletingSummary(false);
     }
   };
 
@@ -675,7 +712,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
             </button>
           </div>
 
-          {!isKeyValid && !(isAdminOrOwner && isAuthorizedMasterUser(currentUser)) && (
+          {!isKeyValid && !canWriteMasterStore && (
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
               <span className="inline-flex items-center gap-1 font-bold text-slate-700 text-[11px]">
                 <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -749,7 +786,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
               </div>
               <h4 className="font-bold text-slate-900 text-base">
                 {checkingCache
-                  ? 'Firestore मास्टर स्टोरमा सुरक्षित सारांश खोजिँदैछ...'
+                  ? 'मास्टर स्टोरमा सुरक्षित सारांश खोजिँदैछ...'
                   : loading
                   ? 'Gemini 4 Hydrogen ले मूल PDF अध्ययन गर्दैछ...'
                   : 'कागजातको AI सारांश प्राप्त गर्न माथिको बटन थिच्नुहोस्'}
@@ -776,7 +813,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
                     ) : savedToStore ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-600 text-white font-bold">
                         <Database className="w-3 h-3" />
-                        <span>Firestore मास्टर स्टोरमा सेभ भयो</span>
+                        <span>Turso + GitHub मास्टर स्टोरमा सेभ भयो</span>
                       </span>
                     ) : savingToStore ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
@@ -828,7 +865,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
                     {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copied ? 'कपी भयो' : 'कपी MD'}</span>
                   </button>
-                  {(isAdminOrOwner || isAuthorizedMasterUser(currentUser)) && (
+                  {canWriteMasterStore && (
                     <button
                       type="button"
                       onClick={handleDownloadSummary}
@@ -837,6 +874,36 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
                       <Download className="w-3.5 h-3.5" />
                       <span>सारांश .md</span>
                     </button>
+                  )}
+                  {isOwner && savedToStore && (
+                    confirmDelete ? (
+                      <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1 text-xs">
+                        <button
+                          type="button"
+                          disabled={deletingSummary}
+                          onClick={() => void handleOwnerDeleteSummary()}
+                          className="font-bold text-rose-700 hover:underline cursor-pointer"
+                        >
+                          {deletingSummary ? 'हटाउँदै...' : 'डिलिट पक्का ✓'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(false)}
+                          className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          रद्द
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>सारांश डिलिट</span>
+                      </button>
+                    )
                   )}
                 </div>
               </div>

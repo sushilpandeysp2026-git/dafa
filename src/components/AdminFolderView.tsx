@@ -23,6 +23,7 @@ import {
   UserPlus,
   Copy,
   Check,
+  Download,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
@@ -42,15 +43,17 @@ import { toDevaDigits, type PortalSummaryCoverage } from '../utils/summaryCovera
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { updatePdfSubmissionReviewInFirestore } from '../services/firestoreSubmissionStore';
 import {
-  OWNER_EMAIL,
-  CO_OWNER_EMAIL,
-  ADMIN_EMAIL,
-  listAdminEntriesFromFirestore,
-  addAdminEntryInFirestore,
-  removeAdminEntryInFirestore,
+  fetchAuthRoleFromServer,
+  addAdminViaServer,
+  removeAdminViaServer,
+  migrateAdminsViaServer,
+  migrateSummariesAndMetadataToTurso,
   type AdminDirectoryEntry,
+} from '../services/tursoSummaryStore';
+import {
+  fetchLegacyFirestoreDataForMigration,
+  type LegacyFirestoreMigrationBundle,
 } from '../services/firestoreSummaryStore';
-import firebaseConfig from '../../firebase-applet-config.json';
 import {
   validateNepaliSubmissionFilename,
   toDevaDigitsStr,
@@ -116,6 +119,14 @@ interface AdminFolderViewProps {
   onOpenMasterHubModal: () => void;
   onPreviewStagedPdf: (stagingId: string, pdfName: string) => void;
   onOpenApprovedPdf: (pdfPath: string) => void;
+  isOwner?: boolean;
+  ownerInfo?: {
+    ownerEmail?: string;
+    ownerUidConfigured?: boolean;
+    githubRepo?: string;
+    tursoConfigured?: boolean;
+  };
+  onRefreshSummaryStore?: (force?: boolean) => Promise<void>;
 }
 
 export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
@@ -168,6 +179,9 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   onOpenMasterHubModal,
   onPreviewStagedPdf,
   onOpenApprovedPdf,
+  isOwner = false,
+  ownerInfo,
+  onRefreshSummaryStore,
 }) => {
   const [internalSubWindow, setInternalSubWindow] = useState<AdminSubWindow>('new-version');
   const subWindow = activeSubWindow || internalSubWindow;
@@ -199,41 +213,49 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   const [newAdminEmail, setNewAdminEmail] = useState<string>('');
   const [savingAdmin, setSavingAdmin] = useState<boolean>(false);
   const [copiedUid, setCopiedUid] = useState<boolean>(false);
+  const [legacyBundle, setLegacyBundle] = useState<LegacyFirestoreMigrationBundle | null>(null);
+  const [loadingLegacy, setLoadingLegacy] = useState<boolean>(false);
+  const [migratingLegacy, setMigratingLegacy] = useState<boolean>(false);
+  const [legacyProgress, setLegacyProgress] = useState<string>('');
+  const [legacyStatus, setLegacyStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
   const loadAdmins = async () => {
+    if (!isOwner) return;
     setLoadingAdmins(true);
     try {
-      const list = await listAdminEntriesFromFirestore();
-      setAdminEntries(list);
+      const role = await fetchAuthRoleFromServer(currentUser);
+      setAdminEntries(Array.isArray(role?.admins) ? role.admins : []);
     } catch {
-      // Non-bootstrap admins may not have list permission; keep empty gracefully
+      // ignore gracefully
     } finally {
       setLoadingAdmins(false);
     }
   };
 
   useEffect(() => {
-    if (subWindow === 'master-store') {
+    if (isOwner && subWindow === 'master-store') {
       void loadAdmins();
     }
-  }, [subWindow]);
+  }, [isOwner, subWindow]);
 
   const handleAddAdminAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAdminUid.trim() || !newAdminEmail.trim()) return;
+    if (!isOwner || !newAdminEmail.trim()) return;
     setSavingAdmin(true);
     setStatusMessage(null);
     try {
-      const added = await addAdminEntryInFirestore({
-        uid: newAdminUid,
+      const res = await addAdminViaServer({
         email: newAdminEmail,
+        uid: newAdminUid,
       });
-      setAdminEntries(prev => [added, ...prev.filter(x => x.uid !== added.uid)]);
+      setAdminEntries(res.admins);
       setNewAdminUid('');
       setNewAdminEmail('');
       setStatusMessage({
         type: 'ok',
-        text: `नयाँ एडमिन खाता (${added.email}) सफलतापूर्वक थपियो!`,
+        text: `${res.messageNe}${res.githubSynced ? ' (GitHub data/admins.json सिंक भयो)' : ''}`,
       });
     } catch (err: any) {
       setStatusMessage({
@@ -245,15 +267,19 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
     }
   };
 
-  const handleRemoveAdminAccount = async (uid: string) => {
+  const handleRemoveAdminAccount = async (entry: AdminDirectoryEntry) => {
+    if (!isOwner) return;
     setSavingAdmin(true);
     setStatusMessage(null);
     try {
-      await removeAdminEntryInFirestore(uid);
-      setAdminEntries(prev => prev.filter(x => x.uid !== uid));
+      const res = await removeAdminViaServer({
+        email: entry.email,
+        uid: entry.uid,
+      });
+      setAdminEntries(res.admins);
       setStatusMessage({
         type: 'ok',
-        text: 'एडमिन अनुमति हटाइयो।',
+        text: `${res.messageNe}${res.githubSynced ? ' (GitHub अपडेट भयो)' : ''}`,
       });
     } catch (err: any) {
       setStatusMessage({
@@ -262,6 +288,100 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
       });
     } finally {
       setSavingAdmin(false);
+    }
+  };
+
+  const handleLoadLegacyFirestore = async (): Promise<LegacyFirestoreMigrationBundle | null> => {
+    if (!isOwner) return null;
+    setLoadingLegacy(true);
+    setLegacyStatus(null);
+    try {
+      const bundle = await fetchLegacyFirestoreDataForMigration();
+      setLegacyBundle(bundle);
+      setLegacyStatus({
+        type: 'ok',
+        text: `Firestore बाट ${toDevaDigits(bundle.admins.length)} Admin, ${toDevaDigits(
+          bundle.pdfSummaries.length
+        )} PDF सारांश, ${toDevaDigits(bundle.dafaSummaries.length)} दफा सारांश र ${toDevaDigits(
+          bundle.pdfMetadata.length
+        )} PDF विवरण पढियो।`,
+      });
+      return bundle;
+    } catch (err: any) {
+      setLegacyStatus({
+        type: 'err',
+        text: err?.message || 'Firestore बाट पुरानो डेटा लोड गर्न सकिएन।',
+      });
+      return null;
+    } finally {
+      setLoadingLegacy(false);
+    }
+  };
+
+  const handleDownloadLegacyJson = async () => {
+    if (!isOwner) return;
+    const bundle = legacyBundle || (await handleLoadLegacyFirestore());
+    if (!bundle) return;
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `firestore_legacy_migration_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleMigrateLegacyToTurso = async () => {
+    if (!isOwner) return;
+    setMigratingLegacy(true);
+    setLegacyStatus(null);
+    setLegacyProgress('Firestore डेटा तयार गरिँदैछ...');
+    try {
+      const bundle = legacyBundle || (await fetchLegacyFirestoreDataForMigration());
+      setLegacyBundle(bundle);
+
+      let adminCount = 0;
+      let adminsGhSynced = false;
+      if (bundle.admins.length > 0) {
+        setLegacyProgress(`Admin सूची (${toDevaDigits(bundle.admins.length)}) Turso मा सार्दै...`);
+        const adminRes = await migrateAdminsViaServer(bundle.admins);
+        adminCount = adminRes.importedCount;
+        adminsGhSynced = adminRes.githubSynced;
+        setAdminEntries(adminRes.admins);
+      }
+
+      const sumRes = await migrateSummariesAndMetadataToTurso({
+        pdfSummaries: bundle.pdfSummaries,
+        dafaSummaries: bundle.dafaSummaries,
+        pdfMetadata: bundle.pdfMetadata,
+        onProgress: setLegacyProgress,
+      });
+
+      await loadAdmins();
+      await onRefreshSummaryStore?.(true);
+
+      setLegacyStatus({
+        type: 'ok',
+        text: `सफलतापूर्वक Turso र GitHub मा सारियो! Admin: ${toDevaDigits(
+          adminCount
+        )}, PDF सारांश: ${toDevaDigits(sumRes.savedPdfCount)}, दफा सारांश: ${toDevaDigits(
+          sumRes.savedDafaCount
+        )}, PDF विवरण: ${toDevaDigits(sumRes.savedMetadataCount)}${
+          sumRes.githubSynced || adminsGhSynced
+            ? ' • GitHub (data/admins.json, data/summaries.json) सिंक भयो ✅'
+            : ''
+        }`,
+      });
+    } catch (err: any) {
+      setLegacyStatus({
+        type: 'err',
+        text: err?.message || 'Turso/GitHub माइग्रेसन असफल भयो।',
+      });
+    } finally {
+      setMigratingLegacy(false);
+      setLegacyProgress('');
     }
   };
 
@@ -960,25 +1080,31 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
             </div>
           </div>
 
-          {/* Connected Firebase Project & Legacy Data Sync */}
+          {/* Connected Turso + GitHub Master Store & Seed Sync */}
           <div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                   <Database className="w-4 h-4 text-emerald-600" />
-                  <span>जडित Firebase परियोजना र डेटा सिंक</span>
+                  <span>जडित Turso LibSQL + GitHub मास्टर भण्डार</span>
                 </h4>
                 <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2">
                   <span>
-                    Project ID: <strong className="font-mono text-slate-900">{firebaseConfig.projectId}</strong>
+                    Turso DB:{' '}
+                    <strong className={ownerInfo?.tursoConfigured ? 'text-emerald-700' : 'text-amber-700'}>
+                      {ownerInfo?.tursoConfigured ? 'जडित (Active)' : 'data/*.json Fallback'}
+                    </strong>
                   </span>
                   <span>·</span>
                   <span>
-                    Firestore DB: <strong className="font-mono text-slate-900">{firebaseConfig.firestoreDatabaseId}</strong>
+                    GitHub रिपो:{' '}
+                    <strong className="font-mono text-slate-900">
+                      {ownerInfo?.githubRepo || githubRepoInfo.repo}
+                    </strong>
                   </span>
                 </div>
                 <div className="text-xs text-slate-700">
-                  लाइभ Firestore मा सुरक्षित:{' '}
+                  लाइभ Turso मा सुरक्षित:{' '}
                   <strong>{toDevaDigits(rawFirestorePdfCount)}</strong> / {toDevaDigits(seedPdfCount)} PDF सारांश ·{' '}
                   <strong>{toDevaDigits(rawFirestoreDafaCount)}</strong> / {toDevaDigits(seedDafaCount)} दफा सारांश
                 </div>
@@ -990,13 +1116,13 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     disabled={recoveringFromFirestore || syncingToFirestore}
                     onClick={() => void onRecoverFromFirestore()}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold text-xs cursor-pointer shrink-0"
-                    title="Firestore बाट सबै PDF र दफा सारांश ताजा गरी रिकभर गर्नुहोस्"
+                    title="Turso र GitHub बाट सबै PDF र दफा सारांश ताजा लोड गर्नुहोस्"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${recoveringFromFirestore ? 'animate-spin' : ''}`} />
                     <span>
                       {recoveringFromFirestore
-                        ? 'Firestore बाट रिकभर हुँदैछ...'
-                        : 'Firestore बाट सारांश रिकभर गर्नुहोस्'}
+                        ? 'Turso बाट लोड हुँदैछ...'
+                        : 'Turso बाट सारांश ताजा गर्नुहोस्'}
                     </span>
                   </button>
                 )}
@@ -1010,8 +1136,8 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingToFirestore ? 'animate-spin' : ''}`} />
                     <span>
                       {syncingToFirestore
-                        ? 'Firebase मा सेभ हुँदैछ...'
-                        : 'सबै डेटा Firebase मा सेभ गर्नुहोस्'}
+                        ? 'Turso + GitHub मा सेभ हुँदैछ...'
+                        : 'सबै डेटा Turso + GitHub मा सेभ गर्नुहोस्'}
                     </span>
                   </button>
                 )}
@@ -1024,106 +1150,211 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
             )}
           </div>
 
-          {/* Owner / Admin Accounts Management */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-600" />
-                  <span>Owner / Admin खाताहरू व्यवस्थापन</span>
-                </h4>
-                <p className="text-[11px] text-slate-500">
-                  मुख्य Owner र Admin हरूले सारांश सेभ, PDF स्वीकृति, र रिपो सिंक गर्न सक्छन्।
-                </p>
+          {/* Owner-Only: Single Owner + Admin Accounts Management (Turso + GitHub data/admins.json) */}
+          {isOwner && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-amber-600" />
+                    <span>स्थायी Owner र Admin व्यवस्थापन (Turso + GitHub)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    केवल स्थायी Owner ले मात्र Admin थप्न/हटाउन र सारांश/PDF डिलिट गर्न पाउनुहुन्छ। Gmail मात्र राखेर Admin थपेमा पहिलो Google Login मा Firebase UID स्वतः सेभ हुनेछ।
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(currentUser.uid);
+                    setCopiedUid(true);
+                    setTimeout(() => setCopiedUid(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-mono cursor-pointer shrink-0"
+                  title="तपाईंको Firebase UID प्रतिलिपि गर्नुहोस्"
+                >
+                  {copiedUid ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  <span>मेरो UID: {currentUser.uid.slice(0, 12)}...</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(currentUser.uid);
-                  setCopiedUid(true);
-                  setTimeout(() => setCopiedUid(false), 2000);
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-mono cursor-pointer shrink-0"
-                title="तपाईंको Firebase UID प्रतिलिपि गर्नुहोस्"
-              >
-                {copiedUid ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                <span>मेरो UID: {currentUser.uid.slice(0, 12)}...</span>
-              </button>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2">
-                <div className="text-[10px] font-bold text-amber-800 uppercase">Primary Owner</div>
-                <div className="font-mono text-slate-900 truncate">{OWNER_EMAIL}</div>
-              </div>
-              <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2">
-                <div className="text-[10px] font-bold text-amber-800 uppercase">Co-Owner</div>
-                <div className="font-mono text-slate-900 truncate">{CO_OWNER_EMAIL}</div>
-              </div>
-              <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2">
-                <div className="text-[10px] font-bold text-indigo-800 uppercase">Bootstrap Admin</div>
-                <div className="font-mono text-slate-900 truncate">{ADMIN_EMAIL}</div>
-              </div>
-            </div>
-
-            <form onSubmit={e => void handleAddAdminAccount(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-1">
-              <input
-                type="text"
-                value={newAdminUid}
-                onChange={e => setNewAdminUid(e.target.value)}
-                placeholder="नयाँ Admin को Firebase UID"
-                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
-                required
-              />
-              <input
-                type="email"
-                value={newAdminEmail}
-                onChange={e => setNewAdminEmail(e.target.value)}
-                placeholder="नयाँ Admin को Gmail ठेगाना"
-                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
-                required
-              />
-              <button
-                type="submit"
-                disabled={savingAdmin}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold text-xs cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Admin थप्नुहोस्</span>
-              </button>
-            </form>
-
-            {loadingAdmins ? (
-              <div className="text-[11px] text-slate-500">थपिएका एडमिन सूची लोड हुँदैछ...</div>
-            ) : adminEntries.length > 0 ? (
-              <div className="divide-y divide-slate-100 border border-slate-100 rounded-lg">
-                {adminEntries.map(entry => (
-                  <div
-                    key={entry.uid}
-                    className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">{entry.email}</div>
-                      <div className="text-[11px] font-mono text-slate-500 truncate">{entry.uid}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={savingAdmin}
-                      onClick={() => void handleRemoveAdminAccount(entry.uid)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>हटाउनुहोस्</span>
-                    </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2">
+                  <div className="text-[10px] font-bold text-amber-800 uppercase">स्थायी Single Owner (OWNER_EMAIL)</div>
+                  <div className="font-mono text-slate-900 truncate">
+                    {ownerInfo?.ownerEmail || currentUser.email}
                   </div>
-                ))}
+                </div>
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2">
+                  <div className="text-[10px] font-bold text-indigo-800 uppercase">नियन्त्रण नियम (RBAC)</div>
+                  <div className="text-slate-800 text-[11px]">
+                    Admin ले थप्न/सच्याउन मात्र पाउने; डिलिट र Admin व्यवस्थापन Owner लाई मात्र।
+                  </div>
+                </div>
               </div>
-            ) : (
-              <div className="text-[11px] text-slate-500">
-                Firestore `/admins` सूचीमा हाल कुनै अतिरिक्त UID थपिएको छैन।
+
+              <form onSubmit={e => void handleAddAdminAccount(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-1">
+                <input
+                  type="email"
+                  value={newAdminEmail}
+                  onChange={e => setNewAdminEmail(e.target.value)}
+                  placeholder="नयाँ Admin को Gmail ठेगाना (अनिवार्य)"
+                  className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                  required
+                />
+                <input
+                  type="text"
+                  value={newAdminUid}
+                  onChange={e => setNewAdminUid(e.target.value)}
+                  placeholder="Firebase UID (वैकल्पिक — पहिलो Login मा स्वतः भरिन्छ)"
+                  className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={savingAdmin}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold text-xs cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Admin थप्नुहोस्</span>
+                </button>
+              </form>
+
+              {loadingAdmins ? (
+                <div className="text-[11px] text-slate-500">Admin सूची Turso बाट लोड हुँदैछ...</div>
+              ) : adminEntries.length > 0 ? (
+                <div className="divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                  {adminEntries.map(entry => (
+                    <div
+                      key={`${entry.email}_${entry.uid || 'pending'}`}
+                      className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-semibold text-slate-900 truncate flex items-center gap-2 flex-wrap">
+                          <span>{entry.email}</span>
+                          {entry.uid ? (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">
+                              UID: {entry.uid}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                              पहिलो Login पर्खँदै (Auto-UID)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingAdmin}
+                        onClick={() => void handleRemoveAdminAccount(entry)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>हटाउनुहोस्</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-500">
+                  Turso `admins` तालिकामा हाल कुनै अतिरिक्त Admin थपिएको छैन।
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Owner-Only: Legacy Firestore Migration Tool (Download JSON + Direct Migrate to Turso & GitHub) */}
+          {isOwner && (
+            <div className="rounded-xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/40 via-white to-emerald-50/30 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                    <Database className="w-4 h-4 text-indigo-600" />
+                    <span>पुरानो Firestore डेटा Migration टुल (Owner मात्र)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-600">
+                    हालको Firestore बाट पुराना Admins (UID + Gmail), PDF विवरण र सारांशहरू तानेर JSON डाउनलोड वा सिधै Turso तथा GitHub (<span className="font-mono">data/admins.json</span>, <span className="font-mono">data/summaries.json</span>) मा सार्नुहोस्।
+                  </p>
+                </div>
               </div>
-            )}
-          </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loadingLegacy || migratingLegacy}
+                  onClick={() => void handleLoadLegacyFirestore()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold text-xs cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingLegacy ? 'animate-spin' : ''}`} />
+                  <span>{loadingLegacy ? 'Firestore पढिँदैछ...' : '१. Firestore बाट पुरानो डेटा तान्नुहोस्'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loadingLegacy || migratingLegacy}
+                  onClick={() => void handleDownloadLegacyJson()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 font-semibold text-xs cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>२. JSON डाउनलोड गर्नुहोस्</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loadingLegacy || migratingLegacy}
+                  onClick={() => void handleMigrateLegacyToTurso()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-60 shadow-2xs"
+                >
+                  <Database className={`w-3.5 h-3.5 ${migratingLegacy ? 'animate-pulse' : ''}`} />
+                  <span>
+                    {migratingLegacy
+                      ? legacyProgress || 'Turso + GitHub मा सार्दै...'
+                      : '३. सिधै Turso + GitHub मा सार्नुहोस्'}
+                  </span>
+                </button>
+              </div>
+
+              {legacyBundle && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                    <div className="text-[10px] text-slate-500">Firestore Admins</div>
+                    <div className="font-bold text-slate-900">{toDevaDigits(legacyBundle.admins.length)}</div>
+                  </div>
+                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                    <div className="text-[10px] text-slate-500">PDF सारांश</div>
+                    <div className="font-bold text-slate-900">{toDevaDigits(legacyBundle.pdfSummaries.length)}</div>
+                  </div>
+                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                    <div className="text-[10px] text-slate-500">दफा सारांश</div>
+                    <div className="font-bold text-slate-900">{toDevaDigits(legacyBundle.dafaSummaries.length)}</div>
+                  </div>
+                  <div className="rounded-lg bg-white border border-slate-200 px-3 py-2">
+                    <div className="text-[10px] text-slate-500">PDF विवरण (Metadata)</div>
+                    <div className="font-bold text-slate-900">{toDevaDigits(legacyBundle.pdfMetadata.length)}</div>
+                  </div>
+                </div>
+              )}
+
+              {legacyBundle && legacyBundle.warnings.length > 0 && (
+                <div className="text-[11px] rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-amber-900 space-y-0.5">
+                  {legacyBundle.warnings.map((w, i) => (
+                    <div key={i}>• {w}</div>
+                  ))}
+                </div>
+              )}
+
+              {legacyStatus && (
+                <div
+                  className={`text-xs rounded-lg px-3 py-2 border font-medium ${
+                    legacyStatus.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {legacyStatus.text}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1463,33 +1694,35 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                         </button>
                       )}
 
-                      {confirmRemovePath === item.path ? (
-                        <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-0.5">
+                      {isOwner && (
+                        confirmRemovePath === item.path ? (
+                          <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-0.5">
+                            <button
+                              type="button"
+                              disabled={repoActionBusy}
+                              onClick={() => void handleConfirmRemoveRepoDoc(item.path, item.sha)}
+                              className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                            >
+                              हटाउने पक्का ✓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemovePath('')}
+                              className="text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
+                            >
+                              रद्द
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            disabled={repoActionBusy}
-                            onClick={() => void handleConfirmRemoveRepoDoc(item.path, item.sha)}
-                            className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                            onClick={() => setConfirmRemovePath(item.path)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px] cursor-pointer"
                           >
-                            हटाउने पक्का ✓
+                            <Trash2 className="w-3 h-3" />
+                            <span>हटाउनुहोस्</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemovePath('')}
-                            className="text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
-                          >
-                            रद्द
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemovePath(item.path)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px] cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>हटाउनुहोस्</span>
-                        </button>
+                        )
                       )}
                     </div>
                   </div>
@@ -1739,35 +1972,37 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                         <span>PDF हेर्ने</span>
                       </button>
 
-                      {confirmRemovePath === doc.path ? (
-                        <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-0.5">
+                      {isOwner && (
+                        confirmRemovePath === doc.path ? (
+                          <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-0.5">
+                            <button
+                              type="button"
+                              disabled={repoActionBusy}
+                              onClick={() =>
+                                void handleConfirmRemoveRepoDoc(doc.path, doc.githubSha)
+                              }
+                              className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                            >
+                              हटाउने पक्का ✓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemovePath('')}
+                              className="text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
+                            >
+                              रद्द
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            disabled={repoActionBusy}
-                            onClick={() =>
-                              void handleConfirmRemoveRepoDoc(doc.path, doc.githubSha)
-                            }
-                            className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                            onClick={() => setConfirmRemovePath(doc.path)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px] cursor-pointer"
                           >
-                            हटाउने पक्का ✓
+                            <Trash2 className="w-3 h-3" />
+                            <span>हटाउनुहोस्</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemovePath('')}
-                            className="text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer"
-                          >
-                            रद्द
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRemovePath(doc.path)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-[11px] cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>हटाउनुहोस्</span>
-                        </button>
+                        )
                       )}
                     </div>
                   </div>

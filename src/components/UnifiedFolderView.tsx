@@ -35,6 +35,7 @@ import {
 } from '../utils/legalSearch';
 import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
 import { Folder11LawIntelligencePanel } from './Folder11LawIntelligencePanel';
+import { SangaloGuidePanel } from './SangaloGuidePanel';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
 import { findApplicableOrdinances } from '../utils/ordinanceMatcher';
 
@@ -224,7 +225,15 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
         if (folderId === '१.' && (d.filename?.includes('संबिधान') || d.filename?.includes('संविधान') || d.filename?.includes('अपराध संहिता') || d.filename?.includes('देवानी संहिता') || d.filename?.includes('फौजदारी कार्यविधि'))) return true;
         return false;
       })
-      .sort((a, b) => compareNumericPrefixes(a.filename, b.filename));
+      .sort((a, b) => {
+        const subA = a.subfolderId || a.subfolderName || '';
+        const subB = b.subfolderId || b.subfolderName || '';
+        if (subA !== subB) {
+          const sfCmp = compareNumericPrefixes(subA || a.filename, subB || b.filename);
+          if (sfCmp !== 0) return sfCmp;
+        }
+        return compareNumericPrefixes(a.filename, b.filename);
+      });
   }, [documents, folderId, folderName]);
 
   // Extract all subfolders in this folder (sorted numerically)
@@ -484,6 +493,20 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
           allRows={allRows}
           cachedDafaMap={cachedDafaMap}
           onOpenPdf={onOpenPdf}
+        />
+      )}
+
+      {(folderId === '१०.' || folderId === '५.') && (
+        <SangaloGuidePanel
+          folderId={folderId}
+          folderRows={folderRows}
+          cachedDafaMap={cachedDafaMap}
+          selectedSubfolder={selectedSubfolder}
+          onSelectSubfolder={handleSubfolderClick}
+          onOpenPdf={onOpenPdf}
+          onOpenMdSync={onOpenMdSync}
+          onSummarizePdf={onSummarizePdf}
+          onOpenModal={onOpenModal}
         />
       )}
 

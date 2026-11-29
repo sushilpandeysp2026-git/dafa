@@ -24,6 +24,13 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   ScrollText,
+  FolderTree,
+  Database,
+  Upload,
+  Plus,
+  Trash2,
+  Printer,
+  Edit,
 } from 'lucide-react';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord } from '../types';
 import {
@@ -34,9 +41,13 @@ import {
   FOLDER13_LAW_INVENTORY,
   MASTER_ANUSUCHI_CATALOG,
   STATUTORY_AREA_LIMIT_RULES,
+  JILLA_OFFICER_DUTIES,
+  DEFAULT_CADASTRAL_MDB_DATA,
   type PurjaTrackId,
   type PdfCitationRef,
   type StatutoryAreaLimitRule,
+  type JillaOfficerDutySpec,
+  type CadastralMdbRow,
 } from '../data/jillaPurjaWorkflow';
 import {
   canonicalPdfKey,
@@ -62,7 +73,14 @@ interface JillaSamitiPurjaPrakriyaViewProps {
   onJumpToFolder?: (folderId: string) => void;
 }
 
-type SubViewTab = 'steps' | 'schedules' | 'guardrails' | 'precheck' | 'laws';
+type SubViewTab =
+  | 'wada'
+  | 'karyapalika'
+  | 'jilla'
+  | 'schedules'
+  | 'guardrails'
+  | 'precheck'
+  | 'laws';
 
 const CHECKLIST_STORAGE_KEY = 'jilla_samiti_anusuchi11_v1';
 const TRACK_STEPS_STORAGE_KEY = 'jilla_samiti_track_steps_v1';
@@ -83,8 +101,9 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
   onOpenModal,
   onJumpToFolder,
 }) => {
-  const [subView, setSubView] = useState<SubViewTab>('steps');
+  const [subView, setSubView] = useState<SubViewTab>('wada');
   const [selectedTrackId, setSelectedTrackId] = useState<PurjaTrackId>('bhumihin-dalit');
+  const [expandedOfficerId, setExpandedOfficerId] = useState<string | null>('cdo');
   const [stepSearch, setStepSearch] = useState<string>('');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [expandedSummaryCitId, setExpandedSummaryCitId] = useState<string | null>(null);
@@ -115,14 +134,68 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
   // Statutory Area Limits state (SubView 'precheck')
   const [areaCategoryFilter, setAreaCategoryFilter] = useState<'all' | 'दलित/सुकुम्बासी' | 'अव्यवस्थित'>('all');
 
-  // Committee Minute Draft Generator state (SubView 'precheck')
-  const [minuteApplicantName, setMinuteApplicantName] = useState<string>('रामबहादुर चौधरी');
-  const [minuteLocation, setMinuteLocation] = useState<string>('पुनर्वास नगरपालिका, वडा नं. २');
-  const [minuteParcelNo, setMinuteParcelNo] = useState<string>('१४५');
-  const [minuteArea, setMinuteArea] = useState<string>('०-४-२-० (१३० वर्गमिटर)');
-  const [minuteDate, setMinuteDate] = useState<string>('२०८३-०६-२८');
+  // Committee Minute Draft & MDB Cadastral Attribute Table State (SubView 'precheck')
+  const CADASTRAL_MDB_STORAGE_KEY = 'jilla_samiti_cadastral_mdb_v1';
+
+  const [minuteDistrict, setMinuteDistrict] = useState<string>('कञ्चनपुर');
   const [minuteMeetingNo, setMinuteMeetingNo] = useState<string>('१४');
+  const [minuteDate, setMinuteDate] = useState<string>('२०८३-०६-२८');
+  const [minuteTime, setMinuteTime] = useState<string>('दिनको १:०० बजे');
+  const [minuteVenue, setMinuteVenue] = useState<string>('जिल्ला भूमि समस्या समाधान समितिको सभाकक्ष, महेन्द्रनगर');
+  const [minuteCdoName, setMinuteCdoName] = useState<string>('नारायणप्रसाद सापकोटा');
+  const [minuteMemberSecName, setMinuteMemberSecName] = useState<string>('कृष्णबहादुर श्रेष्ठ');
+  const [minuteLocalLevelName, setMinuteLocalLevelName] = useState<string>('पुनर्वास नगरपालिका');
+  const [minuteWardNo, setMinuteWardNo] = useState<string>('२');
+  const [minuteProposalSubject, setMinuteProposalSubject] = useState<string>(
+    'डिजिटल नापनक्सा (MDB Attribute Table) बमोजिम कित्ताहरूको लगत स्वीकृति, अनुसूची-११ पूर्व-परीक्षण र लालपुर्जा वितरण सम्बन्धमा'
+  );
   const [minuteCopied, setMinuteCopied] = useState<boolean>(false);
+
+  // Cadastral MDB Attribute Table State
+  const [mdbRows, setMdbRows] = useState<CadastralMdbRow[]>(() => {
+    if (typeof window === 'undefined') return DEFAULT_CADASTRAL_MDB_DATA;
+    try {
+      const raw = window.localStorage.getItem(CADASTRAL_MDB_STORAGE_KEY);
+      if (!raw) return DEFAULT_CADASTRAL_MDB_DATA;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_CADASTRAL_MDB_DATA;
+    } catch {
+      return DEFAULT_CADASTRAL_MDB_DATA;
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(CADASTRAL_MDB_STORAGE_KEY, JSON.stringify(mdbRows));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [mdbRows]);
+
+  const [mdbSearch, setMdbSearch] = useState<string>('');
+  const [showMdbTable, setShowMdbTable] = useState<boolean>(true);
+  const [showAddMdbModal, setShowAddMdbModal] = useState<boolean>(false);
+  const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+
+  // New Parcel Form State
+  const [newParcelNo, setNewParcelNo] = useState<string>('');
+  const [newSheetNo, setNewSheetNo] = useState<string>('०२८-११४५-०३');
+  const [newWardNo, setNewWardNo] = useState<string>('२');
+  const [newAreaSqm, setNewAreaSqm] = useState<string>('१५०.००');
+  const [newAreaLocal, setNewAreaLocal] = useState<string>('०-४-३-०');
+  const [newLandClass, setNewLandClass] = useState<'आवास' | 'कृषि'>('आवास');
+  const [newOwnerName, setNewOwnerName] = useState<string>('');
+  const [newRelativeName, setNewRelativeName] = useState<string>('');
+  const [newCitizenshipNo, setNewCitizenshipNo] = useState<string>('');
+  const [newCategory, setNewCategory] = useState<
+    'भूमिहीन दलित' | 'भूमिहीन सुकुम्बासी' | 'अव्यवस्थित बसोबासी' | 'विगतका आयोगका बाँकी काम'
+  >('भूमिहीन दलित');
+  const [newGovtValuation, setNewGovtValuation] = useState<number>(0);
+  const [newRevenueAmount, setNewRevenueAmount] = useState<number>(0);
+  const [newVoucherNo, setNewVoucherNo] = useState<string>('निःशुल्क');
+  const [newBoundaries, setNewBoundaries] = useState<string>('पूर्व: बाटो, पश्चिम: ऐलानी, उत्तर: कित्ता, दक्षिण: बाटो');
+  const [newControlPoint, setNewControlPoint] = useState<string>('E: 412380.00, N: 3189450.00');
 
   // Per-track step completion checkboxes persisted in localStorage
   const [completedStepIds, setCompletedStepIds] = useState<Record<string, boolean>>(() => {
@@ -326,9 +399,18 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
     };
   }, [allRows, rowsByCanonMap, cachedDafaMap, cleanDafaFallbackMap, resolveDocumentByHint]);
 
+  const isStepSubView = subView === 'wada' || subView === 'karyapalika' || subView === 'jilla';
+
+  const currentTierSteps = useMemo(() => {
+    if (subView === 'wada') return activeTrack.wadaSteps || [];
+    if (subView === 'karyapalika') return activeTrack.karyapalikaSteps || [];
+    if (subView === 'jilla') return activeTrack.jillaSteps || [];
+    return activeTrack.steps || [];
+  }, [subView, activeTrack]);
+
   const filteredSteps = useMemo(() => {
     const q = stepSearch.trim();
-    return activeTrack.steps.filter(step => {
+    return currentTierSteps.filter(step => {
       if (phaseFilter !== 'all' && step.phase !== phaseFilter) return false;
       if (!q) return true;
       const linkedSummaries = [...step.formsAndSchedules, ...step.legalAuthorities].map(cit => {
@@ -350,11 +432,11 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
       ].join(' ');
       return matchesNormalizedAllTokens(haystack, q);
     });
-  }, [activeTrack, phaseFilter, stepSearch, resolveCitation]);
+  }, [currentTierSteps, phaseFilter, stepSearch, resolveCitation]);
 
   const uniquePhases = useMemo(
-    () => Array.from(new Set(activeTrack.steps.map(s => s.phase))),
-    [activeTrack]
+    () => Array.from(new Set(currentTierSteps.map(s => s.phase))),
+    [currentTierSteps]
   );
 
   const completedChecklistCount = useMemo(
@@ -365,6 +447,11 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
   const trackCompletionCount = useMemo(
     () => activeTrack.steps.filter(s => completedStepIds[s.id]).length,
     [activeTrack, completedStepIds]
+  );
+
+  const tierCompletionCount = useMemo(
+    () => currentTierSteps.filter(s => completedStepIds[s.id]).length,
+    [currentTierSteps, completedStepIds]
   );
 
   const filteredCatalog = useMemo(() => {
@@ -507,14 +594,187 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
     });
   }, [areaCategoryFilter]);
 
-  const minuteDraftText = useMemo(() => {
-    const trackLabel =
-      gateCategory === 'dalit'
-        ? 'भूमिहीन दलित'
-        : gateCategory === 'sukumbasi'
-        ? 'भूमिहीन सुकुम्बासी'
-        : 'अव्यवस्थित बसोबासी';
+  const mdbTotals = useMemo(() => {
+    let totalParcels = mdbRows.length;
+    let totalAreaSqm = 0;
+    let totalRevenue = 0;
+    for (const r of mdbRows) {
+      const nArea = parseFloat(devaDigitsToAscii(r.areaSqm)) || 0;
+      totalAreaSqm += nArea;
+      totalRevenue += r.revenueAmount || 0;
+    }
+    return {
+      totalParcels,
+      totalAreaSqm: totalAreaSqm.toFixed(2),
+      totalRevenue,
+    };
+  }, [mdbRows]);
 
+  const filteredMdbRows = useMemo(() => {
+    const q = mdbSearch.trim();
+    if (!q) return mdbRows;
+    return mdbRows.filter(r => {
+      const hay = [
+        r.parcelNo,
+        r.sheetNo,
+        r.wardNo,
+        r.areaSqm,
+        r.areaLocal,
+        r.landClass,
+        r.ownerName,
+        r.relativeName,
+        r.citizenshipNo,
+        r.category,
+        r.voucherNo,
+        r.boundaries,
+        r.controlPoint,
+        r.status,
+      ].join(' ');
+      return matchesNormalizedAllTokens(hay, q);
+    });
+  }, [mdbRows, mdbSearch]);
+
+  const handleExportMdbCsv = () => {
+    const headers = [
+      'क्र.सं.',
+      'कित्ता नं.',
+      'सिट नं.',
+      'वडा नं.',
+      'क्षेत्रफल (वर्गमिटर)',
+      'स्थानीय क्षेत्रफल',
+      'जग्गा किसिम',
+      'लाभग्राहीको नाम',
+      'तीनपुस्ते (बाबु/पतिको नाम)',
+      'नागरिकता नं. र जिल्ला',
+      'वर्ग',
+      'सरकारी मूल्याङ्कन (रु.)',
+      'राजश्व दर',
+      'राजश्व रकम (रु.)',
+      'भौचर नं. र बैंक',
+      'चारकिल्ला',
+      'GIS/GPS नियन्त्रण बिन्दु',
+      'स्थिति',
+    ];
+    const lines = [headers.join(',')];
+    mdbRows.forEach((r, idx) => {
+      lines.push(
+        [
+          `"${idx + 1}"`,
+          `"${r.parcelNo}"`,
+          `"${r.sheetNo}"`,
+          `"${r.wardNo}"`,
+          `"${r.areaSqm}"`,
+          `"${r.areaLocal}"`,
+          `"${r.landClass}"`,
+          `"${r.ownerName.replace(/"/g, '""')}"`,
+          `"${r.relativeName.replace(/"/g, '""')}"`,
+          `"${r.citizenshipNo.replace(/"/g, '""')}"`,
+          `"${r.category}"`,
+          `"${r.govtValuation}"`,
+          `"${r.revenueRate}"`,
+          `"${r.revenueAmount}"`,
+          `"${r.voucherNo.replace(/"/g, '""')}"`,
+          `"${r.boundaries.replace(/"/g, '""')}"`,
+          `"${r.controlPoint.replace(/"/g, '""')}"`,
+          `"${r.status}"`,
+        ].join(',')
+      );
+    });
+    const bom = '\uFEFF';
+    const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Cadastral_MDB_Attribute_Table_${minuteDistrict}_Ward${minuteWardNo}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportCsv = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const text = e.target?.result as string;
+      if (!text) return;
+      try {
+        const rows = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+        if (rows.length < 2) return;
+        const parsedRows: CadastralMdbRow[] = [];
+        for (let i = 1; i < rows.length; i++) {
+          const cols = rows[i].split(',').map(c => c.trim().replace(/^["']|["']$/g, ''));
+          if (cols.length >= 7) {
+            parsedRows.push({
+              id: `imported-${Date.now()}-${i}`,
+              parcelNo: cols[1] || cols[0] || `${i}`,
+              sheetNo: cols[2] || '०२८-११४५',
+              wardNo: cols[3] || minuteWardNo,
+              areaSqm: cols[4] || '१००.००',
+              areaLocal: cols[5] || '०-४-०-०',
+              landClass: (cols[6] === 'कृषि' ? 'कृषि' : 'आवास') as 'कृषि' | 'आवास',
+              ownerName: cols[7] || `लाभग्राही ${i}`,
+              relativeName: cols[8] || '',
+              citizenshipNo: cols[9] || '',
+              category: (cols[10] || 'भूमिहीन दलित') as any,
+              govtValuation: Number(cols[11]) || 0,
+              revenueRate: cols[12] || 'निःशुल्क',
+              revenueAmount: Number(cols[13]) || 0,
+              voucherNo: cols[14] || 'निःशुल्क',
+              boundaries: cols[15] || '',
+              controlPoint: cols[16] || '',
+              status: 'प्रमाणित',
+            });
+          }
+        }
+        if (parsedRows.length > 0) {
+          setMdbRows(parsedRows);
+        }
+      } catch (err) {
+        console.error('Failed to parse CSV:', err);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleAddNewParcel = () => {
+    if (!newParcelNo.trim() || !newOwnerName.trim()) return;
+    const item: CadastralMdbRow = {
+      id: `parcel-${Date.now()}`,
+      parcelNo: newParcelNo.trim(),
+      sheetNo: newSheetNo.trim() || '०२८-११४५-०३',
+      wardNo: newWardNo.trim() || minuteWardNo,
+      areaSqm: newAreaSqm.trim() || '१००.००',
+      areaLocal: newAreaLocal.trim() || '०-४-०-०',
+      landClass: newLandClass,
+      ownerName: newOwnerName.trim(),
+      relativeName: newRelativeName.trim() || '—',
+      citizenshipNo: newCitizenshipNo.trim() || '—',
+      category: newCategory,
+      govtValuation: Number(newGovtValuation) || 0,
+      revenueRate: newCategory === 'अव्यवस्थित बसोबासी' ? (newLandClass === 'कृषि' ? '७%' : '१२%') : 'निःशुल्क',
+      revenueAmount: Number(newRevenueAmount) || 0,
+      voucherNo: newVoucherNo.trim() || (newCategory === 'अव्यवस्थित बसोबासी' ? 'बैंक भौचर' : 'निःशुल्क'),
+      boundaries: newBoundaries.trim() || '—',
+      controlPoint: newControlPoint.trim() || '—',
+      status: 'प्रमाणित',
+    };
+    setMdbRows(prev => [item, ...prev]);
+    setNewParcelNo('');
+    setNewOwnerName('');
+    setNewRelativeName('');
+    setNewCitizenshipNo('');
+    setShowAddMdbModal(false);
+  };
+
+  const handleDeleteParcel = (id: string) => {
+    setMdbRows(prev => prev.filter(r => r.id !== id));
+  };
+
+  const handleResetToDefaultMdb = () => {
+    setMdbRows(DEFAULT_CADASTRAL_MDB_DATA);
+  };
+
+  const minuteDraftText = useMemo(() => {
     const purposeLabel = calcPurpose === 'krishi' ? 'कृषि प्रयोजन' : 'आवास प्रयोजन';
     const feeDetail =
       gateCategory === 'abyabasthit'
@@ -526,42 +786,122 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
         ? 'जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका सम्पूर्ण बुँदाहरू शतप्रतिशत रुजु भई प्रमाणित'
         : `जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका ${toDeva(completedChecklistCount)} बुँदा रुजु भएको`;
 
-    return [
+    // Format Cadastral MDB Table for ASCII / Unicode Document insertion
+    const mdbTableLines = [
+      `| क्र.सं. | कित्ता नं. | सिट नं. | वडा | क्षेत्रफल (वर्गमि./स्थानीय) | किसिम | लाभग्राहीको नाम | बाबु/पतिको नाम | ना.प्र.नं. | वर्ग | राजश्व (रु.) / भौचर नं. | स्थिति |`,
+      `|---|---|---|---|---|---|---|---|---|---|---|---|`,
+      ...mdbRows.map((r, idx) => {
+        return `| ${toDeva(idx + 1)} | ${r.parcelNo} | ${r.sheetNo} | ${toDeva(r.wardNo)} | ${toDeva(r.areaSqm)} व.मि. (${r.areaLocal}) | ${r.landClass} | ${r.ownerName} | ${r.relativeName} | ${r.citizenshipNo} | ${r.category} | ${r.revenueAmount > 0 ? `रु. ${toDeva(r.revenueAmount.toLocaleString('en-IN'))} (${r.voucherNo})` : r.voucherNo} | ${r.status} |`;
+      }),
+    ];
+
+    const lines = [
       `नेपाल सरकार`,
-      `जिल्ला भूमि समस्या समाधान समिति`,
-      `बैठक निर्णय मस्यौदा (Minute Resolution)`,
-      `बैठक नं.: ${toDeva(minuteMeetingNo)} | निर्णय मिति: ${minuteDate}`,
-      `उपस्थिति: जिल्ला समन्वय अधिकारी, प्रमुख मालपोत अधिकृत, प्रमुख नापी अधिकृत, डिभिजन वन अधिकृत, सदस्य-सचिव`,
-      `--------------------------------------------------`,
-      `प्रस्ताव नं. १: जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) वितरण सम्बन्धमा।`,
-      `निवेदक/लाभग्राही: श्री ${minuteApplicantName}`,
-      `वर्ग: ${trackLabel} | प्रयोजन: ${purposeLabel}`,
-      `जग्गाको ठेगाना: ${minuteLocation}`,
-      `कित्ता नं.: ${minuteParcelNo} | क्षेत्रफल: ${minuteArea}`,
+      `भूमि व्यवस्था, सहकारी तथा गरिबी निवारण मन्त्रालय`,
+      `राष्ट्रिय भूमि आयोग`,
+      `जिल्ला भूमि समस्या समाधान समिति, ${minuteDistrict}`,
+      `----------------------------------------------------------------------------------------------------`,
+      `बैठकको निर्णय पुस्तिका (MINUTE RESOLUTION)`,
+      `बैठक नम्बर: ${toDeva(minuteMeetingNo)}`,
+      `निर्णय मिति: ${minuteDate} (${minuteTime})`,
+      `बैठक स्थान: ${minuteVenue}`,
+      `स्थानीय तह तथा वडा: ${minuteLocalLevelName}, वडा नं. ${toDeva(minuteWardNo)}`,
       ``,
-      `कानुनी आधार तथा पूर्व-परीक्षण विवरण:`,
-      `१. कानुनी योग्यता: ${gateResult.heading} (${gateResult.explanation})`,
-      `२. अनुसूची-११ चेकलिस्ट: ${checkSummary}`,
-      `३. राजश्व तथा दस्तुर: ${feeDetail}`,
-      `४. हकदाबी सूचना: कार्यविधि दफा ७ र अनुसूची-४ बमोजिम जारी ७ दिने सार्वजनिक हकदाबी सूचनामा कुनै दाबी विरोध वा उजुरी नपरेको।`,
-      `५. नापनक्सा: नापी टोलीबाट फिल्डबुक, नक्सा (अनुसूची-५) तथा कित्ता विवरण प्रमाणित भएको।`,
+      `उपस्थिति:`,
+      `१. श्री ${minuteCdoName}, प्रमुख जिल्ला अधिकारी — अध्यक्ष`,
+      `२. श्री ${minuteMemberSecName}, प्रमुख नापी अधिकृत / भूमि प्रशासन प्रमुख — सदस्य-सचिव`,
+      `३. श्री जिल्ला समन्वय अधिकारी, जिल्ला समन्वय समिति — सदस्य`,
+      `४. श्री डिभिजनल वन अधिकृत, डिभिजन वन कार्यालय — सदस्य`,
+      `५. श्री प्रहरी उपरीक्षक, जिल्ला प्रहरी कार्यालय — सदस्य (सुरक्षा समन्वय)`,
+      `६. श्री प्रतिनिधि, कृषि ज्ञान केन्द्र / सिँचाइ विकास डिभिजन — सदस्य`,
+      `७. श्री नेपाल सरकारबाट मनोनीत विज्ञ सदस्यहरू — सदस्य`,
       ``,
-      `निर्णय:`,
-      `माथि उल्लिखित तथ्य, स्थानीय तह तथा वडा सहजीकरण समितिको सिफारिस र अनुसूची-११ चेकलिस्टको आधारमा निवेदक श्री ${minuteApplicantName} लाई उल्लिखित ${minuteLocation} स्थित कित्ता नं. ${minuteParcelNo} को क्षेत्रफल ${minuteArea} जग्गाको जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) जारी गर्ने निर्णय गरियो। साथै, मालपोत ऐन २०३४ को दफा ८ग बमोजिम १० वर्षसम्म कसैलाई हक हस्तान्तरण गर्न नपाउने गरी रोक्का जनाई मालपोत कार्यालयमा स्रेस्ता अद्यावधिकका लागि पठाउने सर्वसम्मत निर्णय गरियो।`,
-    ].join('\n');
+      `आमन्त्रित:`,
+      `१. श्री नगर/गाउँपालिका प्रमुख, ${minuteLocalLevelName}`,
+      `२. श्री वडा अध्यक्ष, वडा नं. ${toDeva(minuteWardNo)}, ${minuteLocalLevelName}`,
+      `३. श्री खटिएको ठाउँ नापी अधिकृत तथा प्राविधिक टोली प्रमुख`,
+      `४. श्री खटिएको ठाउँ अमिन / प्राविधिक सर्भेक्षक`,
+      `----------------------------------------------------------------------------------------------------`,
+      `कार्यसूची तथा प्रस्तावहरू (MEETING AGENDAS):`,
+      `प्रस्ताव नं. १: ${minuteProposalSubject}`,
+      `प्रस्ताव नं. २: जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-परीक्षण चेकलिस्ट प्रमाणीकरण सम्बन्धमा।`,
+      `प्रस्ताव नं. ३: नेपाल राज्यभर अन्यत्र कतै घरजग्गा नभएको यकिन तथा ७ दिने र १५ दिने सार्वजनिक दाबी विरोधमा कुनै हकदाबी नपरेको पुष्टीकरण सम्बन्धमा।`,
+      `प्रस्ताव नं. ४: अव्यवस्थित बसोबासीको हकमा दफा ५२ग(३) बमोजिम ७% कृषि वा १२% आवास राजश्व दाखिल भौचर रुजु तथा भूमिहीन दलित र सुकुम्बासीको हकमा निःशुल्क जग्गा स्वीकृति सम्बन्धमा।`,
+      `प्रस्ताव नं. ५: जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) वितरण, मालपोत स्रेस्ता हस्तान्तरण (अनुसूची-९ र १०) तथा मालपोत ऐन २०३४ को दफा ८ग बमोजिम १० वर्षसम्म कसैलाई हक हस्तान्तरण गर्न नपाउने गरी रोक्का राख्ने निर्णय सम्बन्धमा।`,
+      ``,
+      `कानुनी पृष्ठभूमि तथा अधिकारक्षेत्र (STATUTORY AUTHORITY):`,
+      `१. नेपालको संविधानको धारा ४० को उपधारा (५) र (६) (भूमिहीन दलितलाई जग्गा र आवासको हक)।`,
+      `२. भूमि सम्बन्धी ऐन, २०२१ को दफा ५२क, ५२ख र ५२ग (अध्यादेश २०८३-०६-२७ द्वारा संशोधित)।`,
+      `३. भूमि सम्बन्धी नियमावली, २०२१ को नियम ४१ख र नियम ४१ग (आवास तथा कृषि क्षेत्रफल हदबन्दी)।`,
+      `४. जग्गा उपलब्ध गराउने सम्बन्धी कार्यविधि, २०८३ को दफा ३ देखि ११ सम्म।`,
+      `५. लगत संकलन सम्बन्धी निर्देशिका, २०८३ का अनुसूचीहरू (१ देखि १३ सम्म)।`,
+      `६. जग्गा नापजाँच ऐन, २०१९ को दफा ६ र जग्गा (नापजाँच) नियमावली, २०५८ को नियम ३६।`,
+      `७. मालपोत ऐन, २०३४ को दफा ८ग (१० वर्षे हक हस्तान्तरण रोक्का सम्बन्धी कानुनी व्यवस्था)।`,
+      ``,
+      `छानबिन, फिल्ड मुचुल्का तथा प्राविधिक प्रतिवेदनको व्यहोरा:`,
+      `१. स्थानीय तहको वडास्तरीय सहजीकरण समितिबाट प्राप्त लगत अनुसूची-३ र ४, सर्जमिन मुचुल्का तथा वडा कार्यालयको मिति २०८३ को निर्णय सिफारिस मिसिल संलग्न रहेको।`,
+      `२. नापी प्राविधिक टोलीबाट Total Station, GPS तथा नियन्त्रण बिन्दु (Control Point) स्थापना गरी तयार पारिएको डिजिटल नापनक्सा, फिल्डबुक (अनुसूची-५), कित्ता विवरण (अनुसूची-१०) र ArcGIS Personal Geodatabase (MDB) को कित्तागत विवरण दुरुस्त रहेको नापी अधिकृतबाट प्रमाणित भएको।`,
+      `३. प्रस्तावित कित्ताहरू वन क्षेत्र, सडक सीमा, नदी/खोलाको जोखिम क्षेत्र वा सार्वजनिक/धार्मिक प्रयोजनको निषेधित क्षेत्रभित्र नपरेको डिभिजन वन कार्यालय र नापी टोलीबाट प्रमाणित भएको।`,
+      `४. कार्यविधि दफा ७ र अनुसूची-४ बमोजिम वडा तथा स्थानीय तहमा प्रकाशित ७ दिने तथा १५ दिने सार्वजनिक हकदाबी सूचनाको म्यादभित्र कुनै पनि दाबी विरोध, विवाद वा उजुरी नपरेको।`,
+      `५. कानुनी पूर्व-परीक्षण: ${checkSummary}।`,
+      `६. राजश्व तथा दस्तुर: ${feeDetail}।`,
+      ``,
+      `सर्वसम्मत निर्णयहरू (FORMAL MINUTE RESOLUTIONS):`,
+      `निर्णय नं. १ (कित्तागत लगत तथा MDB नापनक्सा स्वीकृति):`,
+      `माथि उल्लिखित तथ्य, स्थानीय कार्यपालिकाको सिफारिस र प्राविधिक प्रतिवेदनका आधारमा यस निर्णय पुस्तिकाको अभिन्न अङ्ग रहने गरी संलग्न कित्तागत डिजिटल विवरण (MDB Cadastral Attribute Table) बमोजिमका कुल ${toDeva(mdbTotals.totalParcels)} कित्ता, जम्मा क्षेत्रफल ${toDeva(mdbTotals.totalAreaSqm)} वर्गमिटर जग्गाको लगत तथा कित्तानापी विवरण सर्वसम्मत रूपमा स्वीकृत गरियो।`,
+      ``,
+      `निर्णय नं. २ (कानुनी योग्यता र अनुसूची-११ पूर्व-परीक्षण अनुमोदन):`,
+      `जग्गा उपलब्ध गराउने कार्यविधि, २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-परीक्षण चेकलिस्टका सम्पूर्ण बुँदाहरू सदस्य-सचिवबाट पेस भई विधिवत् रुजु भएको ठहर गर्दै यस निर्णयमा समावेश भएका निवेदक/लाभग्राहीहरूलाई जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) पाउन योग्य ठहर गरियो।`,
+      ``,
+      `निर्णय नं. ३ (राजश्व तथा दस्तुर आम्दानी बाँध्ने निर्णय):`,
+      `अव्यवस्थित बसोबासीका हकमा अध्यादेश २०८३ को दफा ५२ग(३) बमोजिम तोकिएको दरमा हुन आउने कुल राजश्व रकम रु. ${toDeva(mdbTotals.totalRevenue.toLocaleString('en-IN'))}/- राष्ट्रिय वाणिज्य बैंकको राजश्व खाता नं. ${BANK_REVENUE_INFO.accountNumber} मा दाखिला भएको सक्कल बैंक भौचर रुजु गरी सरकारी राजश्व खातामा आम्दानी बाँध्ने निर्णय गरियो। साथै, भूमिहीन दलित तथा सुकुम्बासी लाभग्राहीहरूको हकमा दफा ५२क र ५२ख बमोजिम निःशुल्क पुर्जा जारी गर्ने निर्णय गरियो।`,
+      ``,
+      `निर्णय नं. ४ (जग्गाधनी दर्ता प्रमाणपुर्जा जारी र वितरण):`,
+      `कार्यविधि २०८३ को दफा ८ र अनुसूची-१० बमोजिमको ढाँचामा जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) तयार गरी अध्यक्ष र सदस्य-सचिवको दस्तखत गरी सम्बन्धित स्थानीय तह र वडा कार्यालयको रोहवरमा लाभग्राहीहरूलाई औपचारिक रूपमा वितरण गर्ने निर्णय गरियो।`,
+      ``,
+      `निर्णय नं. ५ (स्रेस्ता हस्तान्तरण र १० वर्षे हक हस्तान्तरण रोक्का):`,
+      `पुर्जा जारी भएको जग्गाको जग्गाधनी दर्ता स्रेस्ता (अनुसूची-९) तयार गरी भूमिसुधार तथा मालपोत कार्यालयमा स्थायी अभिलेख संधारणका लागि हस्तान्तरण गर्ने र मालपोत ऐन, २०३४ को दफा ८ग बमोजिम लालपुर्जा प्राप्त गरेको मितिले १० (दश) वर्षसम्म अंशबण्डा र अपुताली बाहेक अन्य कुनै तरिकाले कसैलाई हक हस्तान्तरण गर्न वा बिक्री गर्न नपाउने गरी मालपोत कार्यालयको स्रेस्ता र केन्द्रीय भू-सूचना प्रणाली (LRIMS/NGIS) मा रोक्का जनाउन लेखी पठाउने निर्णय गरियो।`,
+      ``,
+      `निर्णय नं. ६ (अभिलेख, बोधार्थ र सफ्टवेयर प्रविष्टि):`,
+      `यस निर्णयको एक-एक प्रति राष्ट्रिय भूमि आयोग, सम्बन्धित स्थानीय तह, नापी कार्यालय, मालपोत कार्यालय र डिभिजन वन कार्यालयमा बोधार्थ पठाई डिजिटल नक्सा र कित्तागत लगत केन्द्रीय भू-सूचना सफ्टवेयर प्रणालीमा तत्काल अद्यावधिक गर्ने निर्णय गरियो।`,
+      `----------------------------------------------------------------------------------------------------`,
+      `संलग्न अनुसूची: डिजिटल नापनक्सा कित्तागत विवरण (MDB CADASTRAL ATTRIBUTE TABLE)`,
+      `जम्मा कित्ता: ${toDeva(mdbTotals.totalParcels)} | कुल क्षेत्रफल: ${toDeva(mdbTotals.totalAreaSqm)} वर्गमिटर | कुल राजश्व: रु. ${toDeva(mdbTotals.totalRevenue.toLocaleString('en-IN'))}/-`,
+      ``,
+      ...mdbTableLines,
+      `----------------------------------------------------------------------------------------------------`,
+      `पदाधिकारीहरूको हस्ताक्षर:`,
+      ``,
+      `...............................                      ...............................`,
+      `(श्री ${minuteMemberSecName})                     (श्री ${minuteCdoName})`,
+      `सदस्य-सचिव, जिल्ला समिति                             अध्यक्ष, जिल्ला समिति तथा प्रमुख जिल्ला अधिकारी`,
+      ``,
+      `...............................                      ...............................`,
+      `जिल्ला समन्वय अधिकारी                                डिभिजनल वन अधिकृत`,
+      ``,
+      `...............................                      ...............................`,
+      `प्रहरी उपरीक्षक (जिल्ला प्रहरी प्रमुख)               सम्बन्धित नगर/गाउँपालिका प्रमुख`,
+    ];
+
+    return lines.join('\n');
   }, [
     minuteMeetingNo,
     minuteDate,
-    minuteApplicantName,
+    minuteTime,
+    minuteDistrict,
+    minuteVenue,
+    minuteCdoName,
+    minuteMemberSecName,
+    minuteLocalLevelName,
+    minuteWardNo,
+    minuteProposalSubject,
     gateCategory,
     calcPurpose,
-    minuteLocation,
-    minuteParcelNo,
-    minuteArea,
-    gateResult,
-    completedChecklistCount,
     parsedValuation,
     calculatedFee,
+    completedChecklistCount,
+    mdbRows,
+    mdbTotals,
   ]);
 
   const handleExportChecklistCsv = () => {
@@ -732,7 +1072,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 type="button"
                 onClick={() => {
                   setSelectedTrackId(t.id);
-                  setSubView('steps');
+                  if (!isStepSubView) setSubView('wada');
                   setPhaseFilter('all');
                 }}
                 className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
@@ -755,19 +1095,81 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           })}
         </div>
 
-        {/* Segmented Sub-View Switcher */}
+        {/* Segmented Sub-View Switcher (सब-फोल्डर तहहरू मुख्य ट्याबको रूपमा) */}
         <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg overflow-x-auto">
           <button
             type="button"
-            onClick={() => setSubView('steps')}
+            onClick={() => {
+              setSubView('wada');
+              setPhaseFilter('all');
+            }}
             className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-              subView === 'steps'
-                ? 'bg-slate-900 text-white'
+              subView === 'wada'
+                ? 'bg-indigo-900 text-white shadow-xs'
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span>चरणबद्ध प्रक्रिया र अनुसूची</span>
+            <FolderTree className="w-4 h-4 shrink-0 text-indigo-400" />
+            <span>१. स्थानीय वडा कार्यालय</span>
+            <span
+              className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                subView === 'wada'
+                  ? 'bg-indigo-800 text-indigo-200'
+                  : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {toDeva(activeTrack.wadaSteps.length)} चरण
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubView('karyapalika');
+              setPhaseFilter('all');
+            }}
+            className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+              subView === 'karyapalika'
+                ? 'bg-blue-900 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
+            <Landmark className="w-4 h-4 shrink-0 text-blue-400" />
+            <span>२. स्थानीय कार्यपालिका</span>
+            <span
+              className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                subView === 'karyapalika'
+                  ? 'bg-blue-800 text-blue-200'
+                  : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {toDeva(activeTrack.karyapalikaSteps.length)} चरण
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubView('jilla');
+              setPhaseFilter('all');
+            }}
+            className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+              subView === 'jilla'
+                ? 'bg-purple-900 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 shrink-0 text-purple-400" />
+            <span>३. जिल्ला समिति तथा पदाधिकारी</span>
+            <span
+              className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                subView === 'jilla'
+                  ? 'bg-purple-800 text-purple-200'
+                  : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              CDO, नापी, अमिन + {toDeva(activeTrack.jillaSteps.length)} चरण
+            </span>
           </button>
 
           <button
@@ -809,7 +1211,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           >
             <CheckSquare className="w-4 h-4 shrink-0" />
             <span className="tabular-nums">
-              पुर्जा पूर्व जाँच, दस्तुर र माइन्युट ({toDeva(completedChecklistCount)}/२०)
+              पुर्जा पूर्व जाँच, MDB कित्ता तालिका र माइन्युट ({toDeva(completedChecklistCount)}/२०)
             </span>
           </button>
 
@@ -828,77 +1230,235 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
         </div>
       </section>
 
-      {/* SUBVIEW 1: STEP-BY-STEP TRACK WORKFLOW */}
-      {subView === 'steps' && (
+      {/* SUBVIEW: STEP-BY-STEP WORKFLOW BY LEVEL (WADA, KARYAPALIKA, OR JILLA) */}
+      {isStepSubView && (
         <div className="space-y-4">
-          {/* Track Selector Bar */}
+          {/* Track Selector Bar & Active Level Banner */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {PURJA_WORKFLOW_TRACKS.map(track => {
-                const active = track.id === selectedTrackId;
-                return (
-                  <button
-                    key={track.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedTrackId(track.id);
-                      setPhaseFilter('all');
-                      setExpandedSummaryCitId(null);
-                    }}
-                    className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                <span>लाभग्राही ट्र्याक छान्नुहोस् (कुन वर्गको प्रक्रिया हेर्ने):</span>
+                <span className="text-slate-500 font-normal">छानिएको: <strong className="text-slate-900">{activeTrack.title}</strong></span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {PURJA_WORKFLOW_TRACKS.map(track => {
+                  const active = track.id === selectedTrackId;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTrackId(track.id);
+                        setPhaseFilter('all');
+                        setExpandedSummaryCitId(null);
+                      }}
+                      className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {track.shortTitle}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Sub-Folder Banner */}
+            <div
+              className={`rounded-xl border p-4 space-y-2 ${
+                subView === 'wada'
+                  ? 'bg-indigo-50/80 border-indigo-200 text-indigo-950'
+                  : subView === 'karyapalika'
+                  ? 'bg-blue-50/80 border-blue-200 text-blue-950'
+                  : 'bg-purple-50/80 border-purple-200 text-purple-950'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-xs px-2.5 py-1 rounded-full font-bold uppercase tracking-wider ${
+                      subView === 'wada'
+                        ? 'bg-indigo-200 text-indigo-900'
+                        : subView === 'karyapalika'
+                        ? 'bg-blue-200 text-blue-900'
+                        : 'bg-purple-200 text-purple-900'
                     }`}
                   >
-                    {track.shortTitle}
+                    {subView === 'wada'
+                      ? '१. स्थानीय वडा कार्यालय'
+                      : subView === 'karyapalika'
+                      ? '२. स्थानीय कार्यपालिका'
+                      : '३. जिल्ला समिति तथा पदाधिकारी'}
+                  </span>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {activeTrack.shortTitle} —{' '}
+                    {subView === 'wada'
+                      ? 'वडा स्तरको चरणबद्ध काम'
+                      : subView === 'karyapalika'
+                      ? 'कार्यपालिका स्तरको काम'
+                      : 'जिल्ला समिति स्तरको काम'}
+                  </h3>
+                </div>
+                <span className="text-xs font-semibold tabular-nums">
+                  {toDeva(currentTierSteps.length)} चरणबद्ध प्रक्रिया
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                {subView === 'wada' &&
+                  `माथि छानिएको '${activeTrack.shortTitle}' को लागि मात्र वडास्तरमा गठन हुने सहजीकरण समिति, ३५ दिने लगत सूचना, निवेदन दर्ता, स्थलगत सर्जमिन मुचुल्का, ७ दिने दाबी विरोध सूचना र वडा सिफारिसको चरणबद्ध काम। यसमा अन्य वर्ग (सुकुम्बासी वा अव्यवस्थित) मिसिएको छैन।`}
+                {subView === 'karyapalika' &&
+                  `माथि छानिएको '${activeTrack.shortTitle}' को लागि मात्र कार्यपालिकामा वडा सिफारिस दर्ता, भूमि व्यवस्थापन शाखाबाट रुजु, नापनक्सा परिचालन, १५ दिने सार्वजनिक दाबी विरोध, कार्यपालिका बैठक माइन्युट र जिल्लामा सिफारिस।`}
+                {subView === 'jilla' &&
+                  `माथि छानिएको '${activeTrack.shortTitle}' को लागि जिल्ला समिति, प्रमुख जिल्ला अधिकारी (CDO), सदस्य-सचिव, नापी अधिकृत र अमिनको कानुनी दायित्व, अनुसूची-११ पूर्व जाँच, बैठक माइन्युट, लालपुर्जा वितरण र मालपोतमा स्रेस्ता हस्तान्तरण।`}
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1 text-xs">
+                <div className="p-2.5 rounded-lg bg-white/80 border border-slate-200/80">
+                  <span className="font-semibold text-slate-900">राजश्व नियम: </span>
+                  <span className="text-slate-700">{activeTrack.feeRule}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white/80 border border-slate-200/80">
+                  <span className="font-semibold text-slate-900">समय-सीमा: </span>
+                  <span className="text-slate-700">{activeTrack.cutoffOrDeadline}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* In Jilla Level: Dedicated 4 Officers' Duties & Checklists */}
+            {subView === 'jilla' && (
+              <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-4 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div className="font-bold text-sm text-purple-950 flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-purple-700" />
+                    <span>जिल्ला समिति प्रमुख पदाधिकारीहरूको काम, कर्तव्य, अधिकार र जाँच सूची (Checklist):</span>
+                  </div>
+                  <span className="text-xs text-purple-800 font-medium">४ पदाधिकारीको कानुनी जिम्मेवारी</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {JILLA_OFFICER_DUTIES.map(officer => {
+                    const isExpanded = expandedOfficerId === officer.roleId;
+                    return (
+                      <div
+                        key={officer.roleId}
+                        className="rounded-xl bg-white p-3.5 border border-purple-200 shadow-2xs space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-slate-900">{officer.titleNe}</div>
+                            <div className="text-[11px] text-purple-800 font-medium mt-0.5">
+                              {officer.designationNe}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedOfficerId(isExpanded ? null : officer.roleId)}
+                            className="text-[11px] px-2 py-1 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-semibold cursor-pointer shrink-0"
+                          >
+                            {isExpanded ? 'संक्षिप्त' : 'पूर्ण विवरण'}
+                          </button>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-100">
+                          <span className="font-semibold text-slate-900">वैधानिक भूमिका: </span>
+                          {officer.statutoryRole}
+                        </p>
+                        {isExpanded ? (
+                          <div className="space-y-2 pt-1 border-t border-slate-100 text-xs">
+                            <div className="space-y-1">
+                              <div className="font-semibold text-slate-900 text-[11px]">
+                                मुख्य काम, कर्तव्य र अधिकार:
+                              </div>
+                              <ul className="list-disc list-inside space-y-0.5 text-slate-700 text-[11px] leading-relaxed">
+                                {officer.coreDuties.map((d, i) => (
+                                  <li key={i}>{d}</li>
+                                ))}
+                              </ul>
+                            </div>
+                            <div className="space-y-1 pt-1.5 border-t border-slate-100">
+                              <div className="font-semibold text-emerald-950 text-[11px] flex items-center gap-1">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <span>स्थलगत तथा मिसिल जाँच सूची (Verification Checklist):</span>
+                              </div>
+                              <div className="space-y-1 bg-emerald-50/60 p-2 rounded-lg border border-emerald-100">
+                                {officer.verificationChecklist.map((c, i) => (
+                                  <div
+                                    key={i}
+                                    className="text-[11px] text-emerald-900 flex items-start gap-1.5 leading-snug"
+                                  >
+                                    <span className="font-bold shrink-0">✓</span>
+                                    <span>{c}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="text-[10px] text-slate-500 pt-1">
+                              कानुनी आधार: {officer.legalAuthorityRef}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <div className="text-[11px] text-slate-600 line-clamp-2">
+                              • {officer.coreDuties[0]}
+                            </div>
+                            <div className="text-[11px] text-emerald-800 font-medium">
+                              ✓ जाँच सूची: {toDeva(officer.verificationChecklist.length)} बुँदा प्रमाणीकरण
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Link to Formal Minute & MDB Cadastral Manager */}
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl bg-purple-900 text-white shadow-xs">
+                  <div className="space-y-0.5 text-left">
+                    <div className="text-xs font-bold flex items-center gap-1.5 text-purple-200">
+                      <ScrollText className="w-4 h-4 text-purple-300" />
+                      <span>जिल्ला समितिको बैठक माइन्युट (Minute Resolution) र नापी MDB कित्ता तालिका</span>
+                    </div>
+                    <div className="text-[11px] text-purple-200/90">
+                      बैठक निर्णय पुस्तिका, अनुसूची-११ चेकलिस्ट, र नापीको कित्तागत GIS डाटा (MDB Attribute Table) पूर्ण रूपमा जोडिएको छ।
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSubView('precheck')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-purple-950 hover:bg-purple-50 transition-colors cursor-pointer shrink-0 shadow-2xs"
+                  >
+                    <span>माइन्युट तथा MDB खोल्नुहोस्</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
-                );
-              })}
-            </div>
-
-            {/* Track Overview Strip */}
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
-                <h3 className="text-base sm:text-lg font-bold text-slate-900">{activeTrack.title}</h3>
-                <span className="text-xs font-medium text-slate-500">{activeTrack.legalBasis}</span>
-              </div>
-              <p className="text-sm text-slate-600 leading-relaxed">{activeTrack.summary}</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-xs">
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <div className="font-semibold text-slate-900">दस्तुर / राजश्व नियम</div>
-                  <div className="text-slate-600 mt-0.5 tabular-nums">{activeTrack.feeRule}</div>
-                </div>
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <div className="font-semibold text-slate-900">म्याद र समय-सीमा</div>
-                  <div className="text-slate-600 mt-0.5 tabular-nums">{activeTrack.cutoffOrDeadline}</div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Interactive 6-Phase Pipeline Flow Bar */}
+            {/* Interactive Phase Pipeline Flow Bar */}
             <div className="pt-3 border-t border-slate-100 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
                   <GitBranch className="w-3.5 h-3.5 text-slate-500" />
-                  <span>कार्यप्रवाह प्रगति पाइपलाइन ({toDeva(trackCompletionCount)} / {toDeva(activeTrack.steps.length)} चरण पूरा)</span>
+                  <span>
+                    कार्यप्रवाह प्रगति पाइपलाइन ({toDeva(tierCompletionCount)} /{' '}
+                    {toDeva(currentTierSteps.length)} चरण पूरा)
+                  </span>
                 </span>
-                {trackCompletionCount > 0 && (
+                {tierCompletionCount > 0 && (
                   <button
                     type="button"
                     onClick={() => {
                       const next = { ...completedStepIds };
-                      activeTrack.steps.forEach(st => delete next[st.id]);
+                      currentTierSteps.forEach(st => delete next[st.id]);
                       setCompletedStepIds(next);
                     }}
                     className="text-[11px] font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
                   >
-                    प्रगति रिसेट गर्नुहोस्
+                    यस तहको प्रगति रिसेट गर्नुहोस्
                   </button>
                 )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
-                {activeTrack.steps.map(st => {
+                {currentTierSteps.map(st => {
                   const done = Boolean(completedStepIds[st.id]);
                   const selected = phaseFilter === st.phase;
                   return (
@@ -916,7 +1476,9 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                     >
                       <div className="flex items-center justify-between gap-1 text-[11px] font-bold tabular-nums">
                         <span>चरण {st.stepNo}</span>
-                        <span>{done ? '✓ पूरा' : `${toDeva(st.formsAndSchedules.length)} अनुसूची`}</span>
+                        <span>
+                          {done ? '✓ पूरा' : `${toDeva(st.formsAndSchedules.length)} अनुसूची`}
+                        </span>
                       </div>
                       <div className="text-[11px] font-medium truncate mt-0.5">{st.phase}</div>
                     </button>
@@ -948,7 +1510,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                       : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  सबै चरण ({toDeva(activeTrack.steps.length)})
+                  सबै चरण ({toDeva(currentTierSteps.length)})
                 </button>
                 {uniquePhases.map(ph => (
                   <button
@@ -1802,116 +2364,618 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
             </div>
           </section>
 
-          {/* District Committee Resolution Minute Generator */}
-          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          {/* District Committee Resolution Minute Generator & Cadastral MDB Attribute Table Section */}
+          <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+            {/* Header & Main Actions */}
+            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 pb-3 border-b border-slate-100">
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-slate-500">
-                  जिल्ला भूमि समस्या समाधान समिति निर्णय मस्यौदा
+                <div className="text-xs font-semibold text-indigo-700 flex items-center gap-1.5">
+                  <Database className="w-3.5 h-3.5" />
+                  <span>ArcGIS / नापी Personal Geodatabase (MDB) र निर्णय पुस्तिका एकीकरण</span>
                 </div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 inline-flex items-center gap-2">
                   <ScrollText className="w-5 h-5 text-indigo-700" />
-                  <span>जिल्ला समिति निर्णय माइन्युट मस्यौदा जनरेटर (Minute Generator)</span>
+                  <span>जिल्ला समिति निर्णय माइन्युट (Minute Resolution) तथा MDB कित्ता तालिका</span>
                 </h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  पूर्व-जाँच गेट, २० बुँदे चेकलिस्ट र दस्तुर गणनाको आधारमा प्रमाणित कानुनी निर्णय मस्यौदा (माइन्युट) स्वचालित रूपमा तयार हुन्छ।
+                <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
+                  नापी विभागको डिजिटल नापनक्सा (.mdb) कित्तागत अट्त्रिव्युट तालिका सिधै जोडेर २० बुँदे अनुसूची-११ चेकलिस्ट, दस्तुर तथा कानुनसम्मत निर्णय मस्यौदा (माइन्युट) स्वचालित रूपमा तयार र निकासी (Export/Print/CSV) गर्ने पूर्ण प्रणाली।
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(minuteDraftText);
-                  setMinuteCopied(true);
-                  window.setTimeout(() => setMinuteCopied(false), 2000);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
-              >
-                {minuteCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                <span>{minuteCopied ? 'माइन्युट कपी भयो!' : 'माइन्युट मस्यौदा प्रतिलिपि'}</span>
-              </button>
-            </div>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(minuteDraftText);
+                    setMinuteCopied(true);
+                    window.setTimeout(() => setMinuteCopied(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white transition-colors cursor-pointer shrink-0 shadow-xs"
+                >
+                  {minuteCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{minuteCopied ? 'माइन्युट कपी भयो!' : 'माइन्युट पूर्ण कपी'}</span>
+                </button>
 
-            {/* Inputs Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs pt-1">
-              <div className="space-y-1">
-                <label className="block font-semibold text-slate-700">निवेदक / लाभग्राहीको नाम</label>
-                <input
-                  type="text"
-                  value={minuteApplicantName}
-                  onChange={e => setMinuteApplicantName(e.target.value)}
-                  placeholder="जस्तै: रामबहादुर चौधरी"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
-                />
-              </div>
+                <button
+                  type="button"
+                  onClick={handleExportMdbCsv}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition-colors cursor-pointer shrink-0 shadow-xs"
+                  title="ArcGIS / Excel को लागि कित्ता तालिका CSV डाउनलोड गर्नुहोस्"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>MDB तालिका CSV डाउनलोड</span>
+                </button>
 
-              <div className="space-y-1">
-                <label className="block font-semibold text-slate-700">पालिका तथा वडा नं.</label>
-                <input
-                  type="text"
-                  value={minuteLocation}
-                  onChange={e => setMinuteLocation(e.target.value)}
-                  placeholder="जस्तै: पुनर्वास नगरपालिका, वडा नं. २"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-semibold text-slate-700">कित्ता नं.</label>
-                <input
-                  type="text"
-                  value={minuteParcelNo}
-                  onChange={e => setMinuteParcelNo(e.target.value)}
-                  placeholder="जस्तै: १४५"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-semibold text-slate-700">जग्गाको क्षेत्रफल</label>
-                <input
-                  type="text"
-                  value={minuteArea}
-                  onChange={e => setMinuteArea(e.target.value)}
-                  placeholder="जस्तै: ०-४-२-० (१३० वर्गमिटर)"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-semibold text-slate-700">बैठक निर्णय मिति</label>
-                <input
-                  type="text"
-                  value={minuteDate}
-                  onChange={e => setMinuteDate(e.target.value)}
-                  placeholder="जस्तै: २०८३-०६-२८"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-semibold text-slate-700">बैठक नम्बर</label>
-                <input
-                  type="text"
-                  value={minuteMeetingNo}
-                  onChange={e => setMinuteMeetingNo(e.target.value)}
-                  placeholder="जस्तै: १४"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowPrintModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition-colors cursor-pointer shrink-0 shadow-xs"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>प्रिन्ट / PDF ढाँचा</span>
+                </button>
               </div>
             </div>
 
-            {/* Generated Minute Preview Box */}
-            <div className="p-4 rounded-lg bg-slate-900 text-slate-100 font-sans text-xs leading-relaxed space-y-2 border border-slate-800">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 border-b border-slate-800 pb-2">
-                <span>जिल्ला भूमि समस्या समाधान समिति निर्णय मस्यौदा पूर्वावलोकन</span>
-                <span className="text-emerald-400 font-semibold">१००% कानुन प्रमाणित</span>
+            {/* Meeting Setup Form (बैठक विवरण र पदाधिकारी) */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+              <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                <span>१. बैठक विवरण तथा उपस्थित पदाधिकारीहरू (माइन्युट विवरण):</span>
+                <span className="text-[11px] text-slate-500 font-normal">यी विवरणहरू तलको माइन्युटमा स्वतः समावेश हुन्छन्</span>
               </div>
-              <pre className="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed font-normal">
-                {minuteDraftText}
-              </pre>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                <div className="space-y-1">
+                  <label className="block font-semibold text-slate-700">जिल्लाको नाम</label>
+                  <input
+                    type="text"
+                    value={minuteDistrict}
+                    onChange={e => setMinuteDistrict(e.target.value)}
+                    placeholder="जस्तै: कञ्चनपुर"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-semibold text-slate-700">बैठक नम्बर</label>
+                  <input
+                    type="text"
+                    value={minuteMeetingNo}
+                    onChange={e => setMinuteMeetingNo(e.target.value)}
+                    placeholder="जस्तै: १४"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-semibold text-slate-700">निर्णय मिति</label>
+                  <input
+                    type="text"
+                    value={minuteDate}
+                    onChange={e => setMinuteDate(e.target.value)}
+                    placeholder="जस्तै: २०८३-०६-२८"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-semibold text-slate-700">बैठक समय</label>
+                  <input
+                    type="text"
+                    value={minuteTime}
+                    onChange={e => setMinuteTime(e.target.value)}
+                    placeholder="जस्तै: दिनको १:०० बजे"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">बैठक स्थान</label>
+                  <input
+                    type="text"
+                    value={minuteVenue}
+                    onChange={e => setMinuteVenue(e.target.value)}
+                    placeholder="जस्तै: जिल्ला प्रशासन कार्यालय सभाकक्ष"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-semibold text-slate-700">स्थानीय तह (पालिका)</label>
+                  <input
+                    type="text"
+                    value={minuteLocalLevelName}
+                    onChange={e => setMinuteLocalLevelName(e.target.value)}
+                    placeholder="जस्तै: पुनर्वास नगरपालिका"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-semibold text-slate-700">वडा नं.</label>
+                  <input
+                    type="text"
+                    value={minuteWardNo}
+                    onChange={e => setMinuteWardNo(e.target.value)}
+                    placeholder="जस्तै: २"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">अध्यक्ष (प्रमुख जिल्ला अधिकारी / CDO)</label>
+                  <input
+                    type="text"
+                    value={minuteCdoName}
+                    onChange={e => setMinuteCdoName(e.target.value)}
+                    placeholder="जस्तै: नारायणप्रसाद सापकोटा"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="block font-semibold text-slate-700">सदस्य-सचिव (नापी / मालपोत प्रमुख)</label>
+                  <input
+                    type="text"
+                    value={minuteMemberSecName}
+                    onChange={e => setMinuteMemberSecName(e.target.value)}
+                    placeholder="जस्तै: कृष्णबहादुर श्रेष्ठ"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-4">
+                  <label className="block font-semibold text-slate-700">मुख्य प्रस्ताव विषय</label>
+                  <input
+                    type="text"
+                    value={minuteProposalSubject}
+                    onChange={e => setMinuteProposalSubject(e.target.value)}
+                    placeholder="प्रस्तावको मूल शीर्षक"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* MDB Cadastral Attribute Table Manager */}
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                    <Database className="w-4 h-4 text-emerald-700" />
+                    <span>२. नापी विभाग डिजिटल नापनक्सा (MDB Cadastral Attribute Table) कित्ता तालिका:</span>
+                  </div>
+                  <div className="text-[11px] text-emerald-800">
+                    यस तालिकाका प्रत्येक कित्ता, क्षेत्रफल, लाभग्राही र राजश्व विवरणहरू तलको माइन्युट निर्णय नं. १ मा स्वतः जडान हुन्छन्।
+                  </div>
+                </div>
+
+                {/* Metrics */}
+                <div className="flex items-center gap-2 text-xs flex-wrap">
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-950 font-bold tabular-nums">
+                    कुल कित्ता: {toDeva(mdbTotals.totalParcels)}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-950 font-bold tabular-nums">
+                    कुल क्षेत्रफल: {toDeva(mdbTotals.totalAreaSqm)} व.मि.
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-950 font-bold tabular-nums">
+                    कुल राजश्व: रु. {toDeva(mdbTotals.totalRevenue.toLocaleString('en-IN'))}
+                  </span>
+                </div>
+              </div>
+
+              {/* Table Toolbar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={mdbSearch}
+                    onChange={e => setMdbSearch(e.target.value)}
+                    placeholder="कित्ता नं., सिट नं., लाभग्राहीको नाम, वर्ग वा भौचर खोज्नुहोस्..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-900"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMdbModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer shadow-2xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>+ नयाँ कित्ता थप्नुहोस्</span>
+                  </button>
+
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer shadow-2xs">
+                    <Upload className="w-3.5 h-3.5 text-slate-500" />
+                    <span>MDB / CSV आयात</span>
+                    <input
+                      type="file"
+                      accept=".csv,.txt,.tsv"
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (file) handleImportCsv(file);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleResetToDefaultMdb}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium cursor-pointer"
+                    title="नापी विभाग मानक नमुना डाटा पुनर्स्थापना गर्नुहोस्"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>नमुना डाटा</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Data Table */}
+              <div className="overflow-x-auto rounded-lg border border-emerald-200 bg-white">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-emerald-100/70 text-emerald-950 font-bold border-b border-emerald-200 text-[11px]">
+                      <th className="py-2 px-2.5 whitespace-nowrap">क्र.सं.</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">कित्ता नं.</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">सिट नं.</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">वडा</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">क्षेत्रफल (वर्गमि. / स्थानीय)</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">किसिम</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">लाभग्राहीको नाम</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">बाबु / पतिको नाम</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">नागरिकता नं. र जिल्ला</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">वर्ग</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">राजश्व / बैंक भौचर</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">स्थिति</th>
+                      <th className="py-2 px-2 whitespace-nowrap text-center">हटाउने</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-[11px]">
+                    {filteredMdbRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={13} className="py-4 text-center text-slate-500">
+                          कुनै कित्ता भेटिएन। "+ नयाँ कित्ता थप्नुहोस्" वा "MDB / CSV आयात" गर्नुहोस्।
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredMdbRows.map((row, idx) => (
+                        <tr key={row.id} className="hover:bg-emerald-50/40 transition-colors">
+                          <td className="py-2 px-2.5 font-bold text-slate-600 tabular-nums">{toDeva(idx + 1)}</td>
+                          <td className="py-2 px-2.5 font-bold text-slate-900 font-mono">{row.parcelNo}</td>
+                          <td className="py-2 px-2.5 font-mono text-slate-600">{row.sheetNo}</td>
+                          <td className="py-2 px-2.5 tabular-nums text-slate-700">{toDeva(row.wardNo)}</td>
+                          <td className="py-2 px-2.5 text-slate-800 tabular-nums">
+                            <span className="font-semibold">{toDeva(row.areaSqm)} व.मि.</span>
+                            <span className="text-slate-500 text-[10px] block">({row.areaLocal})</span>
+                          </td>
+                          <td className="py-2 px-2.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                row.landClass === 'आवास'
+                                  ? 'bg-blue-100 text-blue-900'
+                                  : 'bg-emerald-100 text-emerald-900'
+                              }`}
+                            >
+                              {row.landClass}
+                            </span>
+                          </td>
+                          <td className="py-2 px-2.5 font-bold text-slate-900 whitespace-nowrap">{row.ownerName}</td>
+                          <td className="py-2 px-2.5 text-slate-700 whitespace-nowrap">{row.relativeName}</td>
+                          <td className="py-2 px-2.5 font-mono text-slate-600 whitespace-nowrap">{row.citizenshipNo}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                row.category.includes('दलित')
+                                  ? 'bg-purple-100 text-purple-900'
+                                  : row.category.includes('सुकुम्बासी')
+                                  ? 'bg-emerald-100 text-emerald-900'
+                                  : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {row.category}
+                            </span>
+                          </td>
+                          <td className="py-2 px-2.5 tabular-nums whitespace-nowrap">
+                            {row.revenueAmount > 0 ? (
+                              <div>
+                                <span className="font-bold text-slate-900">
+                                  रु. {toDeva(row.revenueAmount.toLocaleString('en-IN'))}
+                                </span>
+                                <span className="text-slate-500 text-[10px] block truncate max-w-[140px]" title={row.voucherNo}>
+                                  {row.voucherNo}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-emerald-700 font-semibold">{row.voucherNo}</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2.5 whitespace-nowrap">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              ✓ {row.status}
+                            </span>
+                          </td>
+                          <td className="py-2 px-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteParcel(row.id)}
+                              className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer p-1"
+                              title="यो कित्ता हटाउनुहोस्"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Generated Comprehensive Minute Preview */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                <span className="flex items-center gap-1.5">
+                  <ScrollText className="w-4 h-4 text-slate-700" />
+                  <span>३. आधिकारिक निर्णय पुस्तिका (Formal Minute Resolution) पूर्वावलोकन:</span>
+                </span>
+                <span className="text-emerald-700 font-semibold text-[11px]">
+                  ✓ संविधान, भूमि ऐन, अध्यादेश २०८३ र MDB कित्ता तालिका पूर्ण रूपमा जडित
+                </span>
+              </div>
+
+              <div className="p-4 sm:p-5 rounded-xl bg-slate-900 text-slate-100 font-sans text-xs leading-relaxed space-y-2 border border-slate-800 shadow-inner overflow-x-auto max-h-[500px]">
+                <pre className="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed font-normal">
+                  {minuteDraftText}
+                </pre>
+              </div>
             </div>
           </section>
+
+          {/* Add Parcel Modal */}
+          {showAddMdbModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+              <div className="bg-white rounded-2xl max-w-xl w-full p-5 sm:p-6 space-y-4 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="font-bold text-base text-slate-900 flex items-center gap-2">
+                    <Plus className="w-4 h-4 text-emerald-700" />
+                    <span>नापी MDB कित्ता थप्नुहोस् (Add Cadastral Parcel)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMdbModal(false)}
+                    className="text-slate-400 hover:text-slate-700 text-lg font-bold p-1 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">कित्ता नं. *</label>
+                    <input
+                      type="text"
+                      value={newParcelNo}
+                      onChange={e => setNewParcelNo(e.target.value)}
+                      placeholder="उदा: १४५"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">सिट / नक्सा नं.</label>
+                    <input
+                      type="text"
+                      value={newSheetNo}
+                      onChange={e => setNewSheetNo(e.target.value)}
+                      placeholder="उदा: ०२८-११४५-०३"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">वडा नं.</label>
+                    <input
+                      type="text"
+                      value={newWardNo}
+                      onChange={e => setNewWardNo(e.target.value)}
+                      placeholder="उदा: २"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">जग्गाको किसिम / वर्गीकरण</label>
+                    <select
+                      value={newLandClass}
+                      onChange={e => setNewLandClass(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
+                    >
+                      <option value="आवास">आवास</option>
+                      <option value="कृषि">कृषि</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">क्षेत्रफल (वर्गमिटर) *</label>
+                    <input
+                      type="text"
+                      value={newAreaSqm}
+                      onChange={e => setNewAreaSqm(e.target.value)}
+                      placeholder="उदा: १३०.००"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">स्थानीय क्षेत्रफल एकाइ</label>
+                    <input
+                      type="text"
+                      value={newAreaLocal}
+                      onChange={e => setNewAreaLocal(e.target.value)}
+                      placeholder="उदा: ०-४-२-० वा १० धुर"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="block font-semibold text-slate-700">लाभग्राहीको नाम *</label>
+                    <input
+                      type="text"
+                      value={newOwnerName}
+                      onChange={e => setNewOwnerName(e.target.value)}
+                      placeholder="उदा: रामबहादुर चौधरी"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-medium"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">तीनपुस्ते (बाबु वा पतिको नाम)</label>
+                    <input
+                      type="text"
+                      value={newRelativeName}
+                      onChange={e => setNewRelativeName(e.target.value)}
+                      placeholder="उदा: मानसिंह चौधरी (बाबु)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-semibold text-slate-700">नागरिकता नं. र जिल्ला</label>
+                    <input
+                      type="text"
+                      value={newCitizenshipNo}
+                      onChange={e => setNewCitizenshipNo(e.target.value)}
+                      placeholder="उदा: ६७-०१-७५-०२३४५ (कञ्चनपुर)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="block font-semibold text-slate-700">लाभग्राही वर्ग</label>
+                    <select
+                      value={newCategory}
+                      onChange={e => setNewCategory(e.target.value as any)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
+                    >
+                      <option value="भूमिहीन दलित">भूमिहीन दलित (निःशुल्क)</option>
+                      <option value="भूमिहीन सुकुम्बासी">भूमिहीन सुकुम्बासी (निःशुल्क)</option>
+                      <option value="अव्यवस्थित बसोबासी">अव्यवस्थित बसोबासी (७% कृषि / १२% आवास)</option>
+                      <option value="विगतका आयोगका बाँकी काम">विगतका आयोगका बाँकी काम</option>
+                    </select>
+                  </div>
+
+                  {newCategory === 'अव्यवस्थित बसोबासी' && (
+                    <>
+                      <div className="space-y-1">
+                        <label className="block font-semibold text-slate-700">राजश्व रकम (रु.)</label>
+                        <input
+                          type="number"
+                          value={newRevenueAmount}
+                          onChange={e => setNewRevenueAmount(Number(e.target.value))}
+                          placeholder="उदा: ३५०००"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block font-semibold text-slate-700">बैंक भौचर नं. र मिति</label>
+                        <input
+                          type="text"
+                          value={newVoucherNo}
+                          onChange={e => setNewVoucherNo(e.target.value)}
+                          placeholder="उदा: RBB-0982341 (२०८३-०६-२५)"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="block font-semibold text-slate-700">चारकिल्ला विवरण</label>
+                    <input
+                      type="text"
+                      value={newBoundaries}
+                      onChange={e => setNewBoundaries(e.target.value)}
+                      placeholder="पूर्व: बाटो, पश्चिम: कि.नं. १४६, उत्तर: ऐलानी, दक्षिण: कि.नं. १४४"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="block font-semibold text-slate-700">GIS / GPS नियन्त्रण बिन्दु (Control Point)</label>
+                    <input
+                      type="text"
+                      value={newControlPoint}
+                      onChange={e => setNewControlPoint(e.target.value)}
+                      placeholder="E: 412350.25, N: 3189420.80"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMdbModal(false)}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                  >
+                    रद्द गर्नुहोस्
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddNewParcel}
+                    disabled={!newParcelNo.trim() || !newOwnerName.trim()}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer disabled:opacity-50"
+                  >
+                    सुरक्षित गर्नुहोस्
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Print Friendly Modal */}
+          {showPrintModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
+              <div className="bg-white rounded-2xl max-w-4xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Printer className="w-5 h-5 text-indigo-700" />
+                    <span className="font-bold text-base text-slate-900">
+                      छापा / PDF योग्य निर्णय पुस्तिका (Print Preview)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer shadow-xs"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>प्रिन्ट गर्नुहोस्</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPrintModal(false)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                    >
+                      बन्द गर्नुहोस्
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 font-sans text-xs leading-relaxed space-y-3 print:bg-white print:border-none print:p-0">
+                  <pre className="whitespace-pre-wrap font-sans text-xs text-slate-900 leading-relaxed font-normal">
+                    {minuteDraftText}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

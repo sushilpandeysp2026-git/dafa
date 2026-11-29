@@ -1,4 +1,5 @@
 import { LegalRow } from '../types';
+import { findSangaloByPdfPathOrName } from '../data/sangaloCatalog';
 
 /**
  * Normalizes a relative PDF path for GitHub Raw/Blob URLs inside `sushilpandeysp2026-git/Dafa`.
@@ -47,6 +48,12 @@ export function getPdfCandidateUrls(pdfPath: string): string[] {
   if (!rel) return [];
 
   const candidates: string[] = [];
+
+  // Virtual sliced Sangalo (5-11) standalone PDFs are dynamically sliced via /api/pdf-proxy
+  if (findSangaloByPdfPathOrName(clean)) {
+    candidates.push(`/api/pdf-proxy?path=${encodeURIComponent(clean)}`);
+    return candidates;
+  }
 
   // 1. Direct static asset served by Vite / Vercel (instant, no proxy overhead)
   const staticUrl = toStaticPdfUrl(clean);

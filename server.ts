@@ -69,6 +69,8 @@ import {
   checkOfficialNepalLegalSources,
   markOfficialSourcesSeen,
 } from './src/services/officialSourcesMonitor.ts';
+import adminsApiHandler from './api/admins.ts';
+import summariesApiHandler from './api/summaries.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -130,6 +132,14 @@ app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, 
   } catch (err: any) {
     sendGeminiErrorJson(res, err, 'अडियो ट्रान्सक्राइब गर्न असफल भयो।');
   }
+});
+
+// Turso + GitHub Admins & Summaries APIs (mounted before global 2mb parser for large migrations)
+app.all('/api/admins', express.json({ limit: '2mb' }), (req, res) => {
+  void adminsApiHandler(req, res);
+});
+app.all('/api/summaries', express.json({ limit: '15mb' }), (req, res) => {
+  void summariesApiHandler(req, res);
 });
 
 app.use(express.json({ limit: '2mb' }));
@@ -864,10 +874,10 @@ app.post('/api/repo-pdfs/modify', async (req, res) => {
 app.post('/api/repo-pdfs/remove', async (req, res) => {
   try {
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
-    if (!reviewer.isAdminOrOwner) {
+    if (!reviewer.isOwner) {
       return res.status(403).json({
         success: false,
-        error: 'PDF हटाउने अधिकार Owner वा Admin लाई मात्र छ।',
+        error: 'PDF हटाउने अधिकार स्थायी Owner लाई मात्र छ।',
       });
     }
     const { pdfPath, sha } = req.body || {};

@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { PDFDocument } from 'pdf-lib';
 import { validateNepaliSubmissionFilename } from '../utils/pdfUploadValidation.ts';
 import { resetLocalPdfIndex } from './pdfResolver.ts';
+import { MASTER_SANGALO_CANDIDATE_PATHS } from '../data/sangaloCatalog.ts';
 import {
   ALLOWED_OFFICIAL_LINK_HOSTS,
   markOfficialSourcesSeen,
@@ -14,6 +15,12 @@ import {
   resolveGitHubToken,
   type AccessibleGitHubRepoSummary,
 } from './githubAuthHelper.ts';
+import {
+  deleteSummaryOrMetadataFromTursoAndGitHub,
+  isTursoConfigured,
+  upsertSummariesAndMetadataToTursoAndGitHub,
+  verifyFirebaseTokenAndResolveRole,
+} from './tursoGitHubStore.ts';
 import type {
   DocumentSummary,
   GitHubRepoPdfDiffItem,
@@ -35,10 +42,7 @@ const REMOVED_MANIFEST_FILE = path.resolve(PUBLIC_PDFS_DIR, 'removed_pdfs.json')
 const CUSTOM_ROWS_FILE = path.resolve(PUBLIC_PDFS_DIR, 'custom_legal_rows.json');
 const BASE_DOCUMENTS_SUMMARY_FILE = path.resolve(PROJECT_ROOT, 'src/data/documents_summary.json');
 const BASE_ALL_ROWS_FILE = path.resolve(PROJECT_ROOT, 'src/data/all_rows.json');
-const FIREBASE_CONFIG_FILE = path.resolve(PROJECT_ROOT, 'firebase-applet-config.json');
 
-const OWNER_EMAILS = new Set(['sushilpandey.sp2026@gmail.com', 'barshap.bp2026@gmail.com']);
-const ADMIN_EMAIL = 'utshabp.upp@gmail.com';
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -47,6 +51,8 @@ export interface VerifiedFirebaseUser {
   email: string;
   emailVerified: boolean;
   displayName: string;
+  isOwner: boolean;
+  isAdmin: boolean;
   isAdminOrOwner: boolean;
 }
 
@@ -62,79 +68,18 @@ export interface ApprovedUploadDocumentEntry extends DocumentSummary {
   githubSha?: string;
 }
 
-function readFirebaseWebConfig(): { apiKey?: string; projectId?: string; firestoreDatabaseId?: string } {
-  try {
-    const raw = fs.readFileSync(FIREBASE_CONFIG_FILE, 'utf8');
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
-
 export async function verifyBearerFirebaseUser(
   authHeader: string | undefined
 ): Promise<VerifiedFirebaseUser> {
-  const token = String(authHeader || '')
-    .replace(/^Bearer\s+/i, '')
-    .trim();
-  if (!token || token.length < 20) {
-    throw new Error('प्रमाणीकरण आवश्यक छ। कृपया पहिले Google Sign-In गर्नुहोस्।');
-  }
-
-  const cfg = readFirebaseWebConfig();
-  if (!cfg.apiKey) {
-    throw new Error('Firebase कन्फिगरेसन फेला परेन।');
-  }
-
-  const lookupRes = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(cfg.apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: token }),
-    }
-  );
-  if (!lookupRes.ok) {
-    throw new Error('अमान्य वा म्याद सकिएको लगइन टोकन। कृपया पुनः Sign-In गर्नुहोस्।');
-  }
-
-  const data = (await lookupRes.json()) as any;
-  const user = Array.isArray(data?.users) ? data.users[0] : null;
-  if (!user || !user.localId || !user.email) {
-    throw new Error('प्रयोगकर्ता प्रमाणित हुन सकेन।');
-  }
-  if (!user.emailVerified) {
-    throw new Error('कृपया प्रमाणित इमेल (verified Google खाता) प्रयोग गर्नुहोस्।');
-  }
-
-  const emailLower = String(user.email).trim().toLowerCase();
-  let isAdminOrOwner = OWNER_EMAILS.has(emailLower) || emailLower === ADMIN_EMAIL;
-
-  // Check optional /admins/{uid} doc via Firestore REST API using caller's ID token
-  if (!isAdminOrOwner && cfg.projectId && cfg.firestoreDatabaseId) {
-    try {
-      const adminDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-        cfg.projectId
-      )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents/admins/${encodeURIComponent(
-        String(user.localId)
-      )}`;
-      const adminRes = await fetch(adminDocUrl, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (adminRes.ok) {
-        isAdminOrOwner = true;
-      }
-    } catch {
-      // ignore non-admin lookup error
-    }
-  }
-
+  const verified = await verifyFirebaseTokenAndResolveRole(authHeader);
   return {
-    uid: String(user.localId),
-    email: emailLower,
-    emailVerified: true,
-    displayName: String(user.displayName || 'सहयोगी प्रयोगकर्ता').slice(0, 120),
-    isAdminOrOwner,
+    uid: verified.uid,
+    email: verified.email,
+    emailVerified: verified.emailVerified,
+    displayName: verified.displayName,
+    isOwner: verified.isOwner,
+    isAdmin: verified.isAdmin,
+    isAdminOrOwner: verified.isAdminOrOwner,
   };
 }
 
@@ -370,13 +315,20 @@ export function saveActiveGitHubRepoConfig(params: {
 }
 
 function readBaseDocumentPathsSet(): Set<string> {
+  const set = new Set<string>(
+    MASTER_SANGALO_CANDIDATE_PATHS.map(p => String(p).normalize('NFC').trim())
+  );
   try {
-    if (!fs.existsSync(BASE_DOCUMENTS_SUMMARY_FILE)) return new Set();
+    if (!fs.existsSync(BASE_DOCUMENTS_SUMMARY_FILE)) return set;
     const parsed = JSON.parse(fs.readFileSync(BASE_DOCUMENTS_SUMMARY_FILE, 'utf8'));
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.map((d: any) => String(d?.path || '').normalize('NFC').trim()).filter(Boolean));
+    if (!Array.isArray(parsed)) return set;
+    for (const d of parsed) {
+      const p = String(d?.path || '').normalize('NFC').trim();
+      if (p) set.add(p);
+    }
+    return set;
   } catch {
-    return new Set();
+    return set;
   }
 }
 
@@ -716,6 +668,20 @@ export async function reviewPdfSubmissionOnServer(params: {
   manifest.unshift(approvedEntry);
   writeApprovedUploadsManifest(manifest);
 
+  if (isTursoConfigured()) {
+    await upsertSummariesAndMetadataToTursoAndGitHub({
+      actorUid: params.reviewer.uid,
+      pdfMetadata: [
+        {
+          ...approvedEntry,
+          description: baseRec?.lawTitle || approvedEntry.amendmentLabel,
+          updatedByUid: params.reviewer.uid,
+        },
+      ],
+      commitMessage: `Sync PDF metadata for ${approvedEntry.filename}`,
+    }).catch(() => null);
+  }
+
   if (existingIdx >= 0) {
     index[existingIdx] = {
       ...index[existingIdx],
@@ -957,6 +923,20 @@ export async function importOfficialPdfToRepo(params: {
   const manifest = readApprovedUploadsManifest().filter(e => e.path !== targetPdfPath);
   manifest.unshift(approvedEntry);
   writeApprovedUploadsManifest(manifest);
+
+  if (isTursoConfigured()) {
+    await upsertSummariesAndMetadataToTursoAndGitHub({
+      actorUid: params.reviewer.uid,
+      pdfMetadata: [
+        {
+          ...approvedEntry,
+          description: approvedEntry.amendmentLabel,
+          updatedByUid: params.reviewer.uid,
+        },
+      ],
+      commitMessage: `Import PDF metadata for ${approvedEntry.filename}`,
+    }).catch(() => null);
+  }
 
   // Ensure path isn't tombstoned
   const removed = readRemovedPdfsList().filter(p => p !== targetPdfPath);
@@ -1464,6 +1444,20 @@ export async function syncGitHubPdfToPortal(params: {
   writeApprovedUploadsManifest(manifest);
   resetLocalPdfIndex();
 
+  if (isTursoConfigured()) {
+    await upsertSummariesAndMetadataToTursoAndGitHub({
+      actorUid: params.reviewer.uid,
+      pdfMetadata: [
+        {
+          ...approvedEntry,
+          description: approvedEntry.amendmentLabel,
+          updatedByUid: params.reviewer.uid,
+        },
+      ],
+      commitMessage: `Sync GitHub PDF metadata for ${approvedEntry.filename}`,
+    }).catch(() => null);
+  }
+
   return {
     approvedEntry,
     messageNe: `GitHub बाट “${filename}” सफलतापूर्वक पोर्टलमा जोडियो!`,
@@ -1606,6 +1600,26 @@ export async function modifyRepoPdf(params: {
   filteredManifest.unshift(approvedEntry);
   writeApprovedUploadsManifest(filteredManifest);
 
+  if (isTursoConfigured()) {
+    if (oldPath !== newPath) {
+      await deleteSummaryOrMetadataFromTursoAndGitHub({
+        targetType: 'metadata',
+        pdfPath: oldPath,
+      }).catch(() => null);
+    }
+    await upsertSummariesAndMetadataToTursoAndGitHub({
+      actorUid: params.reviewer.uid,
+      pdfMetadata: [
+        {
+          ...approvedEntry,
+          description: approvedEntry.amendmentLabel,
+          updatedByUid: params.reviewer.uid,
+        },
+      ],
+      commitMessage: `Modify PDF metadata for ${approvedEntry.filename}`,
+    }).catch(() => null);
+  }
+
   if (oldPath !== newPath && readBaseDocumentPathsSet().has(oldPath)) {
     const removed = readRemovedPdfsList();
     removed.push(oldPath);
@@ -1625,8 +1639,8 @@ export async function removeRepoPdf(params: {
   pdfPath: string;
   sha?: string;
 }): Promise<{ removedPath: string; githubDeleted: boolean; messageNe: string }> {
-  if (!params.reviewer.isAdminOrOwner) {
-    throw new Error('यो कार्य Owner वा Admin ले मात्र गर्न पाउनुहुन्छ।');
+  if (!params.reviewer.isOwner) {
+    throw new Error('PDF डिलिट गर्ने अधिकार स्थायी Owner लाई मात्र छ।');
   }
 
   const targetPath = String(params.pdfPath || '')
@@ -1669,6 +1683,13 @@ export async function removeRepoPdf(params: {
     targetPdfPath: targetPath,
     commitMessage: `Remove PDF from repository: ${path.basename(targetPath)}`,
   });
+
+  if (isTursoConfigured()) {
+    await deleteSummaryOrMetadataFromTursoAndGitHub({
+      targetType: 'pdf_all',
+      pdfPath: targetPath,
+    }).catch(() => null);
+  }
 
   return {
     removedPath: targetPath,
@@ -1765,6 +1786,29 @@ export function saveCustomLegalRowsForPdf(params: {
     };
     updatedEntry = manifest[idx];
     writeApprovedUploadsManifest(manifest);
+  }
+
+  if (isTursoConfigured()) {
+    void upsertSummariesAndMetadataToTursoAndGitHub({
+      actorUid: params.reviewer.uid,
+      pdfMetadata: [
+        updatedEntry
+          ? { ...updatedEntry, updatedByUid: params.reviewer.uid }
+          : {
+              path: pdfPath,
+              folderId,
+              folderName,
+              subfolderName,
+              filename: pdfName,
+              category: folderName,
+              totalSections,
+              totalSchedules,
+              totalRows: currentPdfRows.length,
+              updatedByUid: params.reviewer.uid,
+            },
+      ],
+      commitMessage: `Update PDF row counts metadata for ${pdfName}`,
+    }).catch(() => null);
   }
 
   return {

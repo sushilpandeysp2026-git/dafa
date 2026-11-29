@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   X, Copy, Check, ExternalLink, ShieldCheck, ChevronLeft, ChevronRight,
   FileText, Folder, BookOpen, Sparkles, Database, RefreshCw, ArrowRight, LogIn, MessageSquareText,
-  GitCompare, KeyRound, Eye, EyeOff, CheckCircle2
+  GitCompare, KeyRound, Eye, EyeOff, CheckCircle2, Trash2
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { LegalRow, DafaSummaryItem, StoredDafaSummaryRecord } from '../types';
@@ -17,12 +17,14 @@ import {
 } from '../utils/urlUtils';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
+import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
 import {
-  buildDafaSummaryDocId,
+  deleteSummaryFromTurso,
+  fetchAuthRoleFromServer,
   getCachedDafaSummary,
-  isAuthorizedMasterUser,
-  saveDafaSummariesAcrossFoldersToFirestore,
-} from '../services/firestoreSummaryStore';
+  isCurrentUserAdminOrOwner,
+  saveDafaSummariesAcrossFoldersToTurso,
+} from '../services/tursoSummaryStore';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
@@ -46,8 +48,10 @@ interface TenColumnModalProps {
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
   currentUser?: User | null;
   isAdminOrOwner?: boolean;
+  isOwner?: boolean;
   onSignIn?: () => Promise<User | null>;
   onDafaSaved?: (records: StoredDafaSummaryRecord[]) => void;
+  onDafaDeleted?: (docId: string) => void;
   onCompareRow?: (row: LegalRow) => void;
   onAskInChat?: (context: {
     pdfName: string;
@@ -70,8 +74,10 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   cachedDafaMap,
   currentUser,
   isAdminOrOwner = false,
+  isOwner = false,
   onSignIn,
   onDafaSaved,
+  onDafaDeleted,
   onCompareRow,
   onAskInChat,
 }) => {
@@ -91,6 +97,8 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   const [dafaGenerating, setDafaGenerating] = useState(false);
   const [dafaError, setDafaError] = useState('');
   const [dafaSaved, setDafaSaved] = useState(false);
+  const [confirmDeleteDafa, setConfirmDeleteDafa] = useState(false);
+  const [deletingDafa, setDeletingDafa] = useState(false);
 
   const dafaDocId = row ? buildDafaSummaryDocId(row) : '';
 
@@ -146,9 +154,12 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
 
   if (!isOpen || !row) return null;
 
+  const canWriteMasterStore = Boolean(
+    currentUser && (isAdminOrOwner || isCurrentUserAdminOrOwner(currentUser.uid))
+  );
+
   const handleGenerateDafaSummary = async () => {
-    const isAuthorizedAdmin = Boolean(isAdminOrOwner && currentUser && isAuthorizedMasterUser(currentUser));
-    if (!isKeyValid && !isAuthorizedAdmin) {
+    if (!isKeyValid && !canWriteMasterStore) {
       setDafaError(
         'नयाँ दफा सारांश तयार गर्न वा ताजा पार्न तल आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्।'
       );
@@ -159,7 +170,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
     setDafaError('');
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (!isKeyValid && isAuthorizedAdmin && currentUser) {
+      if (!isKeyValid && canWriteMasterStore && currentUser) {
         const idToken = await currentUser.getIdToken();
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
       }
@@ -185,8 +196,8 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
       }
       const generated: DafaSummaryItem = data.results[0];
       setDafaSummary(generated);
-      if (isAuthorizedMasterUser(currentUser)) {
-        const saved = await saveDafaSummariesAcrossFoldersToFirestore({
+      if (canWriteMasterStore) {
+        const saved = await saveDafaSummariesAcrossFoldersToTurso({
           items: [generated],
           allRows: allRows || [row],
         });
@@ -518,26 +529,34 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                     )}
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    पहिले Firestore मास्टर स्टोरबाट खोजिन्छ; नयाँ दफा भए Gemini बाट तयार भई स्टोर अद्यावधिक हुन्छ।
+                    पहिले Turso मास्टर स्टोरबाट खोजिन्छ; नयाँ दफा भए Gemini बाट तयार भई स्टोर अद्यावधिक हुन्छ।
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {dafaSummary && !dafaSaved && onSignIn && (
                   <button
                     onClick={async () => {
-                      const signed = isAuthorizedMasterUser(currentUser) ? currentUser : await onSignIn();
-                      if (isAuthorizedMasterUser(signed)) {
+                      let allowed = canWriteMasterStore;
+                      let signed = currentUser;
+                      if (!allowed) {
+                        signed = currentUser ? currentUser : await onSignIn();
+                        if (signed) {
+                          const role = await fetchAuthRoleFromServer(signed);
+                          allowed = Boolean(role?.isAdminOrOwner);
+                        }
+                      }
+                      if (allowed && signed) {
                         try {
-                          const saved = await saveDafaSummariesAcrossFoldersToFirestore({
+                          const saved = await saveDafaSummariesAcrossFoldersToTurso({
                             items: [dafaSummary],
                             allRows: allRows || [row],
                           });
                           setDafaSaved(true);
                           onDafaSaved?.(saved);
                         } catch (err: any) {
-                          setDafaError(err?.message || 'Firestore मा सेभ गर्न असफल भयो।');
+                          setDafaError(err?.message || 'Turso मा सेभ गर्न असफल भयो।');
                         }
                       } else if (signed) {
                         setDafaError('मास्टर स्टोरमा सेभ गर्ने अनुमति Owner वा Admin लाई मात्र छ।');
@@ -548,6 +567,50 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                     <LogIn className="w-3.5 h-3.5" />
                     <span>Sign-In गरी सेभ गर्नुहोस्</span>
                   </button>
+                )}
+
+                {isOwner && dafaSummary && dafaSaved && (
+                  confirmDeleteDafa ? (
+                    <span className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1 text-xs">
+                      <button
+                        type="button"
+                        disabled={deletingDafa}
+                        onClick={async () => {
+                          setDeletingDafa(true);
+                          setDafaError('');
+                          try {
+                            await deleteSummaryFromTurso({ targetType: 'dafa', docId: dafaDocId });
+                            setDafaSaved(false);
+                            setConfirmDeleteDafa(false);
+                            onDafaDeleted?.(dafaDocId);
+                          } catch (err: any) {
+                            setDafaError(err?.message || 'दफा सारांश डिलिट गर्न सकिएन।');
+                          } finally {
+                            setDeletingDafa(false);
+                          }
+                        }}
+                        className="font-bold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        {deletingDafa ? 'हटाउँदै...' : 'डिलिट पक्का ✓'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteDafa(false)}
+                        className="text-slate-500 hover:text-slate-800 cursor-pointer"
+                      >
+                        रद्द
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDafa(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>डिलिट</span>
+                    </button>
+                  )
                 )}
 
                 <button
@@ -580,7 +643,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
               </div>
             )}
 
-            {!isKeyValid && !(isAdminOrOwner && isAuthorizedMasterUser(currentUser)) && (
+            {!isKeyValid && !canWriteMasterStore && (
               <div className="mb-2.5 rounded-lg bg-white border border-indigo-200 p-2 flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="inline-flex items-center gap-1 font-bold text-slate-700 text-[11px]">
                   <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />

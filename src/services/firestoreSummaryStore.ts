@@ -17,12 +17,18 @@ import type {
   DafaSummaryItem,
   DocumentSummary,
   LegalRow,
+  PdfSubmissionRecord,
   PdfSummaryLanguage,
   PdfSummaryMode,
   PdfSummaryResult,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
 } from '../types';
+import {
+  fetchAuthRoleFromServer,
+  isCurrentUserAdminOrOwner,
+  type TursoPdfMetadataRecord,
+} from './tursoSummaryStore';
 import { canonicalPdfKey } from '../utils/urlUtils';
 import {
   idbGet,
@@ -66,40 +72,32 @@ async function upsertCachedCollectionRecords<T extends { docId: string }>(
   }
 }
 
-export const OWNER_EMAIL = 'sushilpandey.sp2026@gmail.com';
-export const CO_OWNER_EMAIL = 'barshap.bp2026@gmail.com';
-export const ADMIN_EMAIL = 'utshabp.upp@gmail.com';
-export const OWNER_EMAILS = [OWNER_EMAIL, CO_OWNER_EMAIL] as const;
-
-const verifiedAdminUids = new Set<string>();
-
 export function isAuthorizedMasterUser(
   user: { uid?: string; email?: string | null; emailVerified?: boolean | null } | null | undefined
 ): boolean {
-  if (!user || !user.emailVerified || !user.email) return false;
-  const email = user.email.trim().toLowerCase();
-  if (email === OWNER_EMAIL || email === CO_OWNER_EMAIL || email === ADMIN_EMAIL) {
-    return true;
-  }
-  return Boolean(user.uid && verifiedAdminUids.has(user.uid));
+  if (!user || !user.emailVerified || !user.uid) return false;
+  return isCurrentUserAdminOrOwner(user.uid);
 }
 
 export async function checkIsAdminOrOwner(
-  user: { uid?: string; email?: string | null; emailVerified?: boolean | null } | null | undefined
+  user: {
+    uid?: string;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    getIdToken?: () => Promise<string>;
+  } | null | undefined
 ): Promise<boolean> {
-  if (!user || !user.emailVerified) return false;
-  if (isAuthorizedMasterUser(user)) return true;
-  if (!user.uid) return false;
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    if (adminSnap.exists()) {
-      verifiedAdminUids.add(user.uid);
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
+  if (!user || !user.emailVerified || !user.uid) return false;
+  if (typeof user.getIdToken === 'function') {
+    const role = await fetchAuthRoleFromServer({
+      uid: user.uid,
+      email: user.email,
+      emailVerified: user.emailVerified,
+      getIdToken: () => user.getIdToken!(),
+    });
+    return Boolean(role?.isAdminOrOwner);
   }
+  return isCurrentUserAdminOrOwner(user.uid);
 }
 
 export interface AdminDirectoryEntry {
@@ -141,7 +139,6 @@ export async function addAdminEntryInFirestore(params: {
       email: cleanEmail,
       createdAt: serverTimestamp(),
     });
-    verifiedAdminUids.add(cleanUid);
     return { uid: cleanUid, email: cleanEmail, createdAt: new Date().toISOString() };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, docPath);
@@ -153,10 +150,144 @@ export async function removeAdminEntryInFirestore(uid: string): Promise<void> {
   const docPath = `admins/${cleanUid}`;
   try {
     await deleteDoc(doc(db, 'admins', cleanUid));
-    verifiedAdminUids.delete(cleanUid);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, docPath);
   }
+}
+
+function serializeLegacyTimestamp(val: unknown): string {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && val !== null) {
+    const obj = val as Record<string, unknown>;
+    if (typeof obj.toDate === 'function') {
+      try {
+        return (obj.toDate as () => Date)().toISOString();
+      } catch {
+        return '';
+      }
+    }
+    if (typeof obj.seconds === 'number') {
+      return new Date(obj.seconds * 1000).toISOString();
+    }
+  }
+  return '';
+}
+
+export interface LegacyFirestoreMigrationBundle {
+  exportedAt: string;
+  projectId: string;
+  admins: Array<{ email: string; uid: string; createdAt?: string }>;
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfSubmissions: PdfSubmissionRecord[];
+  pdfMetadata: Array<Partial<TursoPdfMetadataRecord>>;
+  warnings: string[];
+}
+
+export async function fetchLegacyFirestoreDataForMigration(): Promise<LegacyFirestoreMigrationBundle> {
+  const warnings: string[] = [];
+  let admins: Array<{ email: string; uid: string; createdAt?: string }> = [];
+  let pdfSummaries: StoredPdfSummaryRecord[] = [];
+  let dafaSummaries: StoredDafaSummaryRecord[] = [];
+  let pdfSubmissions: PdfSubmissionRecord[] = [];
+
+  try {
+    const snap = await getDocs(collection(db, 'admins'));
+    admins = snap.docs
+      .map(d => {
+        const data = d.data() as Record<string, any>;
+        return {
+          email: String(data?.email || '').trim().toLowerCase(),
+          uid: String(data?.uid || d.id || '').trim(),
+          createdAt: serializeLegacyTimestamp(data?.createdAt) || new Date().toISOString(),
+        };
+      })
+      .filter(a => Boolean(a.email));
+  } catch (err: any) {
+    warnings.push(`Firestore admins पढ्न सकिएन: ${err?.message || 'permission/quota error'}`);
+  }
+
+  try {
+    const snap = await getDocs(collection(db, 'pdf_summaries'));
+    pdfSummaries = snap.docs.map(d => {
+      const data = d.data() as Record<string, any>;
+      return {
+        ...data,
+        docId: String(data?.docId || d.id),
+        createdAt: serializeLegacyTimestamp(data?.createdAt) || undefined,
+        updatedAt: serializeLegacyTimestamp(data?.updatedAt) || undefined,
+      } as StoredPdfSummaryRecord;
+    });
+  } catch (err: any) {
+    warnings.push(`Firestore pdf_summaries पढ्न सकिएन: ${err?.message || 'permission/quota error'}`);
+  }
+
+  try {
+    const snap = await getDocs(collection(db, 'dafa_summaries'));
+    dafaSummaries = snap.docs.map(d => {
+      const data = d.data() as Record<string, any>;
+      return {
+        ...data,
+        docId: String(data?.docId || d.id),
+        createdAt: serializeLegacyTimestamp(data?.createdAt) || undefined,
+        updatedAt: serializeLegacyTimestamp(data?.updatedAt) || undefined,
+      } as StoredDafaSummaryRecord;
+    });
+  } catch (err: any) {
+    warnings.push(`Firestore dafa_summaries पढ्न सकिएन: ${err?.message || 'permission/quota error'}`);
+  }
+
+  try {
+    const snap = await getDocs(collection(db, 'pdf_submissions'));
+    pdfSubmissions = snap.docs.map(d => {
+      const data = d.data() as Record<string, any>;
+      return {
+        ...data,
+        submissionId: String(data?.submissionId || d.id),
+        createdAt: serializeLegacyTimestamp(data?.createdAt) || undefined,
+        updatedAt: serializeLegacyTimestamp(data?.updatedAt) || undefined,
+      } as PdfSubmissionRecord;
+    });
+  } catch (err: any) {
+    warnings.push(`Firestore pdf_submissions पढ्न सकिएन: ${err?.message || 'permission/quota error'}`);
+  }
+
+  const metaByPath = new Map<string, Partial<TursoPdfMetadataRecord>>();
+  for (const sub of pdfSubmissions) {
+    const targetPath = String(sub.targetPdfPath || '').trim();
+    if (!targetPath) continue;
+    if (sub.status === 'rejected') continue;
+    metaByPath.set(targetPath, {
+      path: targetPath,
+      folderId: sub.folderId || '',
+      folderName: sub.folderName || '',
+      subfolderName: sub.subfolderName || '',
+      filename: sub.pdfName || targetPath.split('/').pop() || 'document.pdf',
+      size: Number(sub.fileSizeBytes || 0),
+      category: sub.folderName || '',
+      description: sub.lawTitle || sub.amendmentLabel || '',
+      amendmentLabel: sub.amendmentLabel || '',
+      issueDateBs: sub.issueDateBs || '',
+      submissionId: sub.submissionId || '',
+      submissionType: sub.submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+      approvedAtIso: serializeLegacyTimestamp(sub.updatedAt) || serializeLegacyTimestamp(sub.createdAt),
+      updatedByUid: sub.reviewedByUid || sub.submittedByUid || '',
+      createdAt: serializeLegacyTimestamp(sub.createdAt),
+      updatedAt: serializeLegacyTimestamp(sub.updatedAt),
+    });
+  }
+
+  return {
+    exportedAt: new Date().toISOString(),
+    projectId: firebaseConfig.projectId,
+    admins,
+    pdfSummaries,
+    dafaSummaries,
+    pdfSubmissions,
+    pdfMetadata: Array.from(metaByPath.values()),
+    warnings,
+  };
 }
 
 export enum OperationType {
@@ -377,7 +508,7 @@ export async function savePdfSummaryToFirestore(params: {
   const user = auth.currentUser;
   if (!user || !isAuthorizedMasterUser(user)) {
     throw new Error(
-      `Firestore मास्टर स्टोरमा सेभ गर्ने अनुमति Owner (${OWNER_EMAIL}) वा Admin (${ADMIN_EMAIL}) लाई मात्र छ।`
+      'मास्टर स्टोरमा सेभ गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
     );
   }
 
@@ -651,7 +782,7 @@ export async function saveDafaSummariesBatchToFirestore(
   const user = auth.currentUser;
   if (!user || !isAuthorizedMasterUser(user)) {
     throw new Error(
-      `Firestore मास्टर स्टोरमा दफा सारांश सेभ गर्ने अनुमति Owner (${OWNER_EMAIL}) वा Admin (${ADMIN_EMAIL}) लाई मात्र छ।`
+      'मास्टर स्टोरमा दफा सारांश सेभ गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
     );
   }
   if (items.length === 0) return [];

@@ -4,11 +4,18 @@ import path from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { fetchRawGitHubWithSmartAuth } from './githubAuthHelper.ts';
+import {
+  findSangaloByPdfPathOrName,
+  MASTER_SANGALO_CANDIDATE_PATHS,
+  type SangaloItemSpec,
+} from '../data/sangaloCatalog.ts';
+import { slicePdfPages } from './pdfSlicer.ts';
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
 const PROXY_CACHE_DIR = path.join(os.tmpdir(), 'any-pdf-active-slot');
 const ACTIVE_CACHE_FILE = path.join(PROXY_CACHE_DIR, 'active.pdf');
 const ACTIVE_CACHE_PART = path.join(PROXY_CACHE_DIR, 'active.pdf.part');
+const sangaloSliceInFlight = new Map<string, Promise<string>>();
 
 // Lazy in-memory filename/path lookup (~51 tiny strings, < 8 KB RAM)
 let localIndexByRelPath: Map<string, string> | null = null;
@@ -292,8 +299,54 @@ async function downloadRemoteToActiveSlot(
   throw new Error(`PDF फाइल फेला परेन (${lastStatus}): ${pdfPath}`);
 }
 
+async function resolveMasterSangaloFile(): Promise<string> {
+  for (const candidate of MASTER_SANGALO_CANDIDATE_PATHS) {
+    const localPath = resolvePdfLocalPath(candidate);
+    if (localPath) return localPath;
+  }
+  const { filePath } = await resolvePdfForProxyRaw(MASTER_SANGALO_CANDIDATE_PATHS[0]);
+  return filePath;
+}
+
+async function resolveSangaloSliceFile(
+  spec: SangaloItemSpec
+): Promise<{ filePath: string; source: 'cache' | 'local' }> {
+  fs.mkdirSync(PROXY_CACHE_DIR, { recursive: true });
+  const sliceCacheFile = path.join(PROXY_CACHE_DIR, `sangalo_slice_${spec.id}.pdf`);
+  if (fs.existsSync(sliceCacheFile) && fs.statSync(sliceCacheFile).size > 200) {
+    return { filePath: sliceCacheFile, source: 'cache' };
+  }
+
+  const pending = sangaloSliceInFlight.get(spec.id);
+  if (pending) {
+    const filePath = await pending;
+    return { filePath, source: 'cache' };
+  }
+
+  const job = (async () => {
+    const masterFile = await resolveMasterSangaloFile();
+    const masterBuf = await fs.promises.readFile(masterFile);
+    const pages: number[] = [];
+    for (let p = spec.masterPdfStart; p <= spec.masterPdfEnd; p++) {
+      pages.push(p);
+    }
+    const { buffer } = await slicePdfPages(masterBuf, pages, 20 * 1024 * 1024);
+    const tmpSlice = `${sliceCacheFile}.tmp.${process.pid}.${Date.now()}`;
+    await fs.promises.writeFile(tmpSlice, buffer);
+    await fs.promises.rename(tmpSlice, sliceCacheFile);
+    return sliceCacheFile;
+  })().finally(() => {
+    sangaloSliceInFlight.delete(spec.id);
+  });
+
+  sangaloSliceInFlight.set(spec.id, job);
+  const filePath = await job;
+  return { filePath, source: 'local' };
+}
+
 /**
  * Resolves ANY PDF for streaming via /api/pdf-proxy with zero RAM buffering.
+ * - Virtual Sangalo 5-11 standalone PDFs extract exact pages from the master Sangalo PDF via pdf-lib.
  * - Local PDFs stream straight from public/pdfs via OS sendfile (0 extra RAM, full Range/206 support).
  * - Remote GitHub PDFs stream chunk-by-chunk into a single-slot temp file (/tmp/any-pdf-active-slot/active.pdf),
  *   immediately aborting & replacing any superseded remote PDF so only 1 PDF is active at a time.
@@ -306,6 +359,17 @@ export async function resolvePdfForProxy(
     throw new Error('अमान्य PDF पथ (Invalid path)');
   }
 
+  const sangaloSpec = findSangaloByPdfPathOrName(clean);
+  if (sangaloSpec) {
+    return resolveSangaloSliceFile(sangaloSpec);
+  }
+
+  return resolvePdfForProxyRaw(clean);
+}
+
+async function resolvePdfForProxyRaw(
+  clean: string
+): Promise<{ filePath: string; source: 'local' | 'cache' | 'github' }> {
   const localPath = resolvePdfLocalPath(clean);
   if (localPath) {
     return { filePath: localPath, source: 'local' };
