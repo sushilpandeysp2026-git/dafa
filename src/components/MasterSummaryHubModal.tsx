@@ -34,7 +34,7 @@ import {
 import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
-} from '../services/firestoreSummaryStore';
+} from '../utils/summaryDocIds';
 import {
   deleteSummaryFromTurso,
   fetchAuthRoleFromServer,
@@ -846,7 +846,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       return;
     }
     setImportingJson(true);
-    setImportMessage('JSON जाँच तथा सेनिटाइज गरी Firestore मा सेभ हुँदैछ...');
+    setImportMessage('JSON जाँच तथा सेनिटाइज गरी Turso मास्टर स्टोरमा सेभ हुँदैछ...');
     try {
       let cleanedText = externalJsonInput.trim();
       const fenceMatch = cleanedText.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -1129,7 +1129,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         }
       } else {
         setImportMessage(
-          `सफलतापूर्वक Firestore मा सेभ भयो! ✅ PDF: ${toDevaNum(importedPdfs)}, दफा: ${toDevaNum(
+          `सफलतापूर्वक Turso मास्टर स्टोरमा सेभ भयो! ✅ PDF: ${toDevaNum(importedPdfs)}, दफा: ${toDevaNum(
             importedDafas
           )}${
             importedRowsCount > 0
@@ -1145,13 +1145,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       }
     } catch (err: any) {
       const msg = String(err?.message || 'अमान्य JSON format');
-      if (msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('free daily')) {
-        setImportMessage(
-          'Firestore को आजको निःशुल्क दैनिक कोटा (Spark Tier) पूरा भएको छ — सारांशहरू लोकल ब्राउजर क्याशमा सुरक्षित गरिएका छन्। कोटा २४ घण्टामा रिसेट हुन्छ वा Firebase Blaze प्लानमा तुरुन्त सिंक गर्न सकिन्छ।'
-        );
-      } else {
-        setImportMessage(`इम्पोर्ट असफल: ${msg}`);
-      }
+      setImportMessage(`इम्पोर्ट असफल: ${msg}`);
     } finally {
       setImportingJson(false);
     }
@@ -1428,7 +1422,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       setRunningKind(null);
       if (!stopFlagRef.current) {
         if (savedCount > 0 && failedCount === 0) {
-          setStatusText(`सफलतापूर्वक ${toDevaNum(savedCount)} PDF सारांश Firestore मा सेभ भयो।`);
+          setStatusText(`सफलतापूर्वक ${toDevaNum(savedCount)} PDF सारांश Turso मा सेभ भयो।`);
         } else if (savedCount > 0) {
           setStatusText(`${toDevaNum(savedCount)} PDF सेभ भयो, ${toDevaNum(failedCount)} असफल भयो।`);
         } else {
@@ -1712,7 +1706,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       setRunningKind(null);
       if (!stopFlagRef.current) {
         if (savedDafasCount > 0 && failedBatches === 0) {
-          setStatusText(`सफलतापूर्वक ${toDevaNum(savedDafasCount)} दफाहरूको सारांश Firestore मास्टर स्टोरमा सेभ गरियो!`);
+          setStatusText(`सफलतापूर्वक ${toDevaNum(savedDafasCount)} दफाहरूको सारांश Turso मास्टर स्टोरमा सेभ गरियो!`);
         } else if (savedDafasCount > 0) {
           setStatusText(`${toDevaNum(savedDafasCount)} दफा सेभ भयो, तर केही ब्याच असफल भए।`);
         } else {
@@ -2020,12 +2014,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  setStatusText('Firestore बाट सबै ताजा PDF र दफा सारांश रिकभर हुँदैछ...');
+                  setStatusText('Turso + GitHub बाट सबै ताजा PDF र दफा सारांश रिकभर हुँदैछ...');
                   await onRefreshStore(true);
-                  setStatusText('Firestore बाट ताजा सारांश सफलतापूर्वक रिकभर/लोड गरियो ✅');
+                  setStatusText('Turso + GitHub बाट ताजा सारांश सफलतापूर्वक रिकभर/लोड गरियो ✅');
                 }}
                 className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer"
-                title="Firestore बाट ताजा PDF र दफा सारांश रिकभर गर्नुहोस्"
+                title="Turso + GitHub बाट ताजा PDF र दफा सारांश रिकभर गर्नुहोस्"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>रिकभर</span>
@@ -2142,7 +2136,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               </div>
 
               <p className="text-slate-600 leading-relaxed">
-                अब प्रम्प्टले भाग-भाग नगरी छानिएको <strong>पुरै PDF र सबै बाँकी दफाहरू</strong> को एउटै पूर्ण मास्टर प्रम्प्ट तयार गर्छ र बाह्य AI लाई सिधै <strong>डाउनलोड गर्न मिल्ने <code>.json</code> फाइल</strong> दिन निर्देशन गर्छ। तलबाट फोल्डर र PDF छान्नुहोस्, प्रम्प्ट बाह्य AI मा दिनुहोस्, अनि प्राप्त <code>.json</code> फाइल चरण २ मा अपलोड गरी Firestore मा सेभ गर्नुहोस्।
+                अब प्रम्प्टले भाग-भाग नगरी छानिएको <strong>पुरै PDF र सबै बाँकी दफाहरू</strong> को एउटै पूर्ण मास्टर प्रम्प्ट तयार गर्छ र बाह्य AI लाई सिधै <strong>डाउनलोड गर्न मिल्ने <code>.json</code> फाइल</strong> दिन निर्देशन गर्छ। तलबाट फोल्डर र PDF छान्नुहोस्, प्रम्प्ट बाह्य AI मा दिनुहोस्, अनि प्राप्त <code>.json</code> फाइल चरण २ मा अपलोड गरी Turso मा सेभ गर्नुहोस्।
               </p>
 
               {/* Folder, PDF & Mode Selectors */}
@@ -2412,7 +2406,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                           if (content.trim()) {
                             setExternalJsonInput(content);
                             setImportMessage(
-                              `फाइल लोड भयो (${file.name}) — अब तलको "Firestore मा ब्याच सेभ गर्नुहोस्" बटन थिच्नुहोस्।`
+                              `फाइल लोड भयो (${file.name}) — अब तलको "Turso मास्टर स्टोरमा ब्याच सेभ गर्नुहोस्" बटन थिच्नुहोस्।`
                             );
                           } else {
                             setImportMessage('छानिएको JSON फाइल खाली छ।');
@@ -2456,7 +2450,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                   ) : (
                     <>
                       <Database className="w-4 h-4" />
-                      <span>Firestore मा ब्याच सेभ गर्नुहोस्</span>
+                      <span>Turso मास्टर स्टोरमा ब्याच सेभ गर्नुहोस्</span>
                     </>
                   )}
                 </button>
@@ -2595,11 +2589,11 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     <div className="flex items-center gap-2 font-bold text-sm text-amber-950">
                       <ShieldCheck className="w-4 h-4 text-amber-700" />
                       <span>
-                        सफा र प्रमाणित सारांश Firestore मा अपडेट गर्न तयार ({toDevaNum(pendingFirestoreSync.pdfsToSync.length)} PDF र {toDevaNum(pendingFirestoreSync.dafasToSync.length)} दफा)
+                        सफा र प्रमाणित सारांश Turso मास्टर स्टोरमा अपडेट गर्न तयार ({toDevaNum(pendingFirestoreSync.pdfsToSync.length)} PDF र {toDevaNum(pendingFirestoreSync.dafasToSync.length)} दफा)
                       </span>
                     </div>
                     <p className="text-amber-900/90 text-[11px] leading-relaxed">
-                      अङ्ग्रेजी/अपूर्ण पाठ हटाइएको, वाटरमार्क अवरोध समाधान गरिएको, र पृष्ठ संख्यासहित तयार गरिएको सफा नेपाली सारांश एकै क्लिकमा Firestore मा सेभ गर्नुहोस्।
+                      अङ्ग्रेजी/अपूर्ण पाठ हटाइएको, वाटरमार्क अवरोध समाधान गरिएको, र पृष्ठ संख्यासहित तयार गरिएको सफा नेपाली सारांश एकै क्लिकमा Turso मास्टर स्टोरमा सेभ गर्नुहोस्।
                     </p>
                   </div>
                   <button
@@ -2609,7 +2603,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     className="shrink-0 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                   >
                     <Database className="w-4 h-4" />
-                    <span>त्रुटिपूर्ण / अङ्ग्रेजी / वाटरमार्क सारांश सफा गरी Firestore अपडेट गर्नुहोस्</span>
+                    <span>त्रुटिपूर्ण / अङ्ग्रेजी / वाटरमार्क सारांश सफा गरी Turso अपडेट गर्नुहोस्</span>
                   </button>
                 </div>
               )}
@@ -2628,7 +2622,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     </span>
                   </div>
                   <p className="text-slate-300 text-[11px] leading-relaxed">
-                    पहिले बाँकी सबै PDF को सारांश र लगत्तै सबै बाँकी दफा/अनुसूचीहरूको सारांश Key Pool बाट स्वतः पालैपालो Firestore मा सेभ गर्छ।
+                    पहिले बाँकी सबै PDF को सारांश र लगत्तै सबै बाँकी दफा/अनुसूचीहरूको सारांश स्वतः पालैपालो Turso मास्टर स्टोरमा सेभ गर्छ।
                   </p>
                 </div>
                 <button
@@ -2659,7 +2653,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     </span>
                   </div>
                   <p className="text-slate-600 leading-relaxed">
-                    प्रत्येक लक्षित PDF को पूर्ण कार्यकारी सारांश (Overview, Key Points, Important Sections, Deadlines) तयार गरी Firestore मा सेभ गर्छ।
+                    प्रत्येक लक्षित PDF को पूर्ण कार्यकारी सारांश (Overview, Key Points, Important Sections, Deadlines) तयार गरी Turso मास्टर स्टोरमा सेभ गर्छ।
                   </p>
                   <button
                     type="button"
@@ -2684,7 +2678,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     </span>
                   </div>
                   <p className="text-slate-600 leading-relaxed">
-                    सबै दफा/धारा/नियम/अनुसूचीलाई दफा १ बाट सुरु गरी ५–५ को समूहमा Gemini बाट नेपाली सारांश तयार पारी तुरुन्तै Firestore मा सेभ गर्छ। समय सीमा (504) आएमा स्वतः सानो समूह र छिटो मोडबाट पूरा गर्छ।
+                    सबै दफा/धारा/नियम/अनुसूचीलाई दफा १ बाट सुरु गरी ५–५ को समूहमा Gemini बाट नेपाली सारांश तयार पारी तुरुन्तै Turso मास्टर स्टोरमा सेभ गर्छ। समय सीमा (504) आएमा स्वतः सानो समूह र छिटो मोडबाट पूरा गर्छ।
                   </p>
                   <button
                     type="button"

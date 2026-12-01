@@ -11,8 +11,7 @@ import {
   Sparkles,
   CheckCircle2,
   ArrowRight,
-  KeyRound,
-  EyeOff,
+  LogIn,
   Globe,
   RefreshCw,
   AlertCircle,
@@ -31,7 +30,7 @@ import {
 } from '../utils/urlUtils';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import {
   buildRowSummarySearchText,
   deduplicateRowsCanonical,
@@ -93,16 +92,11 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   externalVoiceQuery,
 }) => {
   const {
-    userApiKey,
-    keyStatus,
-    keyMessage,
+    currentUser,
+    isSignedIn,
     verifiedMeta,
-    isKeyValid,
-    setUserApiKey,
-    checkApiKey,
-    clearApiKey,
+    signInWithGoogle,
   } = useUserGeminiKeySession();
-  const [showApiKey, setShowApiKey] = useState(false);
 
   // Search state
   const [query, setQuery] = useState('');
@@ -123,17 +117,6 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   const [aiError, setAiError] = useState('');
   const [aiResult, setAiResult] = useState<SmartAiResultState | null>(null);
   const [lastAiQueryKey, setLastAiQueryKey] = useState('');
-
-  const handleCheckApiKey = async () => {
-    const ok = await checkApiKey();
-    if (ok) setAiError('');
-  };
-
-  const handleClearApiKey = () => {
-    clearApiKey();
-    setAiResult(null);
-    setAiError('');
-  };
 
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
@@ -204,12 +187,10 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     const activeGoogle = overrideGoogle ?? useGoogleSearch;
     if (!activeQuery) return;
 
-    if (!isKeyValid) {
+    if (!isSignedIn) {
       setAiResult(null);
       if (activeGoogle) {
-        setAiError(
-          'PDF + बाह्य इन्टरनेटबाट खोज्न कृपया माथि आफ्नो मान्य Gemini API Key राखेर "Check" गर्नुहोस्।'
-        );
+        setAiError('PDF + बाह्य इन्टरनेटबाट खोज्न पहिले Google बाट Sign-In गर्नुहोस्।');
       } else {
         setAiError('');
       }
@@ -266,7 +247,6 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: activeQuery,
-          userApiKey: userApiKey.trim(),
           useGoogleSearch: activeGoogle,
           candidates: scoredCandidates,
           preferredModel: verifiedMeta.model,
@@ -302,122 +282,43 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       windowId="quick-finder"
       className="bg-white rounded-xl border border-slate-200 shadow-2xs p-3 sm:p-3.5 space-y-2.5"
     >
-      {/* Row 1: Top-Left Horizontal Gemini API Key Box + Check Button + Green Tick + Font Controls */}
-      <div className="space-y-1.5 pb-2 border-b border-slate-100">
-        <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5">
-          <span className="font-semibold text-slate-700">Gemini API Key:</span>
-          <span>मुफ्त key प्राप्त गर्न</span>
-          <a
-            href="https://aistudio.google.com/api-keys"
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              e.preventDefault();
-              window.open('https://aistudio.google.com/api-keys', '_blank');
-            }}
-            className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:text-indigo-900 underline cursor-pointer"
-          >
-            <span>https://aistudio.google.com/api-keys</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
-          <span>लिंकमा गएर Create API Key थिच्नुहोस् र key copy गर्नुहोस्।</span>
-        </div>
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 min-w-0">
-          <label
-            htmlFor="user-gemini-key-input"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 whitespace-nowrap shrink-0"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span>Gemini API Key राख्नुहोस्:</span>
-          </label>
-
-          <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <input
-              id="user-gemini-key-input"
-              type={showApiKey ? 'text' : 'password'}
-              value={userApiKey}
-              onChange={e => setUserApiKey(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleCheckApiKey();
-                }
-              }}
-              placeholder="आफ्नो Gemini API Key (AIza... वा AQ....) राख्नुहोस्"
-              autoComplete="off"
-              spellCheck={false}
-              className={`w-full pl-2.5 pr-14 py-1.5 text-xs rounded-lg border bg-slate-50 focus:bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                keyStatus === 'valid'
-                  ? 'border-emerald-400 focus:border-emerald-500 focus:ring-emerald-500/20'
-                  : keyStatus === 'invalid'
-                  ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20'
-                  : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-500/20'
-              }`}
-            />
-            <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+      {/* Row 1: Clean Account AI Status + Font Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+        <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+          {!isSignedIn ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-600">
+                Google बाट <strong>Sign-In</strong> गरेपछि PDF सारांश, च्याट र आवाज खोज स्वतः सक्रिय हुन्छ।
+              </span>
               <button
                 type="button"
-                onClick={() => setShowApiKey(s => !s)}
-                className="p-1 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
-                title={showApiKey ? 'Key लुकाउनुहोस्' : 'Key देखाउनुहोस्'}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
               >
-                {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <LogIn className="w-3 h-3 text-emerald-400" />
+                <span>Sign-In</span>
               </button>
-              {userApiKey && (
-                <button
-                  type="button"
-                  onClick={handleClearApiKey}
-                  className="p-1 rounded text-slate-400 hover:text-rose-600 cursor-pointer"
-                  title="Key हटाउनुहोस्"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void handleCheckApiKey()}
-            disabled={keyStatus === 'checking'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            {keyStatus === 'checking' ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            )}
-            <span>Check</span>
-          </button>
-
-          {keyStatus === 'valid' && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-300 text-xs font-bold whitespace-nowrap shrink-0">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{keyMessage || 'Valid'}</span>
-            </span>
-          )}
-
-          {keyStatus === 'invalid' && (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold whitespace-nowrap shrink-0">
-              <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span>{keyMessage}</span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>
+                {currentUser?.email ? `${currentUser.email} · ` : ''}Google खाता · AI खोज सक्रिय
+              </span>
             </span>
           )}
         </div>
 
         <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
           <span className="text-[11px] text-slate-500 hidden xl:inline">
-            {isKeyValid
+            {isSignedIn
               ? useGoogleSearch
                 ? 'मोड: PDF + बाह्य इन्टरनेट खोज'
                 : 'मोड: PDF मात्र (विस्तृत AI सारांश)'
-              : 'शीर्षक, सारांश र स्रोत (AI विस्तारका लागि Key)'}
+              : 'शीर्षक, सारांश र स्रोत (AI विस्तारका लागि Sign-In)'}
           </span>
           <FontSizeControls variant="light" />
         </div>
-      </div>
       </div>
 
       {/* Row 2: Search Box ("कुनै पनि विवरण खोज्नुहोस्") + Side Google Checkbox + Search Button */}
@@ -456,14 +357,14 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap">
-          {/* External Internet (बाह्य इन्टरनेट) Checkbox — searches PDF + External Internet via Gemini Key */}
+          {/* External Internet (बाह्य इन्टरनेट) Checkbox — searches PDF + External Internet when signed in */}
           <label
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold cursor-pointer select-none transition-colors ${
               useGoogleSearch
                 ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
                 : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
             }`}
-            title="टिक लगाएमा यही Gemini Key बाट स्थानीय PDF र बाह्य इन्टरनेट दुवै खोजिन्छ; नलगाएमा स्थानीय PDF भित्र मात्र खोजिन्छ"
+            title="टिक लगाएमा स्थानीय PDF र बाह्य इन्टरनेट दुवै खोजिन्छ; नलगाएमा स्थानीय PDF भित्र मात्र खोजिन्छ"
           >
             <input
               type="checkbox"
@@ -472,10 +373,8 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 const checked = e.target.checked;
                 setUseGoogleSearch(checked);
                 setAiError('');
-                if (checked && !isKeyValid) {
-                  setAiError(
-                    'PDF + बाह्य इन्टरनेट खोजको लागि माथि आफ्नो मान्य Gemini API Key राखेर "Check" गर्नुहोस्।'
-                  );
+                if (checked && !isSignedIn) {
+                  setAiError('PDF + बाह्य इन्टरनेट खोजका लागि कृपया Google बाट Sign-In गर्नुहोस्।');
                 }
               }}
               className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
@@ -543,7 +442,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 setQuery(ex.query);
                 setLimit(12);
                 setAiError('');
-                if (isKeyValid) {
+                if (isSignedIn) {
                   void runAiSmartSearch(ex.query, useGoogleSearch);
                 }
               }}
@@ -569,13 +468,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
           <RefreshCw className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
           <span>
             {useGoogleSearch
-              ? 'Gemini Key बाट स्थानीय PDF र बाह्य इन्टरनेट दुवैमा खोजिँदैछ...'
+              ? 'Google खाताको Gemini बाट स्थानीय PDF र बाह्य इन्टरनेट दुवैमा खोजिँदैछ...'
               : 'स्थानीय PDF संरचना र पृष्ठ पाठ भित्रबाट मात्र पुष्टि गरिँदैछ...'}
           </span>
         </div>
       )}
 
-      {/* Focused AI Result Card (Only shown when User Gemini Key is valid and executed) */}
+      {/* Focused AI Result Card */}
       {aiResult && !aiLoading && hasQuery && (
         <div
           className={`rounded-xl border p-3.5 sm:p-4 space-y-2.5 ${
@@ -761,7 +660,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
               </span>
             </div>
             <span className="text-[11px] text-slate-500">
-              {isKeyValid
+              {isSignedIn
                 ? useGoogleSearch
                   ? 'विस्तृत उत्तरका लागि "खोज्नुहोस्" थिच्नुहोस् (PDF + बाह्य इन्टरनेट)'
                   : 'विस्तृत उत्तरका लागि "खोज्नुहोस्" थिच्नुहोस् (PDF मात्र)'

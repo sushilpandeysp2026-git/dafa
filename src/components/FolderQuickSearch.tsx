@@ -13,8 +13,6 @@ import {
   AlertCircle,
   ExternalLink,
   ArrowRight,
-  KeyRound,
-  EyeOff,
 } from 'lucide-react';
 import type { GroundingSource, LegalRow, StoredDafaSummaryRecord } from '../types';
 import type { ThemeColor } from './UnifiedFolderView';
@@ -28,7 +26,7 @@ import {
 } from '../utils/urlUtils';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import {
   buildRowSummarySearchText,
   hasSummaryMatch,
@@ -199,22 +197,14 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
 }) => {
   const s = SEARCH_THEME_STYLES[themeColor];
   const {
-    userApiKey,
-    keyStatus,
-    keyMessage,
+    isSignedIn,
     verifiedMeta,
-    isKeyValid,
-    setUserApiKey,
-    checkApiKey,
-    clearApiKey,
   } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [useExternalInternet, setUseExternalInternet] = useState(false);
   const [limit, setLimit] = useState(8);
-  const [showInlineKeyBox, setShowInlineKeyBox] = useState(false);
-  const [showKeyText, setShowKeyText] = useState(false);
 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -282,14 +272,13 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     const activeQuery = query.trim();
     if (!activeQuery) return;
 
-    if (!isKeyValid) {
-      setShowInlineKeyBox(true);
+    if (!isSignedIn) {
       setAiResult(null);
-      setAiError(
-        useExternalInternet
-          ? 'PDF + बाह्य इन्टरनेट खोज्न कृपया तल आफ्नो मान्य Gemini API Key राखेर Check गर्नुहोस्।'
-          : 'विस्तृत AI सारांश उत्तरको लागि Gemini API Key राखेर Check गर्नुहोस् (तल PDF संरचना नतिजा देखाइएको छ)।'
-      );
+      if (useExternalInternet) {
+        setAiError('PDF + बाह्य इन्टरनेट खोज्न पहिले Google बाट Sign-In गर्नुहोस्।');
+      } else {
+        setAiError('');
+      }
       return;
     }
 
@@ -342,7 +331,6 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: activeQuery,
-          userApiKey: userApiKey.trim(),
           useGoogleSearch: useExternalInternet,
           candidates,
           preferredModel: verifiedMeta.model,
@@ -358,7 +346,6 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       }
 
       setAiResult(data.result as FolderSmartAiResult);
-      setShowInlineKeyBox(false);
     } catch (err: any) {
       setAiError(err?.message || 'सर्भरसँग सम्पर्क हुन सकेन।');
       setAiResult(null);
@@ -435,9 +422,6 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 const checked = e.target.checked;
                 setUseExternalInternet(checked);
                 setAiError('');
-                if (checked && !isKeyValid) {
-                  setShowInlineKeyBox(true);
-                }
               }}
               className="w-3 h-3 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
             />
@@ -457,95 +441,8 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             )}
             <span>खोज्नुहोस्</span>
           </button>
-
-          {!isKeyValid && (
-            <button
-              type="button"
-              onClick={() => setShowInlineKeyBox(v => !v)}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors ${
-                showInlineKeyBox
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-              title="Gemini API Key राख्नुहोस् वा जाँच गर्नुहोस्"
-            >
-              <KeyRound className="w-3 h-3" />
-              <span className="hidden sm:inline">Key</span>
-            </button>
-          )}
         </div>
       </form>
-
-      {/* Compact Inline Gemini Key Helper (Only when toggled or needed for AI/External Search) */}
-      {showInlineKeyBox && !isKeyValid && (
-        <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-          <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-          <div className="relative flex-1 min-w-[180px] max-w-xs">
-            <input
-              type={showKeyText ? 'text' : 'password'}
-              value={userApiKey}
-              onChange={e => setUserApiKey(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void checkApiKey().then(ok => {
-                    if (ok) {
-                      setAiError('');
-                      setShowInlineKeyBox(false);
-                    }
-                  });
-                }
-              }}
-              placeholder="Gemini API Key राख्नुहोस् (AIza... वा AQ....)"
-              autoComplete="off"
-              className="w-full pl-2.5 pr-12 py-1 text-xs rounded-md border border-slate-300 bg-white focus:outline-none focus:border-indigo-500"
-            />
-            <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
-              <button
-                type="button"
-                onClick={() => setShowKeyText(v => !v)}
-                className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-                title={showKeyText ? 'लुकाउनुहोस्' : 'देखाउनुहोस्'}
-              >
-                {showKeyText ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-              </button>
-              {userApiKey && (
-                <button
-                  type="button"
-                  onClick={clearApiKey}
-                  className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                  title="हटाउनुहोस्"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={keyStatus === 'checking'}
-            onClick={() =>
-              void checkApiKey().then(ok => {
-                if (ok) {
-                  setAiError('');
-                  setShowInlineKeyBox(false);
-                }
-              })
-            }
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
-          >
-            {keyStatus === 'checking' ? (
-              <RefreshCw className="w-3 h-3 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-            )}
-            <span>Check</span>
-          </button>
-          {keyStatus === 'invalid' && keyMessage && (
-            <span className="text-[11px] text-rose-700 font-semibold">{keyMessage}</span>
-          )}
-        </div>
-      )}
 
       {/* Error / Notice */}
       {aiError && (

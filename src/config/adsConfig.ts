@@ -21,7 +21,10 @@ export interface AdSlotSpec {
   height?: number;
 }
 
-export const SHOW_AD_SPACE_RESERVATIONS: boolean = true;
+const env = (import.meta as any).env || {};
+
+export const SHOW_AD_SPACE_RESERVATIONS: boolean =
+  String(env.VITE_SHOW_AD_PLACEHOLDERS || 'false').toLowerCase() !== 'false';
 
 export const AD_SLOTS: Record<AdSlotId, AdSlotSpec> = {
   'top-leaderboard': {
@@ -47,8 +50,8 @@ export const AD_SLOTS: Record<AdSlotId, AdSlotSpec> = {
     mobileDimension: '320×50 px',
     minHeightClass: 'min-h-[60px] sm:min-h-[90px]',
     containerClass: 'w-full max-w-[970px] mx-auto',
-    adsterraKey: '70f1017fde20172aca2b2ea4e318f168',
-    scriptUrl: 'https://bauval.org/22/70f1017fde20172aca2b2ea4e318f168',
+    adsterraKey: '',
+    scriptUrl: '',
     width: 468,
     height: 60,
   },

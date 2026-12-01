@@ -18,11 +18,8 @@ import {
   Copy,
   Check,
   BookOpen,
-  KeyRound,
-  Eye,
-  EyeOff,
   CheckCircle2,
-  AlertCircle,
+  LogIn,
 } from 'lucide-react';
 import { marked } from 'marked';
 import type { ChatTaskMode, GroundingSource, LegalChatMessage } from '../types';
@@ -118,16 +115,11 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   voiceTurnSeed = null,
 }) => {
   const {
-    userApiKey,
-    keyStatus,
-    keyMessage,
+    currentUser,
+    isSignedIn,
     verifiedMeta,
-    isKeyValid,
-    setUserApiKey,
-    checkApiKey,
-    clearApiKey,
+    signInWithGoogle,
   } = useUserGeminiKeySession();
-  const [showKeyText, setShowKeyText] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'search'>(initialTab);
   const [taskMode, setTaskMode] = useState<ChatTaskMode>('general');
   const [enableSearchInChat, setEnableSearchInChat] = useState<boolean>(false);
@@ -208,10 +200,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     const text = (overrideText ?? chatInput).trim();
     if (!text || chatLoading) return;
 
-    if (!isKeyValid) {
-      setChatError(
-        'PDF सँग च्याट गर्न र बाह्य इन्टरनेट खोज्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
-      );
+    if (!isSignedIn) {
+      setChatError('PDF सँग च्याट गर्न र कानुनी खोज गर्न कृपया पहिले Google बाट Sign-In गर्नुहोस्।');
       return;
     }
 
@@ -243,7 +233,6 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           taskMode,
           enableSearch: enableSearchInChat,
           activeContext: activeContext || undefined,
-          userApiKey: userApiKey.trim(),
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
         }),
@@ -292,10 +281,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     if (!q || searchLoading) return;
     if (overrideQuery) setSearchQuery(overrideQuery);
 
-    if (!isKeyValid) {
-      setSearchError(
-        'बाह्य इन्टरनेट खोज (Google Search Grounding) चलाउन कृपया माथि आफ्नो मान्य Gemini API Key राखी Check थिच्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
-      );
+    if (!isSignedIn) {
+      setSearchError('बाह्य इन्टरनेट खोज चलाउन पहिले Google बाट Sign-In गर्नुहोस्।');
       return;
     }
 
@@ -308,7 +295,6 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         body: JSON.stringify({
           query: q,
           contextTitle: activeContext?.pdfName,
-          userApiKey: userApiKey.trim(),
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
         }),
@@ -426,83 +412,30 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           )}
         </div>
 
-        {/* User Gemini API Key Bar */}
+        {/* Signed-in User Account Gemini Status Bar */}
         <div className="px-4 sm:px-5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          {isKeyValid ? (
-            <div className="flex items-center justify-between gap-2 w-full">
-              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>तपाईंको Gemini API Key सक्रिय छ (आफ्नै कोटा प्रयोग हुन्छ)</span>
+          {!isSignedIn ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+              <span className="text-slate-700 font-medium">
+                PDF सँग च्याट र खोज्न Google बाट Sign-In गर्नुहोस्।
               </span>
               <button
                 type="button"
-                onClick={clearApiKey}
-                className="text-[11px] text-slate-500 hover:text-rose-600 underline cursor-pointer"
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
               >
-                Key हटाउनुहोस्
+                <LogIn className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Google बाट Sign-In गर्नुहोस्</span>
               </button>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-2 w-full">
-              <span className="inline-flex items-center gap-1 font-bold text-amber-900">
-                <KeyRound className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>तपाईंको Gemini API Key राख्नुहोस्:</span>
-              </span>
-              <div className="relative flex-1 min-w-[180px] max-w-xs">
-                <input
-                  type={showKeyText ? 'text' : 'password'}
-                  value={userApiKey}
-                  onChange={e => setUserApiKey(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void checkApiKey().then(ok => {
-                        if (ok) {
-                          setChatError('');
-                          setSearchError('');
-                        }
-                      });
-                    }
-                  }}
-                  placeholder="AIza... वा AQ...."
-                  autoComplete="off"
-                  className="w-full pl-2.5 pr-7 py-1 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKeyText(v => !v)}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Key देखाउनुहोस्"
-                >
-                  {showKeyText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <button
-                type="button"
-                disabled={keyStatus === 'checking' || !userApiKey.trim()}
-                onClick={() =>
-                  void checkApiKey().then(ok => {
-                    if (ok) {
-                      setChatError('');
-                      setSearchError('');
-                    }
-                  })
-                }
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
-              >
-                {keyStatus === 'checking' ? (
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                )}
-                <span>Check</span>
-              </button>
-              {keyStatus === 'invalid' && keyMessage && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-rose-700 font-semibold">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{keyMessage}</span>
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold truncate">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {currentUser?.email ? `${currentUser.email} · ` : ''}Google खाता · AI च्याट सक्रिय
                 </span>
-              )}
+              </span>
             </div>
           )}
         </div>

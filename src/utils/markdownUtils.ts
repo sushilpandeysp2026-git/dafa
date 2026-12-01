@@ -6,7 +6,7 @@ import {
   formatAnusuchiTitleClean,
   canonicalPdfKey,
 } from './urlUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from './summaryDocIds';
 
 export interface LegalMarkdownDoc {
   id: string;
@@ -112,10 +112,11 @@ export function generateMarkdownForDoc(
       ]
         .filter(Boolean)
         .join(' ');
-      md += `${idx + 1}. [${itemTitle}](#sec-${s.section_id.replace(/[^a-zA-Z0-9०-९]/g, '')})${pageStr}\n`;
+      const secAnchor = `sec-${idx + 1}`;
+      md += `${idx + 1}. [${itemTitle}](#${secAnchor})${pageStr}\n`;
       
       toc.push({
-        id: `sec-${s.section_id.replace(/[^a-zA-Z0-9०-९]/g, '')}`,
+        id: secAnchor,
         title: itemTitle,
         page: s.title_page || '1',
         type: typeLabel,
@@ -139,10 +140,11 @@ export function generateMarkdownForDoc(
       ]
         .filter(Boolean)
         .join(' ');
-      md += `${idx + 1}. [${itemTitle}](#sch-${aid.replace(/[^a-zA-Z0-9०-९]/g, '')})${pageStr}\n`;
+      const schAnchor = `sch-${idx + 1}`;
+      md += `${idx + 1}. [${itemTitle}](#${schAnchor})${pageStr}\n`;
 
       toc.push({
-        id: `sch-${aid.replace(/[^a-zA-Z0-9०-९]/g, '')}`,
+        id: schAnchor,
         title: itemTitle,
         page: sch.anusuchi_print_page || '1',
         type: 'अनुसूची',
@@ -157,9 +159,9 @@ export function generateMarkdownForDoc(
   // Body content: Sections
   if (sections.length > 0) {
     md += `## कानूनी दफा/धारा तथा प्रावधान विवरण\n\n`;
-    sections.forEach(s => {
+    sections.forEach((s, idx) => {
       const typeLabel = s.type || (isConst ? 'धारा' : 'दफा');
-      const secAnchor = `sec-${s.section_id.replace(/[^a-zA-Z0-9०-९]/g, '')}`;
+      const secAnchor = `sec-${idx + 1}`;
       md += `<a id="${secAnchor}"></a>\n`;
       md += `### ${s.title_name || `${typeLabel} ${s.section_id}`}\n\n`;
       md += `| विवरण | कानूनी जानकारी |\n`;
@@ -196,10 +198,10 @@ export function generateMarkdownForDoc(
   if (schedules.length > 0) {
     md += `---\n\n`;
     md += `## अनुसूचीहरू (Schedules)\n\n`;
-    schedules.forEach(sch => {
+    schedules.forEach((sch, idx) => {
       const aid = formatAnusuchiIdOnly(sch.anusuchi_id);
       const atitle = formatAnusuchiTitleClean(sch.anusuchi_title);
-      const schAnchor = `sch-${aid.replace(/[^a-zA-Z0-9०-९]/g, '')}`;
+      const schAnchor = `sch-${idx + 1}`;
       md += `<a id="${schAnchor}"></a>\n`;
       md += `### ${aid}: ${atitle}\n\n`;
       md += `| विवरण | अनुसूची जानकारी |\n`;

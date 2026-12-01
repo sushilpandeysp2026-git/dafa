@@ -61,18 +61,8 @@ export const AdSlot: React.FC<AdSlotProps> = ({ slotId, className = '' }) => {
       doc.write(`
         <!DOCTYPE html>
         <html>
-          <head>
-            <style>
-              body { margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; background: linear-gradient(135deg, #f8fafc, #f1f5f9); font-family: sans-serif; height: 100vh; }
-              .ad-fallback { text-align: center; color: #64748b; font-size: 11px; padding: 4px; border: 1px dashed #cbd5e1; border-radius: 8px; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: center; background: #ffffff; }
-              .ad-fallback strong { color: #0f172a; font-size: 12px; }
-            </style>
-          </head>
+          <head><style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;background:transparent;}</style></head>
           <body>
-            <div class="ad-fallback" id="adBox">
-              <strong>${spec.titleNe}</strong>
-              <span>${spec.placementNoteNe} · Adsterra Live Banner</span>
-            </div>
             <script>
               atOptions = {
                 'key' : '${spec.adsterraKey}',
@@ -82,7 +72,7 @@ export const AdSlot: React.FC<AdSlotProps> = ({ slotId, className = '' }) => {
                 'params' : {}
               };
             </script>
-            <script data-cfasync="false" src="${spec.scriptUrl}" onerror="document.getElementById('adBox').style.display='flex'"></script>
+            <script data-cfasync="false" src="${spec.scriptUrl}"></script>
           </body>
         </html>
       `);

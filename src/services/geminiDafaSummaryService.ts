@@ -125,16 +125,17 @@ export async function summarizeDafasBatchWithGemini(
 ): Promise<DafaSummaryItem[]> {
   const trimmedUserKey = String(authOptions?.userApiKey || '').trim();
   const hasValidUserKey = trimmedUserKey.length >= 15 && !trimmedUserKey.startsWith('MY_GEMINI_API_KEY');
+  const canUseServerPool = Boolean(authOptions?.allowServerKey) && getGeminiKeysCount() > 0;
   if (!hasValidUserKey && !authOptions?.allowServerKey) {
     throw new GeminiServiceError(
       401,
-      'कृपया दफा सारांश तयार गर्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राख्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
+      'कृपया दफा सारांश तयार गर्न पहिले Google Sign-In गर्नुहोस्।'
     );
   }
-  if (!hasValidUserKey && getGeminiKeysCount() === 0) {
+  if (!hasValidUserKey && !canUseServerPool) {
     throw new GeminiServiceError(
       503,
-      'सर्भरमा GEMINI_API_KEY_1..10 वा GEMINI_API_KEYS कन्फिगर गरिएको छैन (प्रोजेक्टको डिफल्ट GEMINI_API_KEY प्रयोग गरिँदैन)। कृपया Settings > Secrets प्यानलमा Key हरू सेट गर्नुहोस्।'
+      'सर्भरमा GEMINI_API_KEY कन्फिगर गरिएको छैन। कृपया Environment/Secrets मा Key सेट गर्नुहोस्।'
     );
   }
 
@@ -171,9 +172,9 @@ ${JSON.stringify(indexedTargets)}
 
 STRICT INSTRUCTIONS:
 1. Return one entry in the JSON array for EVERY rowIndex from 0 to ${batchItems.length - 1}.
-2. For each rowIndex, read the statutory provision on the corresponding PDF page(s) and write:
-   - "summaryNepali": 2 crisp, accurate, neutral sentences in 100% pure Nepali Devanagari Unicode explaining what this section/schedule actually establishes, grants, prohibits, or requires (for educational and informational awareness only).
-   - "keyObligations": 1 to 3 short bullet points in 100% pure Nepali Devanagari highlighting key conditions, authorities, deadlines (हदम्याद), or penalties (सजाय) if mentioned.
+2. For each rowIndex, read the ENTIRE statutory provision including ALL sub-sections (उपदफा (१), (२), (३)...), clauses (खण्ड (क), (ख)...), and provisos (परन्तुक) on the corresponding PDF page(s) and write:
+   - "summaryNepali": Clear, accurate summary in 100% pure Nepali Devanagari Unicode (max 2400 characters) that states the core purpose first AND explicitly breaks down every important उपदफा (१), (२), (३)... or खण्ड (क), (ख)... on clean lines where sub-sections exist in the section/article.
+   - "keyObligations": 2 to 6 crisp bullet points (max 15 items) in 100% pure Nepali Devanagari capturing sub-section obligations, responsible officials/committees, conditions, statutory deadlines (हदम्याद), fees, and penalties (दण्ड/सजाय).
 3. FORBIDDEN:
    - NEVER output English words, self-corrections ("Note:", "Wait", "Let's", "However", "Done"), or internal thought commentary.
    - NEVER output watermark excuse text or refusal messages. If exact text spans adjacent pages, read the context visually/textually across pages accurately.
@@ -308,6 +309,7 @@ STRICT INSTRUCTIONS:
         const generated = byIndex.get(idx);
         if (!generated?.summaryNepali) continue;
 
+        const rawSummary = generated.summaryNepali.slice(0, 2700);
         const cleaned = sanitizeDafaSummaryItem<DafaSummaryItem>({
           docId: it.docId,
           pdfPath: it.row.pdf_path || pdfPath,
@@ -319,8 +321,8 @@ STRICT INSTRUCTIONS:
           recordType: it.row.type || '',
           anusuchiId: it.row.anusuchi_id || '',
           anusuchiTitle: it.row.anusuchi_title || '',
-          summaryNepali: generated.summaryNepali,
-          keyObligations: generated.keyObligations || [],
+          summaryNepali: rawSummary.slice(0, 2700),
+          keyObligations: (generated.keyObligations || []).slice(0, 15),
           modelUsed: activeModel,
         });
 
@@ -367,11 +369,13 @@ STRICT INSTRUCTIONS:
         bestErr = pickHigherPriorityError(bestErr, err);
       }
     }
-    if (bestErr instanceof GeminiServiceError) throw bestErr;
-    const parsedErr = parseApiErrorMessage(bestErr, {
-      isExpressAqKey: trimmedUserKey.startsWith('AQ.'),
-    });
-    throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);
+    if (!canUseServerPool) {
+      if (bestErr instanceof GeminiServiceError) throw bestErr;
+      const parsedErr = parseApiErrorMessage(bestErr, {
+        isExpressAqKey: trimmedUserKey.startsWith('AQ.'),
+      });
+      throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);
+    }
   }
 
   const runBatchWithModel = async (

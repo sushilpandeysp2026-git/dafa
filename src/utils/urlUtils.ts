@@ -56,6 +56,11 @@ export function getPdfCandidateUrls(pdfPath: string): string[] {
   }
 
   // 1. Direct static asset served by Vite / Vercel (instant, no proxy overhead)
+  if (clean.includes('१२.८.')) {
+    const alias52 =
+      'pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf';
+    candidates.push(toStaticPdfUrl(alias52));
+  }
   const staticUrl = toStaticPdfUrl(clean);
   if (staticUrl) candidates.push(staticUrl);
 
@@ -74,6 +79,13 @@ export function getPdfCandidateUrls(pdfPath: string): string[] {
   // 4. Remote GitHub Raw URL with CORS enabled
   const githubRaw = toGitHubRawUrl(clean);
   if (githubRaw) candidates.push(githubRaw);
+  if (clean.includes('१२.८.')) {
+    candidates.push(
+      toGitHubRawUrl(
+        'pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf'
+      )
+    );
+  }
 
   return Array.from(new Set(candidates));
 }

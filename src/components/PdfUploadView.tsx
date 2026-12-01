@@ -26,7 +26,6 @@ import {
   toDevaDigitsStr,
   validateNepaliSubmissionFilename,
 } from '../utils/pdfUploadValidation';
-import { createPdfSubmissionInFirestore } from '../services/firestoreSubmissionStore';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { toDevaDigits } from '../utils/summaryCoverage';
 
@@ -280,23 +279,6 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
       }
 
       const stagedRecord = data.record as PdfSubmissionRecord;
-
-      // Persist metadata to Firestore pdf_submissions queue cleanly
-      await createPdfSubmissionInFirestore({
-        submissionId: stagedRecord.submissionId,
-        folderId: stagedRecord.folderId,
-        folderName: stagedRecord.folderName,
-        subfolderName: stagedRecord.subfolderName,
-        pdfName: stagedRecord.pdfName,
-        targetPdfPath: stagedRecord.targetPdfPath,
-        lawTitle: stagedRecord.lawTitle,
-        amendmentLabel: stagedRecord.amendmentLabel,
-        issueDateBs: stagedRecord.issueDateBs,
-        submissionType: stagedRecord.submissionType,
-        stagingId: stagedRecord.stagingId,
-        fileSizeBytes: stagedRecord.fileSizeBytes,
-        totalPages: stagedRecord.totalPages,
-      });
 
       onSubmissionCreated(stagedRecord);
       setSubmitSuccess(

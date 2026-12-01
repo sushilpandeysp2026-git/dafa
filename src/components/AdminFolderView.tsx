@@ -41,14 +41,15 @@ import { OfficialSourcesMonitorPanel } from './OfficialSourcesMonitorPanel';
 import { StagedScreenshotPreview } from './StagedScreenshotPreview';
 import { toDevaDigits, type PortalSummaryCoverage } from '../utils/summaryCoverage';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { updatePdfSubmissionReviewInFirestore } from '../services/firestoreSubmissionStore';
 import {
   fetchAuthRoleFromServer,
   addAdminViaServer,
   removeAdminViaServer,
   migrateAdminsViaServer,
   migrateSummariesAndMetadataToTurso,
+  triggerDailyBackupViaServer,
   type AdminDirectoryEntry,
+  type TursoPdfMetadataRecord,
 } from '../services/tursoSummaryStore';
 import {
   fetchLegacyFirestoreDataForMigration,
@@ -216,6 +217,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   const [legacyBundle, setLegacyBundle] = useState<LegacyFirestoreMigrationBundle | null>(null);
   const [loadingLegacy, setLoadingLegacy] = useState<boolean>(false);
   const [migratingLegacy, setMigratingLegacy] = useState<boolean>(false);
+  const [runningDailyBackup, setRunningDailyBackup] = useState<boolean>(false);
   const [legacyProgress, setLegacyProgress] = useState<string>('');
   const [legacyStatus, setLegacyStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -337,10 +339,35 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
     if (!isOwner) return;
     setMigratingLegacy(true);
     setLegacyStatus(null);
-    setLegacyProgress('Firestore डेटा तयार गरिँदैछ...');
+    setLegacyProgress('Firestore र पोर्टल PDF डेटा संकलन गरिँदैछ...');
     try {
       const bundle = legacyBundle || (await fetchLegacyFirestoreDataForMigration());
       setLegacyBundle(bundle);
+
+      // Merge full portal documents catalog with Firestore pdfMetadata so data/pdfs.json has every PDF
+      const metaByPath = new Map<string, Partial<TursoPdfMetadataRecord>>();
+      for (const docItem of documents) {
+        if (!docItem?.path) continue;
+        metaByPath.set(docItem.path, {
+          path: docItem.path,
+          folderId: docItem.folderId || '',
+          folderName: docItem.folderName || '',
+          subfolderId: docItem.subfolderId || '',
+          subfolderName: docItem.subfolderName || '',
+          filename: docItem.filename || docItem.path.split('/').pop() || 'document.pdf',
+          size: Number(docItem.size || 0),
+          category: docItem.category || docItem.folderName || '',
+          totalSections: Number(docItem.totalSections || 0),
+          totalSchedules: Number(docItem.totalSchedules || 0),
+          totalRows: Number(docItem.totalRows || 0),
+        });
+      }
+      for (const fsMeta of bundle.pdfMetadata) {
+        if (!fsMeta?.path) continue;
+        const prev = metaByPath.get(fsMeta.path) || {};
+        metaByPath.set(fsMeta.path, { ...prev, ...fsMeta });
+      }
+      const mergedPdfMetadata = Array.from(metaByPath.values());
 
       let adminCount = 0;
       let adminsGhSynced = false;
@@ -355,7 +382,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
       const sumRes = await migrateSummariesAndMetadataToTurso({
         pdfSummaries: bundle.pdfSummaries,
         dafaSummaries: bundle.dafaSummaries,
-        pdfMetadata: bundle.pdfMetadata,
+        pdfMetadata: mergedPdfMetadata,
         onProgress: setLegacyProgress,
       });
 
@@ -364,24 +391,48 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
 
       setLegacyStatus({
         type: 'ok',
-        text: `सफलतापूर्वक Turso र GitHub मा सारियो! Admin: ${toDevaDigits(
+        text: `सफलतापूर्वक Turso र GitHub मा सिंक भयो! Admin: ${toDevaDigits(
           adminCount
         )}, PDF सारांश: ${toDevaDigits(sumRes.savedPdfCount)}, दफा सारांश: ${toDevaDigits(
           sumRes.savedDafaCount
         )}, PDF विवरण: ${toDevaDigits(sumRes.savedMetadataCount)}${
           sumRes.githubSynced || adminsGhSynced
-            ? ' • GitHub (data/admins.json, data/summaries.json) सिंक भयो ✅'
+            ? ' • GitHub (data/admins.json, data/summaries.json, data/pdfs.json) सिंक भयो ✅'
             : ''
         }`,
       });
     } catch (err: any) {
       setLegacyStatus({
         type: 'err',
-        text: err?.message || 'Turso/GitHub माइग्रेसन असफल भयो।',
+        text: err?.message || 'Turso/GitHub सिंक असफल भयो।',
       });
     } finally {
       setMigratingLegacy(false);
       setLegacyProgress('');
+    }
+  };
+
+  const handleRunDailyBackupNow = async () => {
+    if (!isOwner) return;
+    setRunningDailyBackup(true);
+    setLegacyStatus(null);
+    try {
+      const res = await triggerDailyBackupViaServer();
+      setLegacyStatus({
+        type: 'ok',
+        text: `दैनिक ब्याकअप (${res.dateStr}) GitHub (backups/daily-backup.json, data/summaries.json, data/pdfs.json) मा सुरक्षित भयो ✅ (${toDevaDigits(
+          res.counts.pdfSummaries
+        )} PDF सारांश, ${toDevaDigits(res.counts.dafaSummaries)} दफा, ${toDevaDigits(
+          res.counts.pdfMetadata
+        )} PDF विवरण)`,
+      });
+    } catch (err: any) {
+      setLegacyStatus({
+        type: 'err',
+        text: err?.message || 'दैनिक ब्याकअप चलाउन सकिएन।',
+      });
+    } finally {
+      setRunningDailyBackup(false);
     }
   };
 
@@ -505,21 +556,6 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
       const nextStatus: 'approved' | 'rejected' = data.status;
       const targetPdfPath = String(data.targetPdfPath || sub.targetPdfPath);
       const repoSynced = Boolean(data.repoSynced);
-
-      await updatePdfSubmissionReviewInFirestore({
-        submissionId: sub.submissionId,
-        status: nextStatus,
-        submissionType: draft.submissionType,
-        folderId: chosenFolder.folderId,
-        folderName: chosenFolder.folderName,
-        subfolderName: draft.subfolderName.trim(),
-        pdfName: draft.pdfName.trim(),
-        targetPdfPath,
-        reviewNote:
-          draft.reviewNote.trim() ||
-          (nextStatus === 'approved' ? 'स्वीकृत भई रिपोमा सेभ गरियो' : 'अस्वीकृत'),
-        repoSynced,
-      });
 
       const updatedRec: PdfSubmissionRecord = {
         ...sub,
@@ -1039,7 +1075,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
             <div className="space-y-1">
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <Layers className="w-5 h-5 text-amber-600" />
-                <span>मास्टर स्टोर (ब्याच AI सारांश र Firestore व्यवस्थापन)</span>
+                <span>मास्टर स्टोर (ब्याच AI सारांश, Turso र ३-तर्फी ब्याकअप)</span>
               </h3>
               <p className="text-xs text-slate-600">
                 सबै {toDevaDigits(documents.length)} कागजात र दफाहरूको सारांश स्थिति जाँच र ब्याच जेनेरेसन।
@@ -1136,8 +1172,10 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingToFirestore ? 'animate-spin' : ''}`} />
                     <span>
                       {syncingToFirestore
-                        ? 'Turso + GitHub मा सेभ हुँदैछ...'
-                        : 'सबै डेटा Turso + GitHub मा सेभ गर्नुहोस्'}
+                        ? 'सिंक हुँदैछ...'
+                        : isOwner
+                          ? '३-तर्फी सिंक (Turso + GitHub + Firestore)'
+                          : 'सबै डेटा Turso + GitHub मा सेभ गर्नुहोस्'}
                     </span>
                   </button>
                 )}
@@ -1269,10 +1307,10 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                 <div>
                   <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                     <Database className="w-4 h-4 text-indigo-600" />
-                    <span>पुरानो Firestore डेटा Migration टुल (Owner मात्र)</span>
+                    <span>३-तर्फी ब्याकअप तथा पुरानो Firestore Migration टुल (Owner मात्र)</span>
                   </h4>
                   <p className="text-[11px] text-slate-600">
-                    हालको Firestore बाट पुराना Admins (UID + Gmail), PDF विवरण र सारांशहरू तानेर JSON डाउनलोड वा सिधै Turso तथा GitHub (<span className="font-mono">data/admins.json</span>, <span className="font-mono">data/summaries.json</span>) मा सार्नुहोस्।
+                    तपाईंको सबै डेटा Turso, GitHub (<span className="font-mono">data/summaries.json</span>, <span className="font-mono">data/pdfs.json</span>, <span className="font-mono">backups/daily-backup.json</span>) र Firestore ३ वटैमा सुरक्षित ब्याकअप सिंक वा पुरानो Firestore डेटा Import गर्नुहोस्।
                   </p>
                 </div>
               </div>
@@ -1280,17 +1318,17 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={loadingLegacy || migratingLegacy}
+                  disabled={loadingLegacy || migratingLegacy || runningDailyBackup}
                   onClick={() => void handleLoadLegacyFirestore()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-semibold text-xs cursor-pointer disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingLegacy ? 'animate-spin' : ''}`} />
-                  <span>{loadingLegacy ? 'Firestore पढिँदैछ...' : '१. Firestore बाट पुरानो डेटा तान्नुहोस्'}</span>
+                  <span>{loadingLegacy ? 'Firestore पढिँदैछ...' : '१. Firestore डेटा पूर्वावलोकन'}</span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={loadingLegacy || migratingLegacy}
+                  disabled={loadingLegacy || migratingLegacy || runningDailyBackup}
                   onClick={() => void handleDownloadLegacyJson()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 font-semibold text-xs cursor-pointer disabled:opacity-60"
                 >
@@ -1300,16 +1338,27 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={loadingLegacy || migratingLegacy}
+                  disabled={loadingLegacy || migratingLegacy || runningDailyBackup}
                   onClick={() => void handleMigrateLegacyToTurso()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-60 shadow-2xs"
                 >
                   <Database className={`w-3.5 h-3.5 ${migratingLegacy ? 'animate-pulse' : ''}`} />
                   <span>
                     {migratingLegacy
-                      ? legacyProgress || 'Turso + GitHub मा सार्दै...'
-                      : '३. सिधै Turso + GitHub मा सार्नुहोस्'}
+                      ? legacyProgress || 'Turso + GitHub मा सिंक हुँदैछ...'
+                      : 'Sync All Old Data to Turso & GitHub'}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={loadingLegacy || migratingLegacy || runningDailyBackup}
+                  onClick={() => void handleRunDailyBackupNow()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs cursor-pointer disabled:opacity-60"
+                  title="Turso + Firestore बाट आजको पूर्ण ब्याकअप GitHub backups/daily-backup.json मा तुरुन्त सेभ गर्नुहोस्"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${runningDailyBackup ? 'animate-spin' : ''}`} />
+                  <span>{runningDailyBackup ? 'ब्याकअप हुँदैछ...' : 'Daily Backup अबै चलाउनुहोस्'}</span>
                 </button>
               </div>
 

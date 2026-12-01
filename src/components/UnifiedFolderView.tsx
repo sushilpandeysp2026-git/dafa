@@ -33,7 +33,7 @@ import {
   scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import { Folder11LawIntelligencePanel } from './Folder11LawIntelligencePanel';
 import { SangaloGuidePanel } from './SangaloGuidePanel';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
@@ -496,7 +496,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
         />
       )}
 
-      {(folderId === '१०.' || folderId === '५.') && (
+      {folderId === '१०.' && (
         <SangaloGuidePanel
           folderId={folderId}
           folderRows={folderRows}

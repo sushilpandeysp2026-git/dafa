@@ -1,3 +1,5 @@
+import { auth } from '../firebase';
+
 export interface SafeFetchResult<T = any> {
   ok: boolean;
   status: number;
@@ -8,9 +10,26 @@ export async function safeFetchJson<T = any>(
   url: string,
   init?: RequestInit
 ): Promise<SafeFetchResult<T>> {
+  let effectiveInit = init;
+
+  if (url.startsWith('/api/') && auth.currentUser) {
+    try {
+      const headers = new Headers(init?.headers || {});
+      if (!headers.has('Authorization')) {
+        const token = await auth.currentUser.getIdToken();
+        if (token) {
+          headers.set('Authorization', `Bearer ${token}`);
+          effectiveInit = { ...(init || {}), headers };
+        }
+      }
+    } catch {
+      // proceed without auth header if token lookup fails
+    }
+  }
+
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const res = await fetch(url, init);
+    const res = await fetch(url, effectiveInit);
     const rawText = await res.text();
     const trimmed = rawText.trim();
 

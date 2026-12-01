@@ -18,7 +18,7 @@ import {
   formatAnusuchiTitleClean,
 } from '../utils/urlUtils';
 import { toDeva } from '../utils/markdownUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
@@ -67,7 +67,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   onOpenModal,
 }) => {
   const styles = MINI_THEME_STYLES[themeColor] || MINI_THEME_STYLES.indigo;
-  const { userApiKey, verifiedMeta, isKeyValid } = useUserGeminiKeySession();
+  const { verifiedMeta, isSignedIn } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
@@ -125,9 +125,9 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     const activeQuery = query.trim();
     if (!activeQuery) return;
 
-    // Only run Gemini deeper reading if user already has a validated Gemini key;
+    // Only run Gemini deeper reading if user is signed in with Google;
     // otherwise local strict PDF structure search is already rendered below.
-    if (!isKeyValid) {
+    if (!isSignedIn) {
       return;
     }
 
@@ -163,7 +163,6 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: activeQuery,
-          userApiKey: userApiKey.trim(),
           useGoogleSearch: false,
           candidates,
           preferredModel: verifiedMeta.model,

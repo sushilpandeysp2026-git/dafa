@@ -1,6 +1,6 @@
 import { LegalRow, StoredDafaSummaryRecord } from '../types';
 import { canonicalPdfKey, isAnusuchiRow } from './urlUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from './summaryDocIds';
 import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 
 export interface OrdinanceMatchInfo {

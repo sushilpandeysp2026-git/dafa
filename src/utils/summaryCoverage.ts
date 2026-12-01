@@ -7,7 +7,7 @@ import type {
 import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
-} from '../services/firestoreSummaryStore';
+} from './summaryDocIds';
 import {
   isDirtyOrIncompleteDafaRecord,
   isDirtyOrIncompletePdfRecord,

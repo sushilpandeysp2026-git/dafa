@@ -12,6 +12,7 @@ import {
   GitCompare,
   FileText,
   RefreshCw,
+  ListTree,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
@@ -24,7 +25,7 @@ import { FontSizeControls } from './FontSizeControls';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { toDevaDigits } from '../utils/summaryCoverage';
 
-type PromptPreset = 'ten_col' | 'amendment_diff' | 'summary_ne';
+type PromptPreset = 'ten_col' | 'amendment_diff' | 'summary_ne' | 'subclause_summary';
 
 interface ExternalAiPromptModalProps {
   isOpen: boolean;
@@ -109,6 +110,25 @@ ${sourceLine}
 ५. यो संशोधन लागू हुने मिति र संक्रमणकालीन व्यवस्था${extraLine}`;
     }
 
+    if (preset === 'subclause_summary') {
+      return `मलाई “${docLabel}” कानुनी दस्तावेजको प्रत्येक दफा/धारा/नियम सहित तिनका **सबै उपदफा (१), (२), (३)...**, **खण्ड (क), (ख), (ग)...**, **परन्तुक (Proviso)** तथा **हदम्याद र दण्ड/सजाय** को विस्तृत नेपाली सारांश तयार पारिदिनुहोस्।
+
+${folderLine}
+${sourceLine}
+
+प्रस्तुति ढाँचा (प्रत्येक दफा/धाराको लागि अनिवार्य रूपमा यो ढाँचा पालना गर्नुहोस्):
+- **दफा/धारा नं. र शीर्षक [पृष्ठ नं.]**:
+  - **मूल व्यवस्था:** (संक्षिप्त सार)
+  - **उपदफा (१):** ...
+  - **उपदफा (२):** ... (दस्तावेजमा भएका सबै उपदफा र खण्ड (क), (ख)... क्रमशः नछुटाई लेख्नुहोस्)
+  - **परन्तुक / स्पष्टीकरण:** (भएमा अनिवार्य उल्लेख गर्नुहोस्)
+  - **हदम्याद / दण्ड / शुल्क र जिम्मेवार निकाय:** (भएमा स्पष्ट खुलाउनुहोस्)
+
+नियम:
+१. कुनै पनि उपदफा वा खण्ड नछोड्नुहोस्; सम्पूर्ण कागजातको सुरुदेखि अन्त्यसम्मका प्रावधानहरू समेट्नुहोस्।
+२. सबै दफा, उपदफा र पृष्ठ संख्या नेपाली देवनागरी (०-९) र सरल नेपाली कानुनी भाषामा लेख्नुहोस्।${extraLine}`;
+    }
+
     return `“${docLabel}” कानुनी दस्तावेजको विस्तृत र सरल नेपाली सारांश तयार पार्नुहोस्।
 
 ${folderLine}
@@ -117,7 +137,7 @@ ${sourceLine}
 निम्न खण्डहरू समावेश गर्नुहोस्:
 १. दस्तावेजको मूल उद्देश्य र लागू हुने क्षेत्र
 २. मुख्य बुँदाहरू (८ देखि १२ बुँदामा)
-३. महत्वपूर्ण दफा/धारा/नियम र तिनको व्याख्या
+३. महत्वपूर्ण दफा/धारा/नियम र तिनका उपदफा (१), (२)... सहितको व्याख्या
 ४. कार्यालय प्रमुख, कर्मचारी वा नागरिकले पालना गर्नुपर्ने समयसीमा र अनिवार्य कर्तव्यहरू
 ५. अनुसूचीहरूको संक्षिप्त विवरण${extraLine}`;
   }, [target, preset, extraNote]);
@@ -300,7 +320,7 @@ ${sourceLine}
           {activeTab === 'prompt' ? (
             <>
               {/* Prompt Type Selector */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <button
                   type="button"
                   onClick={() => setPreset('ten_col')}
@@ -316,6 +336,24 @@ ${sourceLine}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     मास्टर तालिका र फोल्डरमा सिधै Import गर्न मिल्ने JSON
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPreset('subclause_summary')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    preset === 'subclause_summary'
+                      ? 'border-rose-500 bg-rose-50 text-rose-950 shadow-2xs'
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div className="font-bold text-xs flex items-center gap-1.5">
+                    <ListTree className="w-4 h-4 text-rose-600" />
+                    <span>उपदफा सहितको सारांश</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    प्रत्येक दफा, उपदफा (१)(२)(३), खण्ड (क)(ख) र परन्तुकको विवरण
                   </div>
                 </button>
 

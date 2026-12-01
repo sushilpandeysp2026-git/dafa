@@ -1,32 +1,8 @@
 {
-  "cleanUrls": true,
-  "headers": [
+  "crons": [
     {
-      "source": "/(.*)",
-      "headers": [
-        {
-          "key": "Cross-Origin-Opener-Policy",
-          "value": "same-origin-allow-popups"
-        }
-      ]
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/api/pdf-proxy",
-      "destination": "/api/pdf-proxy"
-    },
-    {
-      "source": "/api/summaries",
-      "destination": "/api/summaries"
-    },
-    {
-      "source": "/api/admins",
-      "destination": "/api/admins"
-    },
-    {
-      "source": "/((?!api/|assets/|pdfs/|favicon\\.ico).*)*",
-      "destination": "/index.html"
+      "path": "/api/daily-backup",
+      "schedule": "0 0 * * *"
     }
   ]
 }

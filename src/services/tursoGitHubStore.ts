@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { createClient, type Client, type InStatement } from '@libsql/client';
@@ -8,6 +9,8 @@ import {
 import type {
   ApprovedRepoDocumentEntry,
   DafaSummaryItem,
+  LegalRow,
+  PdfSubmissionRecord,
   PdfSummaryLanguage,
   PdfSummaryMode,
   PdfSummarySectionItem,
@@ -58,6 +61,8 @@ let cachedClientKey = '';
 let schemaInitialized = false;
 let schemaInitPromise: Promise<void> | null = null;
 
+import { fileURLToPath } from 'url';
+
 function readFirebaseConfigSafe(): {
   apiKey?: string;
   projectId?: string;
@@ -71,13 +76,19 @@ function readFirebaseConfigSafe(): {
     process.env.FIREBASE_PROJECT_ID ||
     process.env.VITE_FIREBASE_PROJECT_ID ||
     '';
+  const envDbId =
+    process.env.FIREBASE_FIRESTORE_DATABASE_ID ||
+    process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+    '';
   if (envApiKey) {
     return {
       apiKey: envApiKey.trim(),
       projectId: envProjectId.trim() || undefined,
+      firestoreDatabaseId: envDbId.trim() || undefined,
     };
   }
   const candidates = [
+    fileURLToPath(new URL('../../firebase-applet-config.json', import.meta.url)),
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
     path.resolve(import.meta.dirname, '../../firebase-applet-config.json'),
   ];
@@ -114,14 +125,11 @@ export function isSingleOwnerMatch(email: string, uid: string): boolean {
   const cleanUid = String(uid || '').trim();
   if (!cleanEmail && !cleanUid) return false;
 
-  if (ownerEmail && ownerUid) {
-    return cleanEmail === ownerEmail && cleanUid === ownerUid;
+  if (ownerEmail && cleanEmail === ownerEmail) {
+    return true;
   }
-  if (ownerEmail) {
-    return cleanEmail === ownerEmail;
-  }
-  if (ownerUid) {
-    return cleanUid === ownerUid;
+  if (ownerUid && cleanUid === ownerUid) {
+    return true;
   }
   return false;
 }
@@ -274,6 +282,43 @@ export async function ensureTursoSchema(): Promise<Client> {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS user_gemini_keys (
+        uid TEXT PRIMARY KEY NOT NULL,
+        email TEXT NOT NULL DEFAULT '',
+        encrypted_key TEXT NOT NULL,
+        key_hint TEXT NOT NULL DEFAULT '',
+        preferred_model TEXT NOT NULL DEFAULT '',
+        preferred_vertexai INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_user_gemini_keys_email ON user_gemini_keys(email)`,
+      `CREATE TABLE IF NOT EXISTS pdf_submissions (
+        submission_id TEXT PRIMARY KEY NOT NULL,
+        staging_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        submitted_by_uid TEXT NOT NULL DEFAULT '',
+        target_pdf_path TEXT NOT NULL DEFAULT '',
+        record_json TEXT NOT NULL,
+        screenshot_base64 TEXT NOT NULL DEFAULT '',
+        screenshot_mime TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_pdf_submissions_staging ON pdf_submissions(staging_id)`,
+      `CREATE TABLE IF NOT EXISTS custom_legal_rows (
+        row_key TEXT PRIMARY KEY NOT NULL,
+        pdf_path TEXT NOT NULL,
+        order_index INTEGER NOT NULL DEFAULT 0,
+        row_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_custom_legal_rows_path ON custom_legal_rows(pdf_path)`,
+      `CREATE TABLE IF NOT EXISTS app_kv_state (
+        kv_key TEXT PRIMARY KEY NOT NULL,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
     ];
     for (const stmt of statements) {
       await client.execute(stmt);
@@ -422,11 +467,33 @@ export async function verifyFirebaseTokenAndResolveRole(
 // GitHub Sync Helpers (data/admins.json & data/summaries.json)
 // ============================================================================
 
+function mirrorJsonToLocalAndPublic(repoRelPath: string, serializedJson: string): void {
+  try {
+    const localPath = path.resolve(process.cwd(), repoRelPath);
+    fs.mkdirSync(path.dirname(localPath), { recursive: true });
+    fs.writeFileSync(localPath, serializedJson, 'utf8');
+  } catch {
+    // Read-only filesystem on Vercel serverless is expected
+  }
+  if (repoRelPath === 'data/summaries.json' || repoRelPath === 'data/pdfs.json') {
+    try {
+      const publicPath = path.resolve(process.cwd(), 'public', repoRelPath);
+      fs.mkdirSync(path.dirname(publicPath), { recursive: true });
+      fs.writeFileSync(publicPath, serializedJson, 'utf8');
+    } catch {
+      // Read-only filesystem on Vercel serverless is expected
+    }
+  }
+}
+
 async function commitJsonFileToGitHub(
   repoRelPath: string,
   payload: unknown,
   commitMessage: string
 ): Promise<GitHubSyncResult> {
+  const serializedJson = `${JSON.stringify(payload, null, 2)}\n`;
+  mirrorJsonToLocalAndPublic(repoRelPath, serializedJson);
+
   const { repo, branch } = getGitHubDataRepoConfig();
   const { token } = resolveGitHubToken();
   if (!token) {
@@ -526,38 +593,57 @@ async function commitJsonFileToGitHub(
 async function readFallbackJsonFromGitHubOrLocal<T>(
   repoRelPath: string
 ): Promise<T | null> {
+  const { repo, branch } = getGitHubDataRepoConfig();
+  const { token } = resolveGitHubToken();
+  const encodedPath = repoRelPath
+    .split('/')
+    .filter(Boolean)
+    .map(s => encodeURIComponent(s))
+    .join('/');
+
   try {
-    const localPath = path.resolve(process.cwd(), repoRelPath);
-    if (fs.existsSync(localPath)) {
-      return JSON.parse(fs.readFileSync(localPath, 'utf8')) as T;
+    const apiUrl = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
+    const res = await fetchGitHubWithSmartAuth(apiUrl, { tokenOverride: token || undefined });
+    if (res.ok) {
+      const json = (await res.json()) as any;
+      if (json?.content) {
+        const decoded = Buffer.from(String(json.content).replace(/\s+/g, ''), 'base64').toString('utf8');
+        return JSON.parse(decoded) as T;
+      }
+      if (json?.download_url) {
+        const rawRes = await fetch(String(json.download_url));
+        if (rawRes.ok) return (await rawRes.json()) as T;
+      }
+    }
+  } catch {
+    // fall through to raw.githubusercontent or local disk
+  }
+
+  try {
+    const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${encodedPath}`;
+    const rawRes = await fetch(rawUrl, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (rawRes.ok) {
+      return (await rawRes.json()) as T;
     }
   } catch {
     // ignore
   }
 
   try {
-    const { repo, branch } = getGitHubDataRepoConfig();
-    const { token } = resolveGitHubToken();
-    const encodedPath = repoRelPath
-      .split('/')
-      .filter(Boolean)
-      .map(s => encodeURIComponent(s))
-      .join('/');
-    const apiUrl = `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
-    const res = await fetchGitHubWithSmartAuth(apiUrl, { tokenOverride: token || undefined });
-    if (!res.ok) return null;
-    const json = (await res.json()) as any;
-    if (json?.content) {
-      const decoded = Buffer.from(String(json.content).replace(/\s+/g, ''), 'base64').toString('utf8');
-      return JSON.parse(decoded) as T;
+    const localPath = path.resolve(process.cwd(), repoRelPath);
+    if (fs.existsSync(localPath)) {
+      return JSON.parse(fs.readFileSync(localPath, 'utf8')) as T;
     }
-    if (json?.download_url) {
-      const rawRes = await fetch(String(json.download_url));
-      if (rawRes.ok) return (await rawRes.json()) as T;
+    const publicPath = path.resolve(process.cwd(), 'public', repoRelPath);
+    if (fs.existsSync(publicPath)) {
+      return JSON.parse(fs.readFileSync(publicPath, 'utf8')) as T;
     }
   } catch {
     // ignore
   }
+
   return null;
 }
 
@@ -824,12 +910,70 @@ function rowToPdfMetadata(row: Record<string, any>): TursoPdfMetadataRecord {
   };
 }
 
+async function readSummariesFallbackFromGitHub(options: {
+  type: 'all' | 'pdf' | 'dafa' | 'metadata';
+  docId?: string;
+  pdfPath?: string;
+  tursoConfigured: boolean;
+}): Promise<{
+  tursoConfigured: boolean;
+  source: 'github';
+  fallbackUsed: boolean;
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfMetadata: TursoPdfMetadataRecord[];
+}> {
+  const { type, docId, pdfPath, tursoConfigured } = options;
+  const [summariesFallback, pdfsFallback] = await Promise.all([
+    readFallbackJsonFromGitHubOrLocal<{
+      pdfSummaries?: StoredPdfSummaryRecord[];
+      dafaSummaries?: StoredDafaSummaryRecord[];
+      pdfMetadata?: TursoPdfMetadataRecord[];
+    }>('data/summaries.json'),
+    type === 'all' || type === 'metadata'
+      ? readFallbackJsonFromGitHubOrLocal<{
+          pdfs?: TursoPdfMetadataRecord[];
+        }>('data/pdfs.json')
+      : Promise.resolve(null),
+  ]);
+
+  let pdfs = Array.isArray(summariesFallback?.pdfSummaries) ? summariesFallback.pdfSummaries : [];
+  let dafas = Array.isArray(summariesFallback?.dafaSummaries) ? summariesFallback.dafaSummaries : [];
+  let metas =
+    Array.isArray(pdfsFallback?.pdfs) && pdfsFallback.pdfs.length > 0
+      ? pdfsFallback.pdfs
+      : Array.isArray(summariesFallback?.pdfMetadata)
+        ? summariesFallback.pdfMetadata
+        : [];
+
+  if (docId) {
+    pdfs = pdfs.filter(p => p.docId === docId);
+    dafas = dafas.filter(d => d.docId === docId);
+  }
+  if (pdfPath) {
+    pdfs = pdfs.filter(p => p.pdfPath === pdfPath);
+    dafas = dafas.filter(d => d.pdfPath === pdfPath);
+    metas = metas.filter(m => m.path === pdfPath);
+  }
+
+  return {
+    tursoConfigured,
+    source: 'github',
+    fallbackUsed: true,
+    pdfSummaries: type === 'dafa' || type === 'metadata' ? [] : pdfs,
+    dafaSummaries: type === 'pdf' || type === 'metadata' ? [] : dafas,
+    pdfMetadata: type === 'pdf' || type === 'dafa' ? [] : metas,
+  };
+}
+
 export async function readAllSummariesFromTurso(options?: {
   type?: 'all' | 'pdf' | 'dafa' | 'metadata';
   docId?: string;
   pdfPath?: string;
 }): Promise<{
   tursoConfigured: boolean;
+  source: 'turso' | 'github';
+  fallbackUsed: boolean;
   pdfSummaries: StoredPdfSummaryRecord[];
   dafaSummaries: StoredDafaSummaryRecord[];
   pdfMetadata: TursoPdfMetadataRecord[];
@@ -839,82 +983,77 @@ export async function readAllSummariesFromTurso(options?: {
   const pdfPath = String(options?.pdfPath || '').trim();
 
   if (!isTursoConfigured()) {
-    const fallback = await readFallbackJsonFromGitHubOrLocal<{
-      pdfSummaries?: StoredPdfSummaryRecord[];
-      dafaSummaries?: StoredDafaSummaryRecord[];
-      pdfMetadata?: TursoPdfMetadataRecord[];
-    }>('data/summaries.json');
-    let pdfs = Array.isArray(fallback?.pdfSummaries) ? fallback.pdfSummaries : [];
-    let dafas = Array.isArray(fallback?.dafaSummaries) ? fallback.dafaSummaries : [];
-    let metas = Array.isArray(fallback?.pdfMetadata) ? fallback.pdfMetadata : [];
-    if (docId) {
-      pdfs = pdfs.filter(p => p.docId === docId);
-      dafas = dafas.filter(d => d.docId === docId);
-    }
-    if (pdfPath) {
-      pdfs = pdfs.filter(p => p.pdfPath === pdfPath);
-      dafas = dafas.filter(d => d.pdfPath === pdfPath);
-      metas = metas.filter(m => m.path === pdfPath);
-    }
-    return {
+    return readSummariesFallbackFromGitHub({
+      type,
+      docId,
+      pdfPath,
       tursoConfigured: false,
-      pdfSummaries: type === 'dafa' || type === 'metadata' ? [] : pdfs,
-      dafaSummaries: type === 'pdf' || type === 'metadata' ? [] : dafas,
-      pdfMetadata: type === 'pdf' || type === 'dafa' ? [] : metas,
+    });
+  }
+
+  try {
+    const client = await ensureTursoSchema();
+    let pdfSummaries: StoredPdfSummaryRecord[] = [];
+    let dafaSummaries: StoredDafaSummaryRecord[] = [];
+    let pdfMetadata: TursoPdfMetadataRecord[] = [];
+
+    if (type === 'all' || type === 'pdf') {
+      const rs = docId
+        ? await client.execute({
+            sql: `SELECT * FROM pdf_summaries WHERE doc_id = ? LIMIT 1`,
+            args: [docId],
+          })
+        : pdfPath
+          ? await client.execute({
+              sql: `SELECT * FROM pdf_summaries WHERE pdf_path = ?`,
+              args: [pdfPath],
+            })
+          : await client.execute(`SELECT * FROM pdf_summaries WHERE is_public = 1`);
+      pdfSummaries = rs.rows.map(r => rowToStoredPdfSummary(r as Record<string, any>));
+    }
+
+    if (type === 'all' || type === 'dafa') {
+      const rs = docId
+        ? await client.execute({
+            sql: `SELECT * FROM dafa_summaries WHERE doc_id = ? LIMIT 1`,
+            args: [docId],
+          })
+        : pdfPath
+          ? await client.execute({
+              sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ?`,
+              args: [pdfPath],
+            })
+          : await client.execute(`SELECT * FROM dafa_summaries WHERE is_public = 1`);
+      dafaSummaries = rs.rows.map(r => rowToStoredDafaSummary(r as Record<string, any>));
+    }
+
+    if (type === 'all' || type === 'metadata') {
+      const rs = pdfPath
+        ? await client.execute({
+            sql: `SELECT * FROM pdf_metadata WHERE path = ? LIMIT 1`,
+            args: [pdfPath],
+          })
+        : await client.execute(`SELECT * FROM pdf_metadata`);
+      pdfMetadata = rs.rows.map(r => rowToPdfMetadata(r as Record<string, any>));
+    }
+
+    return {
+      tursoConfigured: true,
+      source: 'turso',
+      fallbackUsed: false,
+      pdfSummaries,
+      dafaSummaries,
+      pdfMetadata,
     };
+  } catch (err) {
+    console.warn('[Turso read failed, falling back to GitHub data/*.json]', err);
+    return readSummariesFallbackFromGitHub({
+      type,
+      docId,
+      pdfPath,
+      tursoConfigured: true,
+    });
   }
-
-  const client = await ensureTursoSchema();
-  let pdfSummaries: StoredPdfSummaryRecord[] = [];
-  let dafaSummaries: StoredDafaSummaryRecord[] = [];
-  let pdfMetadata: TursoPdfMetadataRecord[] = [];
-
-  if (type === 'all' || type === 'pdf') {
-    const rs = docId
-      ? await client.execute({
-          sql: `SELECT * FROM pdf_summaries WHERE doc_id = ? LIMIT 1`,
-          args: [docId],
-        })
-      : pdfPath
-        ? await client.execute({
-            sql: `SELECT * FROM pdf_summaries WHERE pdf_path = ?`,
-            args: [pdfPath],
-          })
-        : await client.execute(`SELECT * FROM pdf_summaries WHERE is_public = 1`);
-    pdfSummaries = rs.rows.map(r => rowToStoredPdfSummary(r as Record<string, any>));
-  }
-
-  if (type === 'all' || type === 'dafa') {
-    const rs = docId
-      ? await client.execute({
-          sql: `SELECT * FROM dafa_summaries WHERE doc_id = ? LIMIT 1`,
-          args: [docId],
-        })
-      : pdfPath
-        ? await client.execute({
-            sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ?`,
-            args: [pdfPath],
-          })
-        : await client.execute(`SELECT * FROM dafa_summaries WHERE is_public = 1`);
-    dafaSummaries = rs.rows.map(r => rowToStoredDafaSummary(r as Record<string, any>));
-  }
-
-  if (type === 'all' || type === 'metadata') {
-    const rs = pdfPath
-      ? await client.execute({
-          sql: `SELECT * FROM pdf_metadata WHERE path = ? LIMIT 1`,
-          args: [pdfPath],
-        })
-      : await client.execute(`SELECT * FROM pdf_metadata`);
-    pdfMetadata = rs.rows.map(r => rowToPdfMetadata(r as Record<string, any>));
-  }
-
-  return {
-    tursoConfigured: true,
-    pdfSummaries,
-    dafaSummaries,
-    pdfMetadata,
-  };
 }
 
 export async function syncSummariesToGitHub(
@@ -932,6 +1071,25 @@ export async function syncSummariesToGitHub(
       pdfSummaries: all.pdfSummaries,
       dafaSummaries: all.dafaSummaries,
       pdfMetadata: all.pdfMetadata,
+    },
+    commitMessage
+  );
+}
+
+export async function syncPdfsToGitHub(
+  commitMessage = 'Sync PDFs catalog metadata to data/pdfs.json'
+): Promise<GitHubSyncResult> {
+  const all = await readAllSummariesFromTurso({ type: 'metadata' });
+  const { repo, branch } = getGitHubDataRepoConfig();
+  return commitJsonFileToGitHub(
+    'data/pdfs.json',
+    {
+      updatedAt: new Date().toISOString(),
+      source: 'Turso LibSQL + Nepal Legal Portal',
+      repo,
+      branch,
+      totalPdfs: all.pdfMetadata.length,
+      pdfs: all.pdfMetadata,
     },
     commitMessage
   );
@@ -967,6 +1125,7 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
   savedDafas: StoredDafaSummaryRecord[];
   savedMetadata: TursoPdfMetadataRecord[];
   githubSync?: GitHubSyncResult;
+  pdfsGithubSync?: GitHubSyncResult;
 }> {
   const client = await ensureTursoSchema();
   const nowIso = new Date().toISOString();
@@ -1259,11 +1418,18 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
   }
 
   let githubSync: GitHubSyncResult | undefined;
+  let pdfsGithubSync: GitHubSyncResult | undefined;
   if (!params.skipGitHubSync && allStmts.length > 0) {
     githubSync = await syncSummariesToGitHub(
       params.commitMessage ||
         `Update data/summaries.json (PDF: ${savedPdfs.length}, Dafa: ${savedDafas.length}, Meta: ${savedMetadata.length})`
     );
+    if (savedMetadata.length > 0) {
+      pdfsGithubSync = await syncPdfsToGitHub(
+        params.commitMessage ||
+          `Update data/pdfs.json (${savedMetadata.length} PDF metadata entries)`
+      );
+    }
   }
 
   return {
@@ -1274,6 +1440,7 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
     savedDafas,
     savedMetadata,
     githubSync,
+    pdfsGithubSync,
   };
 }
 
@@ -1284,6 +1451,7 @@ export async function deleteSummaryOrMetadataFromTursoAndGitHub(params: {
 }): Promise<{
   deletedCount: number;
   githubSync: GitHubSyncResult;
+  pdfsGithubSync?: GitHubSyncResult;
 }> {
   const client = await ensureTursoSchema();
   const docId = clampStr(params.docId, 128);
@@ -1329,6 +1497,651 @@ export async function deleteSummaryOrMetadataFromTursoAndGitHub(params: {
   const githubSync = await syncSummariesToGitHub(
     `Delete ${params.targetType} (${docId || pdfPath}) from data/summaries.json`
   );
+  let pdfsGithubSync: GitHubSyncResult | undefined;
+  if (params.targetType === 'metadata' || params.targetType === 'pdf_all') {
+    pdfsGithubSync = await syncPdfsToGitHub(
+      `Delete ${params.targetType} (${pdfPath}) from data/pdfs.json`
+    );
+  }
 
-  return { deletedCount, githubSync };
+  return { deletedCount, githubSync, pdfsGithubSync };
+}
+
+// ---------------------------------------------------------------------------
+// Daily Automated Backup (Turso + Firestore Public Snapshot -> GitHub Backups)
+// ---------------------------------------------------------------------------
+
+function decodeFirestoreRestValue(val: any): any {
+  if (!val || typeof val !== 'object') return null;
+  if ('stringValue' in val) return String(val.stringValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('timestampValue' in val) return String(val.timestampValue);
+  if ('nullValue' in val) return null;
+  if ('arrayValue' in val) {
+    const arr = Array.isArray(val.arrayValue?.values) ? val.arrayValue.values : [];
+    return arr.map(decodeFirestoreRestValue);
+  }
+  if ('mapValue' in val) {
+    const fields = val.mapValue?.fields || {};
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFirestoreRestValue(v);
+    }
+    return out;
+  }
+  return null;
+}
+
+async function fetchPublicFirestoreCollectionRest(
+  projectId: string,
+  databaseId: string,
+  apiKey: string,
+  collectionName: string
+): Promise<Array<Record<string, any>>> {
+  const docs: Array<Record<string, any>> = [];
+  let pageToken = '';
+  for (let page = 0; page < 15; page++) {
+    const qs = new URLSearchParams({ pageSize: '300', key: apiKey });
+    if (pageToken) qs.set('pageToken', pageToken);
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents/${encodeURIComponent(
+      collectionName
+    )}?${qs.toString()}`;
+    const res = await fetch(url);
+    if (!res.ok) break;
+    const json = (await res.json()) as any;
+    const items = Array.isArray(json?.documents) ? json.documents : [];
+    for (const item of items) {
+      const fields = item?.fields || {};
+      const parsed: Record<string, any> = {};
+      for (const [k, v] of Object.entries(fields)) {
+        parsed[k] = decodeFirestoreRestValue(v);
+      }
+      const docId = String(item?.name || '').split('/').pop() || '';
+      if (docId && !parsed.docId) parsed.docId = docId;
+      docs.push(parsed);
+    }
+    pageToken = String(json?.nextPageToken || '');
+    if (!pageToken) break;
+  }
+  return docs;
+}
+
+export async function runDailyBackupToGitHub(actorLabel = 'vercel-cron'): Promise<{
+  backedUpAt: string;
+  dateStr: string;
+  syncedFirestoreExtras: { pdfCount: number; dafaCount: number };
+  counts: {
+    pdfSummaries: number;
+    dafaSummaries: number;
+    pdfMetadata: number;
+    admins: number;
+  };
+  files: GitHubSyncResult[];
+}> {
+  const now = new Date();
+  const backedUpAt = now.toISOString();
+  const dateStr = backedUpAt.slice(0, 10);
+
+  let tursoData = await readAllSummariesFromTurso({ type: 'all' });
+  let admins = await listAdminsFromTurso().catch(() => [] as TursoAdminEntry[]);
+
+  let extraPdfCount = 0;
+  let extraDafaCount = 0;
+
+  // Best-effort read of any public Firestore records not yet synced into Turso
+  try {
+    const cfg = readFirebaseConfigSafe();
+    if (cfg.projectId && cfg.firestoreDatabaseId && cfg.apiKey) {
+      const [fsPdfs, fsDafas] = await Promise.all([
+        fetchPublicFirestoreCollectionRest(
+          cfg.projectId,
+          cfg.firestoreDatabaseId,
+          cfg.apiKey,
+          'pdf_summaries'
+        ),
+        fetchPublicFirestoreCollectionRest(
+          cfg.projectId,
+          cfg.firestoreDatabaseId,
+          cfg.apiKey,
+          'dafa_summaries'
+        ),
+      ]);
+
+      const existingPdfIds = new Set(tursoData.pdfSummaries.map(p => p.docId));
+      const existingDafaIds = new Set(tursoData.dafaSummaries.map(d => d.docId));
+      const missingPdfs = fsPdfs.filter(p => p.docId && !existingPdfIds.has(String(p.docId)));
+      const missingDafas = fsDafas.filter(d => d.docId && !existingDafaIds.has(String(d.docId)));
+
+      if ((missingPdfs.length > 0 || missingDafas.length > 0) && isTursoConfigured()) {
+        await upsertSummariesAndMetadataToTursoAndGitHub({
+          actorUid: 'daily-backup-cron',
+          pdfSummaries: missingPdfs,
+          dafaSummaries: missingDafas,
+          skipGitHubSync: true,
+        });
+        extraPdfCount = missingPdfs.length;
+        extraDafaCount = missingDafas.length;
+        tursoData = await readAllSummariesFromTurso({ type: 'all' });
+      }
+    }
+  } catch {
+    // Non-fatal: Firestore quota or rules denial never blocks Turso -> GitHub backup
+  }
+
+  const [submissions, customLegalRows] = await Promise.all([
+    listPdfSubmissionsFromTurso().catch(() => [] as PdfSubmissionRecord[]),
+    listCustomLegalRowsFromTurso().catch(() => [] as LegalRow[]),
+  ]);
+
+  const { ownerEmail } = getOwnerConfig();
+  const { repo, branch } = getGitHubDataRepoConfig();
+  const snapshotPayload = {
+    backedUpAt,
+    dateStr,
+    actor: actorLabel,
+    repo,
+    branch,
+    tursoConfigured: isTursoConfigured(),
+    ownerEmail,
+    counts: {
+      pdfSummaries: tursoData.pdfSummaries.length,
+      dafaSummaries: tursoData.dafaSummaries.length,
+      pdfMetadata: tursoData.pdfMetadata.length,
+      admins: admins.length,
+      submissions: submissions.length,
+      customLegalRows: customLegalRows.length,
+    },
+    admins,
+    pdfSummaries: tursoData.pdfSummaries,
+    dafaSummaries: tursoData.dafaSummaries,
+    pdfMetadata: tursoData.pdfMetadata,
+    submissions,
+    customLegalRows,
+  };
+
+  const latestSync = await commitJsonFileToGitHub(
+    'backups/daily-backup.json',
+    snapshotPayload,
+    `Daily automated backup (${dateStr}) via ${actorLabel}`
+  );
+  const datedSync = await commitJsonFileToGitHub(
+    `backups/daily/${dateStr}-backup.json`,
+    snapshotPayload,
+    `Daily snapshot ${dateStr} via ${actorLabel}`
+  );
+  const summariesSync = await syncSummariesToGitHub(
+    `Daily backup refresh data/summaries.json (${dateStr})`
+  );
+  const pdfsSync = await syncPdfsToGitHub(
+    `Daily backup refresh data/pdfs.json (${dateStr})`
+  );
+
+  return {
+    backedUpAt,
+    dateStr,
+    syncedFirestoreExtras: { pdfCount: extraPdfCount, dafaCount: extraDafaCount },
+    counts: snapshotPayload.counts,
+    files: [latestSync, datedSync, summariesSync, pdfsSync],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Operational Portal State in Turso (app_kv_state, pdf_submissions, custom_legal_rows)
+// ---------------------------------------------------------------------------
+
+export async function getAppKvStateFromTurso<T = unknown>(kvKey: string): Promise<T | null> {
+  if (!isTursoConfigured()) return null;
+  try {
+    const client = await ensureTursoSchema();
+    const rs = await client.execute({
+      sql: `SELECT value_json FROM app_kv_state WHERE kv_key = ? LIMIT 1`,
+      args: [clampStr(kvKey, 128)],
+    });
+    const row = rs.rows[0];
+    if (!row || !row.value_json) return null;
+    return JSON.parse(String(row.value_json)) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function setAppKvStateInTurso(kvKey: string, value: unknown): Promise<void> {
+  if (!isTursoConfigured()) return;
+  const client = await ensureTursoSchema();
+  const nowIso = new Date().toISOString();
+  await client.execute({
+    sql: `INSERT INTO app_kv_state (kv_key, value_json, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT(kv_key) DO UPDATE SET
+            value_json = excluded.value_json,
+            updated_at = excluded.updated_at`,
+    args: [clampStr(kvKey, 128), JSON.stringify(value), nowIso],
+  });
+}
+
+export async function listPdfSubmissionsFromTurso(): Promise<PdfSubmissionRecord[]> {
+  if (!isTursoConfigured()) return [];
+  try {
+    const client = await ensureTursoSchema();
+    const rs = await client.execute(
+      `SELECT record_json FROM pdf_submissions ORDER BY created_at DESC`
+    );
+    const out: PdfSubmissionRecord[] = [];
+    for (const row of rs.rows) {
+      try {
+        const parsed = JSON.parse(String(row.record_json || '')) as PdfSubmissionRecord;
+        if (parsed && parsed.submissionId) out.push(parsed);
+      } catch {
+        // ignore malformed row
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertPdfSubmissionInTurso(
+  record: PdfSubmissionRecord,
+  screenshotBase64?: string,
+  screenshotMime?: string
+): Promise<void> {
+  if (!isTursoConfigured()) return;
+  const client = await ensureTursoSchema();
+  const nowIso = new Date().toISOString();
+  const hasNewShot = Boolean(screenshotBase64 && screenshotBase64.length > 0);
+  await client.execute({
+    sql: `INSERT INTO pdf_submissions (
+            submission_id, staging_id, status, submitted_by_uid, target_pdf_path,
+            record_json, screenshot_base64, screenshot_mime, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(submission_id) DO UPDATE SET
+            staging_id = excluded.staging_id,
+            status = excluded.status,
+            submitted_by_uid = excluded.submitted_by_uid,
+            target_pdf_path = excluded.target_pdf_path,
+            record_json = excluded.record_json,
+            screenshot_base64 = CASE WHEN excluded.screenshot_base64 != '' THEN excluded.screenshot_base64 ELSE pdf_submissions.screenshot_base64 END,
+            screenshot_mime = CASE WHEN excluded.screenshot_mime != '' THEN excluded.screenshot_mime ELSE pdf_submissions.screenshot_mime END,
+            updated_at = excluded.updated_at`,
+    args: [
+      clampStr(record.submissionId, 128),
+      clampStr(record.stagingId, 128),
+      clampStr(record.status, 30),
+      clampStr(record.submittedByUid, 128),
+      clampStr(record.targetPdfPath, 500),
+      JSON.stringify(record),
+      hasNewShot ? String(screenshotBase64) : '',
+      hasNewShot ? clampStr(screenshotMime || record.headingScreenshotMime || 'image/png', 60) : '',
+      clampStr(record.createdAt || nowIso, 64),
+      clampStr(record.updatedAt || nowIso, 64),
+    ],
+  });
+}
+
+export async function getPdfSubmissionScreenshotFromTurso(
+  stagingId: string
+): Promise<{ buffer: Buffer; mime: string } | null> {
+  if (!isTursoConfigured()) return null;
+  try {
+    const client = await ensureTursoSchema();
+    const rs = await client.execute({
+      sql: `SELECT screenshot_base64, screenshot_mime FROM pdf_submissions WHERE staging_id = ? LIMIT 1`,
+      args: [clampStr(stagingId, 128)],
+    });
+    const row = rs.rows[0];
+    const b64 = String(row?.screenshot_base64 || '').trim();
+    if (!b64) return null;
+    return {
+      buffer: Buffer.from(b64, 'base64'),
+      mime: String(row?.screenshot_mime || 'image/png'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function listCustomLegalRowsFromTurso(): Promise<LegalRow[]> {
+  if (!isTursoConfigured()) return [];
+  try {
+    const client = await ensureTursoSchema();
+    const rs = await client.execute(
+      `SELECT row_json FROM custom_legal_rows ORDER BY pdf_path ASC, order_index ASC`
+    );
+    const out: LegalRow[] = [];
+    for (const row of rs.rows) {
+      try {
+        const parsed = JSON.parse(String(row.row_json || '')) as LegalRow;
+        if (parsed && parsed.pdf_path) out.push(parsed);
+      } catch {
+        // ignore malformed row
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function replaceCustomLegalRowsForPdfInTurso(
+  pdfPath: string,
+  rows: LegalRow[]
+): Promise<void> {
+  if (!isTursoConfigured()) return;
+  const client = await ensureTursoSchema();
+  const cleanPath = clampStr(pdfPath, 500);
+  const nowIso = new Date().toISOString();
+
+  await client.execute({
+    sql: `DELETE FROM custom_legal_rows WHERE pdf_path = ?`,
+    args: [cleanPath],
+  });
+
+  if (rows.length === 0) return;
+
+  const stmts: InStatement[] = rows.map((r, idx) => {
+    const orderIdx = typeof r.order_index === 'number' ? r.order_index : idx + 1;
+    const rawKey = `${cleanPath}::${idx}::${r.section_id || ''}::${r.anusuchi_id || ''}`;
+    const rowKey = crypto.createHash('sha1').update(rawKey).digest('hex');
+    return {
+      sql: `INSERT INTO custom_legal_rows (row_key, pdf_path, order_index, row_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(row_key) DO UPDATE SET
+              order_index = excluded.order_index,
+              row_json = excluded.row_json,
+              updated_at = excluded.updated_at`,
+      args: [rowKey, cleanPath, orderIdx, JSON.stringify(r), nowIso],
+    };
+  });
+
+  const CHUNK_SIZE = 80;
+  for (let i = 0; i < stmts.length; i += CHUNK_SIZE) {
+    await client.batch(stmts.slice(i, i + CHUNK_SIZE), 'write');
+  }
+}
+
+export async function deleteCustomLegalRowsForPdfInTurso(pdfPath: string): Promise<void> {
+  if (!isTursoConfigured()) return;
+  const client = await ensureTursoSchema();
+  await client.execute({
+    sql: `DELETE FROM custom_legal_rows WHERE pdf_path = ?`,
+    args: [clampStr(pdfPath, 500)],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Per-User Encrypted Personal Gemini Key Store (Turso + Local Fallback)
+// ---------------------------------------------------------------------------
+
+export interface UserGeminiKeyStatus {
+  hasKey: boolean;
+  keyHint: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
+}
+
+export interface UserSavedGeminiKeySecret {
+  apiKey: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
+}
+
+interface LocalUserGeminiKeyRecord {
+  uid: string;
+  email: string;
+  encryptedKey: string;
+  keyHint: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const LOCAL_USER_KEYS_FILE = path.resolve(
+  process.cwd(),
+  'submissions_pending',
+  'user_gemini_keys.json'
+);
+
+function deriveUserKeyCipherSecret(): Buffer {
+  const cfg = readFirebaseConfigSafe();
+  const seed =
+    process.env.GEMINI_KEY_ENCRYPTION_SECRET ||
+    process.env.TURSO_AUTH_TOKEN ||
+    process.env.GITHUB_TOKEN ||
+    cfg.apiKey ||
+    'nepal-legal-portal-user-gemini-key-v1';
+  return crypto.createHash('sha256').update(String(seed)).digest();
+}
+
+function encryptUserApiKey(plainKey: string): string {
+  const secret = deriveUserKeyCipherSecret();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', secret, iv);
+  const encrypted = Buffer.concat([cipher.update(plainKey, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64')}.${tag.toString('base64')}.${encrypted.toString('base64')}`;
+}
+
+function decryptUserApiKey(payload: string): string {
+  const parts = String(payload || '').split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const iv = Buffer.from(parts[0], 'base64');
+    const tag = Buffer.from(parts[1], 'base64');
+    const encrypted = Buffer.from(parts[2], 'base64');
+    const secret = deriveUserKeyCipherSecret();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', secret, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+function buildKeyHint(apiKey: string): string {
+  const clean = apiKey.trim();
+  if (clean.length <= 10) return '••••';
+  return `${clean.slice(0, 6)}••••${clean.slice(-4)}`;
+}
+
+function readLocalUserKeysMap(): Record<string, LocalUserGeminiKeyRecord> {
+  try {
+    if (!fs.existsSync(LOCAL_USER_KEYS_FILE)) return {};
+    const parsed = JSON.parse(fs.readFileSync(LOCAL_USER_KEYS_FILE, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalUserKeysMap(map: Record<string, LocalUserGeminiKeyRecord>): void {
+  try {
+    fs.mkdirSync(path.dirname(LOCAL_USER_KEYS_FILE), { recursive: true });
+    fs.writeFileSync(LOCAL_USER_KEYS_FILE, JSON.stringify(map, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors in serverless environments
+  }
+}
+
+export async function getUserGeminiKeyStatus(
+  uid: string,
+  email: string
+): Promise<UserGeminiKeyStatus> {
+  const cleanUid = clampStr(uid, 128);
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanUid && !cleanEmail) {
+    return { hasKey: false, keyHint: '' };
+  }
+
+  if (isTursoConfigured()) {
+    const client = await ensureTursoSchema();
+    const rs = await client.execute({
+      sql: `SELECT key_hint, preferred_model, preferred_vertexai FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ? LIMIT 1`,
+      args: [cleanUid, cleanEmail],
+    });
+    const row = rs.rows[0];
+    if (!row) {
+      return { hasKey: false, keyHint: '' };
+    }
+    return {
+      hasKey: true,
+      keyHint: String(row.key_hint || ''),
+      preferredModel: row.preferred_model ? String(row.preferred_model) : undefined,
+      preferredVertexai: Number(row.preferred_vertexai || 0) === 1,
+    };
+  }
+
+  const localMap = readLocalUserKeysMap();
+  const rec =
+    localMap[cleanUid] ||
+    Object.values(localMap).find(item => normalizeEmail(item.email) === cleanEmail);
+  if (!rec) {
+    return { hasKey: false, keyHint: '' };
+  }
+  return {
+    hasKey: true,
+    keyHint: rec.keyHint || '',
+    preferredModel: rec.preferredModel || undefined,
+    preferredVertexai: Boolean(rec.preferredVertexai),
+  };
+}
+
+export async function getUserSavedGeminiKeySecret(
+  uid: string,
+  email: string
+): Promise<UserSavedGeminiKeySecret | null> {
+  const cleanUid = clampStr(uid, 128);
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanUid && !cleanEmail) return null;
+
+  if (isTursoConfigured()) {
+    const client = await ensureTursoSchema();
+    const rs = await client.execute({
+      sql: `SELECT encrypted_key, preferred_model, preferred_vertexai FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ? LIMIT 1`,
+      args: [cleanUid, cleanEmail],
+    });
+    const row = rs.rows[0];
+    if (!row) return null;
+    const apiKey = decryptUserApiKey(String(row.encrypted_key || ''));
+    if (!apiKey || apiKey.length < 15) return null;
+    return {
+      apiKey,
+      preferredModel: row.preferred_model ? String(row.preferred_model) : undefined,
+      preferredVertexai: Number(row.preferred_vertexai || 0) === 1,
+    };
+  }
+
+  const localMap = readLocalUserKeysMap();
+  const rec =
+    localMap[cleanUid] ||
+    Object.values(localMap).find(item => normalizeEmail(item.email) === cleanEmail);
+  if (!rec) return null;
+  const apiKey = decryptUserApiKey(rec.encryptedKey);
+  if (!apiKey || apiKey.length < 15) return null;
+  return {
+    apiKey,
+    preferredModel: rec.preferredModel || undefined,
+    preferredVertexai: Boolean(rec.preferredVertexai),
+  };
+}
+
+export async function saveUserGeminiKey(params: {
+  uid: string;
+  email: string;
+  apiKey: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
+}): Promise<UserGeminiKeyStatus> {
+  const cleanUid = clampStr(params.uid, 128);
+  const cleanEmail = normalizeEmail(params.email);
+  const cleanKey = String(params.apiKey || '').trim();
+  if (!cleanUid) {
+    throw new Error('प्रयोगकर्ता पहिचान (UID) आवश्यक छ।');
+  }
+  if (cleanKey.length < 15) {
+    throw new Error('अमान्य Gemini API Key।');
+  }
+
+  const encryptedKey = encryptUserApiKey(cleanKey);
+  const keyHint = buildKeyHint(cleanKey);
+  const preferredModel = clampStr(params.preferredModel || '', 80);
+  const preferredVertexai = Boolean(params.preferredVertexai);
+  const nowIso = new Date().toISOString();
+
+  if (isTursoConfigured()) {
+    const client = await ensureTursoSchema();
+    await client.execute({
+      sql: `INSERT INTO user_gemini_keys (
+        uid, email, encrypted_key, key_hint, preferred_model, preferred_vertexai, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(uid) DO UPDATE SET
+        email = excluded.email,
+        encrypted_key = excluded.encrypted_key,
+        key_hint = excluded.key_hint,
+        preferred_model = excluded.preferred_model,
+        preferred_vertexai = excluded.preferred_vertexai,
+        updated_at = excluded.updated_at`,
+      args: [
+        cleanUid,
+        cleanEmail,
+        encryptedKey,
+        keyHint,
+        preferredModel,
+        preferredVertexai ? 1 : 0,
+        nowIso,
+        nowIso,
+      ],
+    });
+  } else {
+    const localMap = readLocalUserKeysMap();
+    localMap[cleanUid] = {
+      uid: cleanUid,
+      email: cleanEmail,
+      encryptedKey,
+      keyHint,
+      preferredModel: preferredModel || undefined,
+      preferredVertexai,
+      createdAt: localMap[cleanUid]?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    writeLocalUserKeysMap(localMap);
+  }
+
+  return {
+    hasKey: true,
+    keyHint,
+    preferredModel: preferredModel || undefined,
+    preferredVertexai,
+  };
+}
+
+export async function deleteUserGeminiKey(
+  uid: string,
+  email: string
+): Promise<void> {
+  const cleanUid = clampStr(uid, 128);
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanUid && !cleanEmail) return;
+
+  if (isTursoConfigured()) {
+    const client = await ensureTursoSchema();
+    await client.execute({
+      sql: `DELETE FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ?`,
+      args: [cleanUid, cleanEmail],
+    });
+  } else {
+    const localMap = readLocalUserKeysMap();
+    delete localMap[cleanUid];
+    for (const [k, v] of Object.entries(localMap)) {
+      if (normalizeEmail(v.email) === cleanEmail) {
+        delete localMap[k];
+      }
+    }
+    writeLocalUserKeysMap(localMap);
+  }
 }

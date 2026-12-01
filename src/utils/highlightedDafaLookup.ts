@@ -1,5 +1,5 @@
 import type { LegalRow, StoredDafaSummaryRecord } from '../types';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from './summaryDocIds';
 import { devaToNum, toDeva } from './markdownUtils';
 import { toPhysicalPdfPage } from './pdfPageMap';
 import { isDirtyOrIncompleteDafaRecord } from './summarySanitizer';

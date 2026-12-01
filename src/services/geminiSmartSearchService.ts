@@ -1,4 +1,9 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  GeminiServiceError,
+  getGeminiKeysCount,
+  runWithGeminiKeyFailover,
+} from './geminiKeyPool.ts';
 import { extractPdfPageTextForCompare } from './pdfPageTextService.ts';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap.ts';
 import { devaToNum, toDeva } from '../utils/markdownUtils.ts';
@@ -29,7 +34,8 @@ export interface SmartSearchCandidateInput {
 
 export interface SmartSearchWithUserKeyRequest {
   query: string;
-  userApiKey: string;
+  userApiKey?: string;
+  allowServerKey?: boolean;
   useGoogleSearch: boolean;
   candidates: SmartSearchCandidateInput[];
   preferredModel?: string;
@@ -392,12 +398,13 @@ async function prepareLocalPdfContext(
 async function runLocalPdfOnlySearch(params: {
   query: string;
   apiKey: string;
+  allowServerKey?: boolean;
   attempts: ClientAttemptConfig[];
   pdfContext: PreparedPdfContext;
   internetWarning?: string;
   scopeFolderName?: string;
 }): Promise<SmartSearchWithUserKeyResponse> {
-  const { query, apiKey, attempts, pdfContext, internetWarning, scopeFolderName } = params;
+  const { query, apiKey, allowServerKey, attempts, pdfContext, internetWarning, scopeFolderName } = params;
   const { primary, dataPageNum, physicalPage, extractedPageText, extractedPdfUsed, contextLines } =
     pdfContext;
 
@@ -418,72 +425,105 @@ ${
 
 अनिवार्य नियमहरू:
 १. केवल माथि दिइएको स्थानीय PDF संरचना र PDF पाठ भित्रबाट मात्र उत्तर दिनुहोस्। बाहिरी वेबसाइट वा इन्टरनेटको कुरा कदापि नल्याउनुहोस्।
-२. प्रयोगकर्ताले जे सोधेको छ (जस्तै यदि केवल धारा ५ वा दफा ७ मात्र सोधेको छ भने), त्यही धारा/दफा/अनुसूचीको मात्र स्पष्ट र सटीक उत्तर दिनुहोस् — अन्य असम्बन्धित दफा वा भूमिका नथप्नुहोस्।
+२. प्रयोगकर्ताले जे सोधेको छ (जस्तै यदि केवल धारा ५ वा दफा ७ मात्र सोधेको छ भने), त्यही धारा/दफा/अनुसूची र त्यसका उपदफाको मात्र स्पष्ट र सटीक उत्तर दिनुहोस् — अन्य असम्बन्धित दफा वा भूमिका नथप्नुहोस्।
 ३. headerTitle, confirmedPdfName, confirmedFolder, pageLabel र answerNepali शुद्ध नेपाली देवनागरी युनिकोडमा लेख्नुहोस्।`;
 
-  let bestErr: any = null;
-  for (const attempt of attempts) {
-    const ai = createUserGeminiClient(apiKey, 20_000, attempt.vertexai);
-    try {
-      const config: Record<string, any> = {
-        systemInstruction:
-          'तपाईं स्थानीय नेपाली कानुनी PDF संग्रह भित्रबाट मात्र उत्तर दिने विशेषज्ञ विश्लेषक हुनुहुन्छ। प्रयोगकर्ताको प्रश्नको लक्षित दफा/धारा/अनुसूची र त्यसको शीर्षक, सारांश र पृष्ठ मात्र स्पष्ट नेपालीमा दिनुहोस्।',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            confirmedPdfName: { type: Type.STRING },
-            confirmedFolder: { type: Type.STRING },
-            headerTitle: { type: Type.STRING },
-            pageLabel: { type: Type.STRING },
-            answerNepali: { type: Type.STRING },
-            keyPoints: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
+  const executeLocalCall = async (
+    ai: GoogleGenAI,
+    model: string,
+    thinkingLevel?: ThinkingLevel
+  ): Promise<SmartSearchWithUserKeyResponse> => {
+    const config: Record<string, any> = {
+      systemInstruction:
+        'तपाईं स्थानीय नेपाली कानुनी PDF संग्रह भित्रबाट मात्र उत्तर दिने विशेषज्ञ विश्लेषक हुनुहुन्छ। प्रयोगकर्ताको प्रश्नको लक्षित दफा/उपदफा/धारा/अनुसूची र त्यसको शीर्षक, सारांश र पृष्ठ मात्र स्पष्ट नेपालीमा दिनुहोस्।',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          confirmedPdfName: { type: Type.STRING },
+          confirmedFolder: { type: Type.STRING },
+          headerTitle: { type: Type.STRING },
+          pageLabel: { type: Type.STRING },
+          answerNepali: { type: Type.STRING },
+          keyPoints: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
           },
-          required: ['confirmedPdfName', 'headerTitle', 'pageLabel', 'answerNepali'],
         },
-      };
-      if (attempt.thinkingLevel) {
-        config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
+        required: ['confirmedPdfName', 'headerTitle', 'pageLabel', 'answerNepali'],
+      },
+    };
+    if (thinkingLevel) {
+      config.thinkingConfig = { thinkingLevel };
+    }
+
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config,
+    });
+
+    const rawJson = (response.text || '{}').trim();
+    const parsed = JSON.parse(rawJson);
+
+    return {
+      mode: 'pdf-only',
+      modelUsed: model,
+      confirmedPdfName: String(parsed.confirmedPdfName || primary.pdfName),
+      confirmedFolder: String(parsed.confirmedFolder || primary.folderName),
+      confirmedPdfPath: primary.pdfPath,
+      headerTitle: String(parsed.headerTitle || primary.headerTitle),
+      pageLabel: String(
+        parsed.pageLabel ||
+          `पुस्तक पृ. ${toDeva(primary.page || '१')}${physicalPage !== dataPageNum ? ` (PDF पृ. ${toDeva(physicalPage)})` : ''}`
+      ),
+      physicalPdfPage: physicalPage,
+      answerNepali: String(parsed.answerNepali || '').trim(),
+      keyPoints: Array.isArray(parsed.keyPoints)
+        ? parsed.keyPoints.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
+        : [],
+      groundingSources: [],
+      searchQueries: [],
+      extractedPdfUsed,
+      ...(internetWarning ? { internetWarning } : {}),
+    };
+  };
+
+  let bestErr: any = null;
+  if (apiKey.length >= 15) {
+    for (const attempt of attempts) {
+      const ai = createUserGeminiClient(apiKey, 20_000, attempt.vertexai);
+      try {
+        return await executeLocalCall(ai, attempt.model, attempt.thinkingLevel);
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
       }
-
-      const response = await ai.models.generateContent({
-        model: attempt.model,
-        contents: prompt,
-        config,
-      });
-
-      const rawJson = (response.text || '{}').trim();
-      const parsed = JSON.parse(rawJson);
-
-      return {
-        mode: 'pdf-only',
-        modelUsed: attempt.model,
-        confirmedPdfName: String(parsed.confirmedPdfName || primary.pdfName),
-        confirmedFolder: String(parsed.confirmedFolder || primary.folderName),
-        confirmedPdfPath: primary.pdfPath,
-        headerTitle: String(parsed.headerTitle || primary.headerTitle),
-        pageLabel: String(
-          parsed.pageLabel ||
-            `पुस्तक पृ. ${toDeva(primary.page || '१')}${physicalPage !== dataPageNum ? ` (PDF पृ. ${toDeva(physicalPage)})` : ''}`
-        ),
-        physicalPdfPage: physicalPage,
-        answerNepali: String(parsed.answerNepali || '').trim(),
-        keyPoints: Array.isArray(parsed.keyPoints)
-          ? parsed.keyPoints.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
-          : [],
-        groundingSources: [],
-        searchQueries: [],
-        extractedPdfUsed,
-        ...(internetWarning ? { internetWarning } : {}),
-      };
-    } catch (err: any) {
-      bestErr = pickHigherPriorityError(bestErr, err);
     }
   }
 
+  if (allowServerKey && getGeminiKeysCount() > 0) {
+    try {
+      return await runWithGeminiKeyFailover(
+        ai => executeLocalCall(ai, PRIMARY_MODEL, ThinkingLevel.LOW),
+        PRIMARY_MODEL,
+        { timeoutMs: 14_000, budgetMs: 24_000 }
+      );
+    } catch {
+      try {
+        return await runWithGeminiKeyFailover(
+          ai => executeLocalCall(ai, FAST_FALLBACK_MODEL, ThinkingLevel.MINIMAL),
+          FAST_FALLBACK_MODEL,
+          { timeoutMs: 18_000, budgetMs: 36_000 }
+        );
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
+    }
+  }
+
+  if (bestErr instanceof GeminiServiceError) {
+    throw new Error(bestErr.message);
+  }
   const mapped = parseApiErrorMessage(bestErr, {
     isExpressAqKey: apiKey.startsWith('AQ.'),
     useGoogleSearch: false,
@@ -496,15 +536,19 @@ export async function runSmartLegalSearchWithUserKey(
 ): Promise<SmartSearchWithUserKeyResponse> {
   const query = String(req.query || '').trim();
   const apiKey = String(req.userApiKey || '').trim();
+  const hasValidUserKey = apiKey.length >= 15 && !apiKey.startsWith('MY_GEMINI_API_KEY');
+  const canUseServerPool = Boolean(req.allowServerKey) && getGeminiKeysCount() > 0;
 
   if (!query) {
     throw new Error('कृपया खोज्न चाहेको विवरण वा प्रश्न लेख्नुहोस्।');
   }
-  if (!apiKey || apiKey.length < 15) {
-    throw new Error('कृपया पहिले माथि आफ्नो मान्य Gemini API Key राखेर Check गर्नुहोस्।');
+  if (!hasValidUserKey && !canUseServerPool) {
+    throw new Error('कृपया स्मार्ट AI खोज प्रयोग गर्न पहिले Google Sign-In गर्नुहोस्।');
   }
 
-  const attempts = getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel);
+  const attempts = hasValidUserKey
+    ? getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel)
+    : [];
   const candidates = Array.isArray(req.candidates) ? req.candidates.slice(0, 5) : [];
   const scopeFolderName = req.scopeFolderName ? String(req.scopeFolderName).trim() : '';
   const pdfContext = await prepareLocalPdfContext(candidates);
@@ -536,64 +580,100 @@ ${
 (नोट: ${scopeFolderName ? `"${scopeFolderName}" फोल्डरभित्रका PDF मा` : 'स्थानीय PDF संग्रहमा'} यस प्रश्नसँग ठ्याक्कै मिल्ने शीर्षक/दफा फेला परेन।)
 कृपया बाह्य इन्टरनेट खोज टुलबाट प्रमाणित तथ्य खोजेर प्रयोगकर्ताको प्रश्नको स्पष्ट, संक्षिप्त र शुद्ध नेपाली देवनागरीमा (वा प्रश्न शुद्ध अङ्ग्रेजीमा भए अङ्ग्रेजीमा) उत्तर दिनुहोस्।`;
 
+    const executeCombinedCall = async (
+      ai: GoogleGenAI,
+      model: string,
+      thinkingLevel?: ThinkingLevel
+    ): Promise<SmartSearchWithUserKeyResponse> => {
+      const config: Record<string, any> = {
+        systemInstruction:
+          'तपाईं नेपाली कानुनी तथा सामान्य विषयको एकीकृत शोध सहायक हुनुहुन्छ। तपाईंले स्थानीय PDF संग्रहको सन्दर्भ (यदि उपलब्ध छ भने) र बाह्य इन्टरनेट खोज (Google Search Grounding) दुवैलाई जोडेर तथ्यपरक, स्पष्ट र शुद्ध नेपाली देवनागरीमा उत्तर दिनुपर्छ।',
+        tools: [{ googleSearch: {} }],
+      };
+      if (thinkingLevel) {
+        config.thinkingConfig = { thinkingLevel };
+      }
+
+      const response = await ai.models.generateContent({
+        model,
+        contents: combinedPrompt,
+        config,
+      });
+
+      const answerNepali = String(response.text || '').trim();
+      if (!answerNepali) {
+        throw new Error('PDF र बाह्य इन्टरनेट खोजबाट उत्तर प्राप्त हुन सकेन।');
+      }
+      const { groundingSources, searchQueries } = extractGroundingDetails(response);
+
+      return {
+        mode: 'pdf-and-internet',
+        modelUsed: model,
+        ...(pdfContext
+          ? {
+              confirmedPdfName: pdfContext.primary.pdfName,
+              confirmedFolder: pdfContext.primary.folderName,
+              confirmedPdfPath: pdfContext.primary.pdfPath,
+              headerTitle: pdfContext.primary.headerTitle,
+              pageLabel: `पुस्तक पृ. ${toDeva(pdfContext.primary.page || '१')}${
+                pdfContext.physicalPage !== pdfContext.dataPageNum
+                  ? ` (PDF पृ. ${toDeva(pdfContext.physicalPage)})`
+                  : ''
+              }`,
+              physicalPdfPage: pdfContext.physicalPage,
+              extractedPdfUsed: pdfContext.extractedPdfUsed,
+            }
+          : { extractedPdfUsed: false }),
+        answerNepali,
+        keyPoints: [],
+        groundingSources,
+        searchQueries,
+      };
+    };
+
     let bestErr: any = null;
     const failures: AttemptFailure[] = [];
-    for (const attempt of attempts) {
-      const ai = createUserGeminiClient(apiKey, 22_000, attempt.vertexai);
-      try {
-        const config: Record<string, any> = {
-          systemInstruction:
-            'तपाईं नेपाली कानुनी तथा सामान्य विषयको एकीकृत शोध सहायक हुनुहुन्छ। तपाईंले स्थानीय PDF संग्रहको सन्दर्भ (यदि उपलब्ध छ भने) र बाह्य इन्टरनेट खोज (Google Search Grounding) दुवैलाई जोडेर तथ्यपरक, स्पष्ट र शुद्ध नेपाली देवनागरीमा उत्तर दिनुपर्छ।',
-          tools: [{ googleSearch: {} }],
-        };
-        if (attempt.thinkingLevel) {
-          config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
+    if (hasValidUserKey) {
+      for (const attempt of attempts) {
+        const ai = createUserGeminiClient(apiKey, 22_000, attempt.vertexai);
+        try {
+          return await executeCombinedCall(ai, attempt.model, attempt.thinkingLevel);
+        } catch (err: any) {
+          bestErr = pickHigherPriorityError(bestErr, err);
+          failures.push({
+            endpoint: attempt.vertexai ? 'vertex' : 'aistudio',
+            model: attempt.model,
+            status: typeof err?.status === 'number' ? err.status : 500,
+            detail: sanitizeGoogleErrorDetail(String(err?.message || err || '')),
+            rawErr: err,
+          });
         }
+      }
+    }
 
-        const response = await ai.models.generateContent({
-          model: attempt.model,
-          contents: combinedPrompt,
-          config,
-        });
-
-        const answerNepali = String(response.text || '').trim();
-        if (!answerNepali) {
-          throw new Error('PDF र बाह्य इन्टरनेट खोजबाट उत्तर प्राप्त हुन सकेन।');
+    if (canUseServerPool) {
+      for (const model of [PRIMARY_MODEL, FAST_FALLBACK_MODEL]) {
+        try {
+          return await runWithGeminiKeyFailover(
+            ai =>
+              executeCombinedCall(
+                ai,
+                model,
+                model === FAST_FALLBACK_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW
+              ),
+            model,
+            { timeoutMs: 18_000, budgetMs: 32_000 }
+          );
+        } catch (err: any) {
+          bestErr = pickHigherPriorityError(bestErr, err);
+          failures.push({
+            endpoint: 'aistudio',
+            model,
+            status: typeof err?.status === 'number' ? err.status : 500,
+            detail: sanitizeGoogleErrorDetail(String(err?.message || err || '')),
+            rawErr: err,
+          });
         }
-        const { groundingSources, searchQueries } = extractGroundingDetails(response);
-
-        return {
-          mode: 'pdf-and-internet',
-          modelUsed: attempt.model,
-          ...(pdfContext
-            ? {
-                confirmedPdfName: pdfContext.primary.pdfName,
-                confirmedFolder: pdfContext.primary.folderName,
-                confirmedPdfPath: pdfContext.primary.pdfPath,
-                headerTitle: pdfContext.primary.headerTitle,
-                pageLabel: `पुस्तक पृ. ${toDeva(pdfContext.primary.page || '१')}${
-                  pdfContext.physicalPage !== pdfContext.dataPageNum
-                    ? ` (PDF पृ. ${toDeva(pdfContext.physicalPage)})`
-                    : ''
-                }`,
-                physicalPdfPage: pdfContext.physicalPage,
-                extractedPdfUsed: pdfContext.extractedPdfUsed,
-              }
-            : { extractedPdfUsed: false }),
-          answerNepali,
-          keyPoints: [],
-          groundingSources,
-          searchQueries,
-        };
-      } catch (err: any) {
-        bestErr = pickHigherPriorityError(bestErr, err);
-        failures.push({
-          endpoint: attempt.vertexai ? 'vertex' : 'aistudio',
-          model: attempt.model,
-          status: typeof err?.status === 'number' ? err.status : 500,
-          detail: sanitizeGoogleErrorDetail(String(err?.message || err || '')),
-          rawErr: err,
-        });
       }
     }
 
@@ -606,12 +686,11 @@ ${
       failuresSummary,
     });
 
-    // If local PDF context exists and only external search grounding hit quota/permission (429/403),
-    // still run real Gemini analysis on the local PDF and surface the external internet warning transparently.
     if (pdfContext && (mapped.status === 429 || mapped.status === 403)) {
       return runLocalPdfOnlySearch({
         query,
         apiKey,
+        allowServerKey: req.allowServerKey,
         attempts,
         pdfContext,
         internetWarning: mapped.messageNe,
@@ -622,7 +701,6 @@ ${
     throw new Error(mapped.messageNe);
   }
 
-  // Mode 2: "बाह्य इन्टरनेट" Checkbox NOT ticked -> Strictly within our PDF Structure + Real PDF Page Text ONLY
   if (!pdfContext) {
     return {
       mode: 'pdf-only',
@@ -640,6 +718,7 @@ ${
   return runLocalPdfOnlySearch({
     query,
     apiKey,
+    allowServerKey: req.allowServerKey,
     attempts,
     pdfContext,
     scopeFolderName: scopeFolderName || undefined,

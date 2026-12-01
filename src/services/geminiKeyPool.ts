@@ -115,13 +115,16 @@ export function collectNamedGeminiApiKeys(): NamedGeminiKey[] {
     tryAdd(name, process.env[name]);
   }
 
-  // Never use default project GEMINI_API_KEY; only use user-configured custom keys.
   const listRaw = process.env.GEMINI_API_KEYS || '';
   if (listRaw) {
     let idx = 1;
     for (const part of parseBulkGeminiKeys(listRaw)) {
       tryAdd(`GEMINI_API_KEYS[${idx++}]`, part);
     }
+  }
+
+  if (entries.length === 0) {
+    tryAdd('GEMINI_API_KEY', process.env.GEMINI_API_KEY);
   }
 
   return entries;

@@ -32,7 +32,7 @@ import {
   scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 
 interface TenColumnTableProps {
   rows: LegalRow[];

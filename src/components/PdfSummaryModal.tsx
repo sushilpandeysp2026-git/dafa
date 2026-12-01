@@ -20,9 +20,6 @@ import {
   Database,
   LogIn,
   Globe,
-  KeyRound,
-  EyeOff,
-  CheckCircle2,
   Trash2,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -34,7 +31,7 @@ import {
   StoredPdfSummaryRecord,
 } from '../types';
 import { canonicalPdfKey, compareNumericPrefixes } from '../utils/urlUtils';
-import { buildPdfSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildPdfSummaryDocId } from '../utils/summaryDocIds';
 import {
   deleteSummaryFromTurso,
   fetchAuthRoleFromServer,
@@ -170,15 +167,10 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
   const [summarySource, setSummarySource] = useState<'firestore' | 'gemini' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const {
-    userApiKey,
-    keyStatus,
-    keyMessage,
+    isSignedIn,
     verifiedMeta,
-    isKeyValid,
-    setUserApiKey,
-    checkApiKey,
+    signInWithGoogle,
   } = useUserGeminiKeySession();
-  const [showKeyText, setShowKeyText] = useState<boolean>(false);
   const [result, setResult] = useState<PdfSummaryResult | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -350,16 +342,16 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
         }
       }
 
-      if (!isKeyValid && !canWriteMasterStore) {
+      if (!isSignedIn && !canWriteMasterStore) {
         setErrorMsg(
-          'नयाँ AI PDF सारांश तयार गर्न वा विशेष प्रश्न सोध्न कृपया माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। मास्टर स्टोरमा पहिले नै उपलब्ध सारांश हेर्न Key चाहिँदैन।'
+          'नयाँ AI PDF सारांश तयार गर्न वा विशेष प्रश्न सोध्न पहिले Google बाट Sign-In गर्नुहोस्। मास्टर स्टोरमा उपलब्ध सारांश हेर्न Sign-In चाहिँदैन।'
         );
         setLoading(false);
         return;
       }
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (!isKeyValid && canWriteMasterStore && currentUser) {
+      if (currentUser) {
         const idToken = await currentUser.getIdToken();
         if (idToken) headers.Authorization = `Bearer ${idToken}`;
       }
@@ -374,9 +366,8 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
           startPage: parsedStart,
           endPage: parsedEnd,
           customQuestion: customQuestion.trim() || undefined,
-          ...(isKeyValid
+          ...(isSignedIn
             ? {
-                userApiKey: userApiKey.trim(),
                 preferredModel: verifiedMeta.model,
                 preferredVertexai: verifiedMeta.vertexai,
               }
@@ -539,7 +530,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-bold text-base sm:text-lg truncate">
-                  Gemini AI कानूनी PDF सारांश (Firestore Cache-First)
+                  Gemini AI कानूनी PDF सारांश (Turso Master Store)
                 </h3>
                 <span className="bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 text-[11px] px-2 py-0.5 rounded-md font-mono">
                   gemini-4-hydrogen
@@ -712,53 +703,20 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
             </button>
           </div>
 
-          {!isKeyValid && !canWriteMasterStore && (
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
-              <span className="inline-flex items-center gap-1 font-bold text-slate-700 text-[11px]">
-                <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span>नयाँ AI सारांश वा प्रश्नका लागि आफ्नो Gemini Key:</span>
+          {!isSignedIn && !canWriteMasterStore && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-slate-700">
+                <LogIn className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>नयाँ AI सारांश वा विशेष प्रश्न सोध्न Google बाट Sign-In गर्नुहोस्।</span>
               </span>
-              <div className="relative flex-1 min-w-[180px] max-w-xs">
-                <input
-                  type={showKeyText ? 'text' : 'password'}
-                  value={userApiKey}
-                  onChange={e => setUserApiKey(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void checkApiKey().then(ok => {
-                        if (ok) setErrorMsg('');
-                      });
-                    }
-                  }}
-                  placeholder="AIza... वा AQ...."
-                  className="w-full pl-2.5 pr-7 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:outline-none focus:border-indigo-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKeyText(v => !v)}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Key देखाउनुहोस्"
-                >
-                  {showKeyText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
               <button
                 type="button"
-                disabled={keyStatus === 'checking' || !userApiKey.trim()}
-                onClick={() =>
-                  void checkApiKey().then(ok => {
-                    if (ok) setErrorMsg('');
-                  })
-                }
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer"
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] cursor-pointer"
               >
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{keyStatus === 'checking' ? '...' : 'Check'}</span>
+                <LogIn className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Google Sign-In</span>
               </button>
-              {keyStatus === 'invalid' && keyMessage && (
-                <span className="text-[11px] text-rose-700 font-semibold">{keyMessage}</span>
-              )}
             </div>
           )}
         </div>
@@ -985,7 +943,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
                               {sec.title}
                             </div>
                           )}
-                          <p className="text-xs text-slate-700 leading-relaxed">
+                          <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
                             {sec.summary}
                           </p>
                         </div>

@@ -10,11 +10,8 @@ import {
   X,
   Loader2,
   Languages,
-  KeyRound,
-  Eye,
-  EyeOff,
   CheckCircle2,
-  AlertCircle,
+  LogIn,
 } from 'lucide-react';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
@@ -80,21 +77,15 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   getActiveContext,
 }) => {
   const {
-    userApiKey,
-    keyStatus,
-    keyMessage,
+    isSignedIn,
     verifiedMeta,
-    isKeyValid,
-    setUserApiKey,
-    checkApiKey,
-    clearApiKey,
+    signInWithGoogle,
   } = useUserGeminiKeySession();
   const widgetRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const [preferredLang, setPreferredLang] = useVoiceLanguagePreference();
-  const [showHudKey, setShowHudKey] = useState(false);
 
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -275,11 +266,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           return;
         }
 
-        const effectiveUserKey = isKeyValid ? userApiKey.trim() : undefined;
-        if (!effectiveUserKey) {
-          setVoiceError(
-            'आवाज सहायक प्रयोग गर्न तपाईंको आफ्नो Gemini API Key आवश्यक छ। कृपया तल आफ्नो मान्य Key राखी Check थिच्नुहोस् (पोर्टल मालिकको Key प्रयोग हुँदैन)।'
-          );
+        if (!isSignedIn) {
+          setVoiceError('आवाज सहायक प्रयोग गर्न कृपया आफ्नो Google खाताबाट Sign-In गर्नुहोस्।');
           setVoiceStage('');
           setIsProcessing(false);
           return;
@@ -296,7 +284,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               audioBase64: base64,
               mimeType: cleanMime,
               preferredLanguage: preferredLang,
-              userApiKey: effectiveUserKey,
               preferredModel: verifiedMeta.model,
               preferredVertexai: verifiedMeta.vertexai,
             }),
@@ -325,7 +312,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             body: JSON.stringify({
               transcript,
               preferredLanguage: preferredLang,
-              userApiKey: effectiveUserKey,
               preferredModel: verifiedMeta.model,
               preferredVertexai: verifiedMeta.vertexai,
               activeContext: ctx,
@@ -365,7 +351,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                 text: replyToSpeak,
                 language: replyLang,
                 voiceName: replyLang === 'en' ? 'Zephyr' : 'Kore',
-                userApiKey: effectiveUserKey,
                 preferredVertexai: verifiedMeta.vertexai,
               }),
             });
@@ -390,11 +375,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     },
     [
       getActiveContext,
-      isKeyValid,
+      isSignedIn,
       onExecuteVoiceAction,
       playBase64Wav,
       preferredLang,
-      userApiKey,
       verifiedMeta.model,
       verifiedMeta.vertexai,
     ]
@@ -414,10 +398,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     setHudVisible(true);
     setVoiceError('');
 
-    if (!isKeyValid) {
-      setVoiceError(
-        'कृपया आवाज सहायक चलाउन तल आफ्नो Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। प्रयोगकर्ताको आफ्नै Key बिना आवाज सेवा चल्दैन।'
-      );
+    if (!isSignedIn) {
+      setVoiceError('आवाज सहायक चलाउन पहिले Google बाट Sign-In गर्नुहोस्।');
       return;
     }
 
@@ -731,69 +713,26 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             </div>
           )}
 
-          {!isKeyValid && (
-            <div className="bg-slate-800/90 border border-amber-500/40 rounded-xl p-2 space-y-1.5">
-              <div className="flex items-center justify-between gap-1 text-[10px] font-bold text-amber-300">
-                <span className="inline-flex items-center gap-1">
-                  <KeyRound className="w-3 h-3 shrink-0" />
-                  <span>आफ्नो Gemini API Key राख्नुहोस्</span>
-                </span>
-                {keyStatus === 'invalid' && (
-                  <span className="inline-flex items-center gap-0.5 text-rose-300 truncate">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{keyMessage}</span>
-                  </span>
-                )}
+          {!isSignedIn ? (
+            <div className="bg-slate-800/90 border border-emerald-500/40 rounded-xl p-2.5 space-y-2">
+              <div className="text-[11px] text-slate-200 leading-snug">
+                आवाज सहायक Google बाट Sign-In गरेपछि तुरुन्तै सक्रिय हुन्छ।
               </div>
-              <div className="flex items-center gap-1">
-                <div className="relative flex-1 min-w-0">
-                  <input
-                    type={showHudKey ? 'text' : 'password'}
-                    value={userApiKey}
-                    onChange={e => setUserApiKey(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void checkApiKey();
-                      }
-                    }}
-                    placeholder="AIza... वा AQ...."
-                    className="w-full pl-2 pr-6 py-1 rounded-lg bg-slate-900 border border-slate-600 text-[11px] font-mono text-white focus:outline-none focus:border-amber-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowHudKey(prev => !prev)}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                    aria-label="Key देखाउनुहोस्"
-                  >
-                    {showHudKey ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void checkApiKey()}
-                  disabled={keyStatus === 'checking' || !userApiKey.trim()}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-[11px] shrink-0 cursor-pointer"
-                >
-                  {keyStatus === 'checking' ? '...' : 'Check'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Google बाट Sign-In गर्नुहोस्</span>
+              </button>
             </div>
-          )}
-
-          {isKeyValid && (
+          ) : (
             <div className="flex items-center justify-between gap-2 text-[10px] text-emerald-300 px-1">
               <span className="inline-flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 shrink-0" />
-                <span>तपाईंको Gemini Key सक्रिय छ</span>
+                <span>Google खाताबाट सक्रिय</span>
               </span>
-              <button
-                type="button"
-                onClick={clearApiKey}
-                className="text-slate-400 hover:text-rose-300 underline cursor-pointer"
-              >
-                हटाउनुहोस्
-              </button>
             </div>
           )}
 

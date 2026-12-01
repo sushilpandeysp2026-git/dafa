@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
+import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
 import { safeFetchJson } from './safeFetchJson';
 
-export const SESSION_KEY_STORAGE = 'nepal_legal_user_gemini_key_v1';
-export const SESSION_KEY_VALID_STORAGE = 'nepal_legal_user_gemini_key_valid_v1';
-export const SESSION_KEY_META_STORAGE = 'nepal_legal_user_gemini_key_meta_v1';
-const KEY_SYNC_EVENT = 'nepal_legal_user_gemini_key_synced_v1';
+export const OPEN_ACCOUNT_GEMINI_KEY_MODAL_EVENT = 'nepal_legal_open_account_gemini_key_modal_v1';
+const KEY_SYNC_EVENT = 'nepal_legal_user_gemini_key_synced_v2';
 
 export type KeyStatus = 'idle' | 'checking' | 'valid' | 'invalid';
 
@@ -13,175 +13,291 @@ export interface VerifiedKeyMeta {
   vertexai?: boolean;
 }
 
-interface StoredSnapshot {
-  userApiKey: string;
+interface AccountKeySnapshot {
+  currentUser: User | null;
+  isSignedIn: boolean;
+  isLoadingAccountKey: boolean;
+  hasAccountKey: boolean;
+  keyHint: string;
   keyStatus: KeyStatus;
   keyMessage: string;
   verifiedMeta: VerifiedKeyMeta;
 }
 
-function readSnapshot(): StoredSnapshot {
-  try {
-    if (typeof window === 'undefined') {
-      return { userApiKey: '', keyStatus: 'idle', keyMessage: '', verifiedMeta: {} };
-    }
-    const storedKey = window.sessionStorage.getItem(SESSION_KEY_STORAGE) || '';
-    const storedValid = window.sessionStorage.getItem(SESSION_KEY_VALID_STORAGE) === '1';
-    const rawMeta = window.sessionStorage.getItem(SESSION_KEY_META_STORAGE);
-    const verifiedMeta = rawMeta ? (JSON.parse(rawMeta) as VerifiedKeyMeta) : {};
-    const keyStatus: KeyStatus = storedKey && storedValid ? 'valid' : 'idle';
-    return {
-      userApiKey: storedKey,
-      keyStatus,
-      keyMessage: keyStatus === 'valid' ? 'Valid ✓' : '',
-      verifiedMeta,
-    };
-  } catch {
-    return { userApiKey: '', keyStatus: 'idle', keyMessage: '', verifiedMeta: {} };
+let sharedSnapshot: AccountKeySnapshot = {
+  currentUser: typeof window !== 'undefined' ? auth.currentUser : null,
+  isSignedIn: typeof window !== 'undefined' ? Boolean(auth.currentUser) : false,
+  isLoadingAccountKey: false,
+  hasAccountKey: false,
+  keyHint: '',
+  keyStatus: 'idle',
+  keyMessage: '',
+  verifiedMeta: {},
+};
+
+let authListenerAttached = false;
+let lastLoadedUid = '';
+let inFlightFetchUid = '';
+
+function emitSnapshot(next: AccountKeySnapshot) {
+  sharedSnapshot = next;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(KEY_SYNC_EVENT, { detail: next }));
   }
 }
 
-function writeSnapshot(snapshot: StoredSnapshot) {
-  try {
-    if (typeof window === 'undefined') return;
-    if (snapshot.userApiKey.trim()) {
-      window.sessionStorage.setItem(SESSION_KEY_STORAGE, snapshot.userApiKey.trim());
-    } else {
-      window.sessionStorage.removeItem(SESSION_KEY_STORAGE);
-    }
-    if (snapshot.keyStatus === 'valid') {
-      window.sessionStorage.setItem(SESSION_KEY_VALID_STORAGE, '1');
-      window.sessionStorage.setItem(
-        SESSION_KEY_META_STORAGE,
-        JSON.stringify(snapshot.verifiedMeta || {})
-      );
-    } else {
-      window.sessionStorage.removeItem(SESSION_KEY_VALID_STORAGE);
-      window.sessionStorage.removeItem(SESSION_KEY_META_STORAGE);
-    }
-    window.dispatchEvent(new CustomEvent(KEY_SYNC_EVENT, { detail: snapshot }));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function useUserGeminiKeySession() {
-  const [state, setState] = useState<StoredSnapshot>(() => readSnapshot());
-
-  useEffect(() => {
-    const onSync = (e: Event) => {
-      const custom = e as CustomEvent<StoredSnapshot>;
-      if (custom.detail) {
-        setState(custom.detail);
-      } else {
-        setState(readSnapshot());
-      }
-    };
-    window.addEventListener(KEY_SYNC_EVENT, onSync);
-    return () => window.removeEventListener(KEY_SYNC_EVENT, onSync);
-  }, []);
-
-  const setUserApiKey = useCallback((nextKey: string) => {
-    setState(prev => {
-      const nextStatus: KeyStatus = prev.keyStatus !== 'idle' ? 'idle' : prev.keyStatus;
-      const nextMsg = prev.keyStatus !== 'idle' ? '' : prev.keyMessage;
-      const updated: StoredSnapshot = {
-        userApiKey: nextKey,
-        keyStatus: nextStatus,
-        keyMessage: nextMsg,
-        verifiedMeta: nextStatus === 'idle' ? {} : prev.verifiedMeta,
-      };
-      writeSnapshot(updated);
-      return updated;
-    });
-  }, []);
-
-  const checkApiKey = useCallback(async (rawOverride?: string): Promise<boolean> => {
-    const trimmed = (rawOverride ?? state.userApiKey).trim();
-    if (!trimmed) {
-      const invalidSnap: StoredSnapshot = {
-        userApiKey: '',
-        keyStatus: 'invalid',
-        keyMessage: 'कृपया Gemini API Key राख्नुहोस्',
-        verifiedMeta: {},
-      };
-      setState(invalidSnap);
-      writeSnapshot(invalidSnap);
-      return false;
-    }
-
-    setState(prev => ({
-      ...prev,
-      userApiKey: trimmed,
-      keyStatus: 'checking',
-      keyMessage: 'जाँच हुँदैछ...',
-    }));
-
-    try {
-      const { ok, data } = await safeFetchJson('/api/gemini/validate-user-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: trimmed }),
-      });
-
-      if (ok && data?.valid) {
-        const validSnap: StoredSnapshot = {
-          userApiKey: trimmed,
-          keyStatus: 'valid',
-          keyMessage: 'Valid ✓',
-          verifiedMeta: {
-            model: data?.model,
-            vertexai: typeof data?.vertexai === 'boolean' ? data.vertexai : undefined,
-          },
-        };
-        setState(validSnap);
-        writeSnapshot(validSnap);
-        return true;
-      }
-
-      const invalidSnap: StoredSnapshot = {
-        userApiKey: trimmed,
-        keyStatus: 'invalid',
-        keyMessage: data?.messageNe || 'अमान्य API Key',
-        verifiedMeta: {},
-      };
-      setState(invalidSnap);
-      writeSnapshot(invalidSnap);
-      return false;
-    } catch {
-      const errSnap: StoredSnapshot = {
-        userApiKey: trimmed,
-        keyStatus: 'invalid',
-        keyMessage: 'नेटवर्क त्रुटि: पुनः जाँच गर्नुहोस्',
-        verifiedMeta: {},
-      };
-      setState(errSnap);
-      writeSnapshot(errSnap);
-      return false;
-    }
-  }, [state.userApiKey]);
-
-  const clearApiKey = useCallback(() => {
-    const emptySnap: StoredSnapshot = {
-      userApiKey: '',
+export async function refreshAccountGeminiKeyStatus(
+  userOverride?: User | null,
+  force = false
+): Promise<AccountKeySnapshot> {
+  const user = userOverride !== undefined ? userOverride : auth.currentUser;
+  if (!user) {
+    lastLoadedUid = '';
+    const signedOutSnap: AccountKeySnapshot = {
+      currentUser: null,
+      isSignedIn: false,
+      isLoadingAccountKey: false,
+      hasAccountKey: false,
+      keyHint: '',
       keyStatus: 'idle',
       keyMessage: '',
       verifiedMeta: {},
     };
-    setState(emptySnap);
-    writeSnapshot(emptySnap);
+    emitSnapshot(signedOutSnap);
+    return signedOutSnap;
+  }
+
+  if (!force && lastLoadedUid === user.uid && sharedSnapshot.keyStatus !== 'idle') {
+    return sharedSnapshot;
+  }
+  if (!force && inFlightFetchUid === user.uid) {
+    return sharedSnapshot;
+  }
+
+  inFlightFetchUid = user.uid;
+  emitSnapshot({
+    ...sharedSnapshot,
+    currentUser: user,
+    isSignedIn: true,
+    isLoadingAccountKey: true,
+  });
+
+  try {
+    const token = await user.getIdToken();
+    const { ok, data } = await safeFetchJson('/api/user-gemini-key', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    lastLoadedUid = user.uid;
+
+    if (ok && data?.hasKey) {
+      const next: AccountKeySnapshot = {
+        currentUser: user,
+        isSignedIn: true,
+        isLoadingAccountKey: false,
+        hasAccountKey: true,
+        keyHint: String(data.keyHint || ''),
+        keyStatus: 'valid',
+        keyMessage: 'खातामा लिङ्क गरिएको ✓',
+        verifiedMeta: {
+          model: data.preferredModel,
+          vertexai: typeof data.preferredVertexai === 'boolean' ? data.preferredVertexai : undefined,
+        },
+      };
+      emitSnapshot(next);
+      return next;
+    }
+
+    const noKeySnap: AccountKeySnapshot = {
+      currentUser: user,
+      isSignedIn: true,
+      isLoadingAccountKey: false,
+      hasAccountKey: false,
+      keyHint: '',
+      keyStatus: 'idle',
+      keyMessage: '',
+      verifiedMeta: {},
+    };
+    emitSnapshot(noKeySnap);
+    return noKeySnap;
+  } catch {
+    const errSnap: AccountKeySnapshot = {
+      currentUser: user,
+      isSignedIn: true,
+      isLoadingAccountKey: false,
+      hasAccountKey: false,
+      keyHint: '',
+      keyStatus: 'idle',
+      keyMessage: '',
+      verifiedMeta: {},
+    };
+    emitSnapshot(errSnap);
+    return errSnap;
+  } finally {
+    if (inFlightFetchUid === user.uid) {
+      inFlightFetchUid = '';
+    }
+  }
+}
+
+function ensureAuthListener() {
+  if (authListenerAttached || typeof window === 'undefined') return;
+  authListenerAttached = true;
+  onAuthStateChanged(auth, user => {
+    void refreshAccountGeminiKeyStatus(user, false);
+  });
+}
+
+export function openAccountGeminiKeyModal() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OPEN_ACCOUNT_GEMINI_KEY_MODAL_EVENT));
+  }
+}
+
+export function useUserGeminiKeySession() {
+  const [state, setState] = useState<AccountKeySnapshot>(() => {
+    ensureAuthListener();
+    return sharedSnapshot;
+  });
+
+  useEffect(() => {
+    ensureAuthListener();
+    const onSync = (e: Event) => {
+      const custom = e as CustomEvent<AccountKeySnapshot>;
+      if (custom.detail) {
+        setState(custom.detail);
+      } else {
+        setState(sharedSnapshot);
+      }
+    };
+    window.addEventListener(KEY_SYNC_EVENT, onSync);
+    if (auth.currentUser && lastLoadedUid !== auth.currentUser.uid) {
+      void refreshAccountGeminiKeyStatus(auth.currentUser, false);
+    }
+    return () => window.removeEventListener(KEY_SYNC_EVENT, onSync);
   }, []);
 
-  const isKeyValid = state.keyStatus === 'valid' && state.userApiKey.trim().length >= 15;
+  const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+    const cred = await signInWithPopup(auth, googleProvider);
+    if (cred.user) {
+      await refreshAccountGeminiKeyStatus(cred.user, true);
+    }
+    return cred.user || null;
+  }, []);
+
+  const saveAccountApiKey = useCallback(async (rawApiKey: string): Promise<{ ok: boolean; message: string }> => {
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, message: 'पहिले Google Sign-In गर्नुहोस्।' };
+    }
+    const trimmed = rawApiKey.trim();
+    if (!trimmed || trimmed.length < 15) {
+      emitSnapshot({
+        ...sharedSnapshot,
+        keyStatus: 'invalid',
+        keyMessage: 'कृपया मान्य Gemini API Key राख्नुहोस्।',
+      });
+      return { ok: false, message: 'कृपया मान्य Gemini API Key राख्नुहोस्।' };
+    }
+
+    emitSnapshot({
+      ...sharedSnapshot,
+      keyStatus: 'checking',
+      keyMessage: 'जाँच र सेभ हुँदैछ...',
+    });
+
+    try {
+      const token = await user.getIdToken();
+      const { ok, data } = await safeFetchJson('/api/user-gemini-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ apiKey: trimmed }),
+      });
+
+      if (ok && data?.hasKey) {
+        lastLoadedUid = user.uid;
+        emitSnapshot({
+          currentUser: user,
+          isSignedIn: true,
+          isLoadingAccountKey: false,
+          hasAccountKey: true,
+          keyHint: String(data.keyHint || ''),
+          keyStatus: 'valid',
+          keyMessage: data.messageNe || 'खातामा लिङ्क गरिएको ✓',
+          verifiedMeta: {
+            model: data.model || data.preferredModel,
+            vertexai: typeof data.vertexai === 'boolean' ? data.vertexai : undefined,
+          },
+        });
+        return {
+          ok: true,
+          message: data.messageNe || 'तपाईंको व्यक्तिगत Gemini API Key खातामा सेभ भयो।',
+        };
+      }
+
+      const errMsg = data?.messageNe || data?.error || 'अमान्य API Key।';
+      emitSnapshot({
+        ...sharedSnapshot,
+        keyStatus: 'invalid',
+        keyMessage: errMsg,
+      });
+      return { ok: false, message: errMsg };
+    } catch (err: any) {
+      const errMsg = err?.message || 'नेटवर्क त्रुटि: पुनः प्रयास गर्नुहोस्।';
+      emitSnapshot({
+        ...sharedSnapshot,
+        keyStatus: 'invalid',
+        keyMessage: errMsg,
+      });
+      return { ok: false, message: errMsg };
+    }
+  }, []);
+
+  const clearAccountApiKey = useCallback(async (): Promise<void> => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      await safeFetchJson('/api/user-gemini-key', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch {
+      // ignore error
+    }
+    emitSnapshot({
+      currentUser: user,
+      isSignedIn: true,
+      isLoadingAccountKey: false,
+      hasAccountKey: false,
+      keyHint: '',
+      keyStatus: 'idle',
+      keyMessage: '',
+      verifiedMeta: {},
+    });
+  }, []);
+
+  const isKeyValid = state.isSignedIn;
 
   return {
-    userApiKey: state.userApiKey,
-    keyStatus: state.keyStatus,
-    keyMessage: state.keyMessage,
+    currentUser: state.currentUser,
+    isSignedIn: state.isSignedIn,
+    isLoadingAccountKey: state.isLoadingAccountKey,
+    hasAccountKey: state.hasAccountKey,
+    keyHint: state.keyHint,
+    // Raw key is never exposed client-side once linked; server resolves it from Bearer token.
+    userApiKey: '',
+    keyStatus: state.isSignedIn ? 'valid' : state.keyStatus,
+    keyMessage: state.isSignedIn ? 'Google खाता प्रमाणित ✓' : state.keyMessage,
     verifiedMeta: state.verifiedMeta,
     isKeyValid,
-    setUserApiKey,
-    checkApiKey,
-    clearApiKey,
+    signInWithGoogle,
+    openKeySetupModal: openAccountGeminiKeyModal,
+    saveAccountApiKey,
+    clearAccountApiKey,
+    refreshAccountKeyStatus: () => refreshAccountGeminiKeyStatus(auth.currentUser, true),
   };
 }

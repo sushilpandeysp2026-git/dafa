@@ -234,52 +234,59 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
     return raw;
   }, [currentMarkdown]);
 
-  // Attach click listener for dynamically rendered sync-page-btn links
+  // Attach click listener for dynamically rendered sync-page-btn and मुख्य प्रावधानहरू/अनुसूचीहरू links
   useEffect(() => {
     const container = mdContainerRef.current;
     if (!container) return;
 
     const handleClick = (e: MouseEvent) => {
-      const target = (e.target as HTMLElement).closest('[data-sync-page], a[href^="#sec-"], a[href^="#sch-"]') as HTMLElement | null;
-      if (target) {
-        e.preventDefault();
-        const href = target.getAttribute('href') || '';
-        if (href.startsWith('#sec-') || href.startsWith('#sch-')) {
-          const anchorId = href.slice(1);
-          const tocItem = generatedDoc?.toc?.find(t => t.id === anchorId);
-          if (tocItem) {
-            handleSyncToPage(tocItem.page, tocItem.title, true, tocItem.title);
-          }
-          return;
+      const target = (e.target as HTMLElement).closest(
+        '[data-sync-page], a[href^="#sec-"], a[href^="#sch-"]'
+      ) as HTMLElement | null;
+      if (!target) return;
+
+      e.preventDefault();
+      const href = target.getAttribute('href') || '';
+
+      // Mark clicked link/button as active inside Markdown view
+      container.querySelectorAll('.sync-page-btn-active').forEach(el => {
+        el.classList.remove('sync-page-btn-active');
+      });
+      target.classList.add('sync-page-btn-active');
+
+      if (href.startsWith('#sec-') || href.startsWith('#sch-')) {
+        const anchorId = href.slice(1);
+        const tocItem = generatedDoc?.toc?.find(t => t.id === anchorId);
+        if (tocItem) {
+          const scrollY = window.scrollY;
+          handleSyncToPage(tocItem.page, tocItem.title, true, tocItem.title);
+          requestAnimationFrame(() => {
+            window.scrollTo(0, scrollY);
+          });
         }
+        return;
+      }
 
-        const pageAttr = target.getAttribute('data-sync-page');
-        const queryAttr = target.getAttribute('data-sync-query') || '';
+      const pageAttr = target.getAttribute('data-sync-page');
+      const queryAttr = target.getAttribute('data-sync-query') || '';
 
-        // Mark clicked button in red inside Markdown view
-        container.querySelectorAll('.sync-page-btn-active').forEach(el => {
-          el.classList.remove('sync-page-btn-active');
-        });
-        target.classList.add('sync-page-btn-active');
-
-        if (pageAttr) {
-          let label = queryAttr;
-          if (!label) {
-            const tableEl = target.closest('table');
-            let prev = tableEl?.previousElementSibling;
-            while (prev && !/^H[1-6]$/.test(prev.tagName)) {
-              prev = prev.previousElementSibling;
-            }
-            label = prev?.textContent || target.closest('h1, h2, h3, h4, tr')?.textContent || '';
+      if (pageAttr) {
+        let label = queryAttr;
+        if (!label) {
+          const tableEl = target.closest('table');
+          let prev = tableEl?.previousElementSibling;
+          while (prev && !/^H[1-6]$/.test(prev.tagName)) {
+            prev = prev.previousElementSibling;
           }
-          handleSyncToPage(pageAttr, label.slice(0, 60), true, queryAttr || label);
+          label = prev?.textContent || target.closest('h1, h2, h3, h4, tr')?.textContent || '';
         }
+        handleSyncToPage(pageAttr, label.slice(0, 60), true, queryAttr || label);
       }
     };
 
     container.addEventListener('click', handleClick);
     return () => container.removeEventListener('click', handleClick);
-  }, [parsedHtml]);
+  }, [parsedHtml, generatedDoc]);
 
   // Copy Markdown
   const handleCopyMarkdown = async () => {
@@ -1115,6 +1122,36 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
         .md-legal-reader ol { list-style-type: decimal; }
         .md-legal-reader ul { list-style-type: disc; }
         .md-legal-reader li { margin: 0.25rem 0; }
+        .md-legal-reader a[href^="#sec-"],
+        .md-legal-reader a[href^="#sch-"] {
+          color: #1d4ed8;
+          font-weight: 600;
+          text-decoration: underline;
+          text-decoration-color: rgba(29, 78, 216, 0.45);
+          text-underline-offset: 3px;
+          padding: 1px 6px;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+        .md-legal-reader.md-dark a[href^="#sec-"],
+        .md-legal-reader.md-dark a[href^="#sch-"] {
+          color: #93c5fd;
+          text-decoration-color: rgba(147, 197, 253, 0.5);
+        }
+        .md-legal-reader a[href^="#sec-"]:hover,
+        .md-legal-reader a[href^="#sch-"]:hover {
+          background: rgba(239, 68, 68, 0.12);
+          color: #b91c1c;
+          text-decoration-color: #b91c1c;
+        }
+        .md-legal-reader a[href^="#sec-"].sync-page-btn-active,
+        .md-legal-reader a[href^="#sch-"].sync-page-btn-active {
+          background: #dc2626;
+          color: #ffffff !important;
+          text-decoration: none;
+          box-shadow: 0 2px 6px rgba(220, 38, 38, 0.3);
+        }
         .sync-page-btn {
           display: inline-flex;
           align-items: center;

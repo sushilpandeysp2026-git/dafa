@@ -12,6 +12,7 @@ import {
   Maximize2,
   ChevronLeft,
   ChevronRight,
+  Printer,
 } from 'lucide-react';
 import { toGitHubRawUrl, getPdfCandidateUrls, toStaticPdfUrl } from '../utils/urlUtils';
 import { formatDualPageLabel } from '../utils/pdfPageMap';
@@ -320,6 +321,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [activePdfUrl, setActivePdfUrl] = useState<string>('');
+  const [printingPage, setPrintingPage] = useState<boolean>(false);
 
   const proxyUrl = pdfPath ? `/api/pdf-proxy?path=${encodeURIComponent(pdfPath)}` : '';
   const staticPdfUrl = pdfPath ? toStaticPdfUrl(pdfPath) : '';
@@ -674,6 +676,89 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     void renderCurrentPage();
   }, [renderCurrentPage]);
 
+  const handlePrintCurrentPage = useCallback(async () => {
+    if (printingPage || typeof document === 'undefined') return;
+    setPrintingPage(true);
+    try {
+      const doc = pdfDocRef.current;
+      const safePage = Math.max(1, Math.min(doc?.numPages || totalPages || 1, page || 1));
+      let dataUrl = '';
+
+      if (doc) {
+        const pdfPage = await doc.getPage(safePage);
+        try {
+          const printViewport = pdfPage.getViewport({ scale: 2.0 });
+          const offscreen = document.createElement('canvas');
+          offscreen.width = Math.floor(printViewport.width);
+          offscreen.height = Math.floor(printViewport.height);
+          const ctx = offscreen.getContext('2d', { alpha: false });
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+            await pdfPage.render({
+              canvas: offscreen,
+              canvasContext: ctx,
+              viewport: printViewport,
+            }).promise;
+            dataUrl = offscreen.toDataURL('image/png');
+          }
+          offscreen.width = 0;
+          offscreen.height = 0;
+        } finally {
+          pdfPage.cleanup();
+        }
+      } else if (canvasRef.current && canvasRef.current.width > 0) {
+        dataUrl = canvasRef.current.toDataURL('image/png');
+      }
+
+      if (!dataUrl) return;
+
+      const existingFrame = document.getElementById('__pdf_single_page_print_frame');
+      if (existingFrame && existingFrame.parentNode) {
+        existingFrame.parentNode.removeChild(existingFrame);
+      }
+
+      const iframe = document.createElement('iframe');
+      iframe.id = '__pdf_single_page_print_frame';
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      iframe.style.visibility = 'hidden';
+
+      const safeTitle = String(title || 'PDF Page')
+        .replace(/[<>&"']/g, ' ')
+        .trim();
+
+      const cleanup = () => {
+        setTimeout(() => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        }, 60_000);
+      };
+
+      iframe.onload = () => {
+        try {
+          const cw = iframe.contentWindow;
+          if (!cw) return;
+          cw.focus();
+          cw.print();
+          cleanup();
+        } catch {
+          cleanup();
+        }
+      };
+
+      iframe.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><title>${safeTitle} - पृष्ठ ${safePage}</title><style>@page{size:auto;margin:6mm;}html,body{margin:0;padding:0;background:#fff;text-align:center;}img{max-width:100%;max-height:100vh;width:auto;height:auto;display:block;margin:0 auto;}</style></head><body><img src="${dataUrl}" alt="Page ${safePage}" /></body></html>`;
+      document.body.appendChild(iframe);
+    } catch {
+      // Non-fatal print failure
+    } finally {
+      setPrintingPage(false);
+    }
+  }, [printingPage, totalPages, page, title]);
+
   if (suspended) {
     return (
       <div className="w-full h-full flex flex-col items-center justify-center bg-slate-950 text-slate-400 p-6 text-center text-xs gap-2">
@@ -723,43 +808,62 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           )}
         </div>
 
-        {allowDownload && (
-          <div className="flex items-center gap-1.5">
-            <div className="bg-slate-800 rounded p-0.5 flex items-center border border-slate-700">
-              <button
-                type="button"
-                onClick={() => setViewerMode('canvas')}
-                className={`px-2 py-0.5 rounded text-[11px] cursor-pointer transition-colors ${
-                  viewerMode === 'canvas' ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-white'
-                }`}
-                title="कम RAM स्ट्रिमिङ दर्शक (सबै डिभाइसका लागि उपयुक्त)"
-              >
-                स्ट्रिम
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewerMode('iframe')}
-                className={`px-2 py-0.5 rounded text-[11px] cursor-pointer transition-colors ${
-                  viewerMode === 'iframe' ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-white'
-                }`}
-                title="नेटिभ ब्राउजर PDF दर्शक"
-              >
-                नेटिभ
-              </button>
-            </div>
-
-            <a
-              href={`${activePdfUrl || staticPdfUrl || proxyUrl || rawUrl}#page=${page}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-              title="PDF नयाँ ट्याबमा खोल्नुहोस्"
+        <div className="flex items-center gap-1.5">
+          {viewerMode === 'canvas' && totalPages > 0 && !errorMsg && (
+            <button
+              type="button"
+              disabled={printingPage || loadingDoc}
+              onClick={() => void handlePrintCurrentPage()}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
+              title="हालको पृष्ठ मात्र प्रिन्ट गर्नुहोस्"
             >
-              <ExternalLink className="w-3 h-3" />
-              <span className="hidden sm:inline">नयाँ ट्याबमा खोल्नुहोस्</span>
-            </a>
-          </div>
-        )}
+              {printingPage ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Printer className="w-3 h-3" />
+              )}
+              <span>प्रिन्ट</span>
+            </button>
+          )}
+
+          {allowDownload && (
+            <>
+              <div className="bg-slate-800 rounded p-0.5 flex items-center border border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setViewerMode('canvas')}
+                  className={`px-2 py-0.5 rounded text-[11px] cursor-pointer transition-colors ${
+                    viewerMode === 'canvas' ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-white'
+                  }`}
+                  title="कम RAM स्ट्रिमिङ दर्शक (सबै डिभाइसका लागि उपयुक्त)"
+                >
+                  स्ट्रिम
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewerMode('iframe')}
+                  className={`px-2 py-0.5 rounded text-[11px] cursor-pointer transition-colors ${
+                    viewerMode === 'iframe' ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-white'
+                  }`}
+                  title="नेटिभ ब्राउजर PDF दर्शक"
+                >
+                  नेटिभ
+                </button>
+              </div>
+
+              <a
+                href={`${activePdfUrl || staticPdfUrl || proxyUrl || rawUrl}#page=${page}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                title="PDF नयाँ ट्याबमा खोल्नुहोस्"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span className="hidden sm:inline">नयाँ ट्याबमा खोल्नुहोस्</span>
+              </a>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Main Content Surface */}

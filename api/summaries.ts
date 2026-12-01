@@ -72,7 +72,7 @@ export default async function handler(req: any, res: any) {
       typeof authHeader === 'string' ? authHeader : undefined
     );
 
-    if (method === 'POST') {
+    if (method === 'POST' || method === 'PUT') {
       if (!caller.isAdminOrOwner) {
         return res.status(403).json({
           success: false,

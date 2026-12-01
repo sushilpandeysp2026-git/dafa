@@ -1,5 +1,9 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { GeminiServiceError } from './geminiKeyPool.ts';
+import {
+  GeminiServiceError,
+  getGeminiKeysCount,
+  runWithGeminiKeyFailover,
+} from './geminiKeyPool.ts';
 import {
   createUserGeminiClient,
   getClientAttemptsForKey,
@@ -23,6 +27,7 @@ export interface VoiceCommandRequest {
   userApiKey?: string;
   preferredModel?: string;
   preferredVertexai?: boolean;
+  allowServerKey?: boolean;
   activeContext?: {
     activeTab?: string;
     activeFolderName?: string;
@@ -74,14 +79,20 @@ export interface TranscribeResult {
 }
 
 const MISSING_USER_KEY_ERR =
-  'कृपया आवाज सहायक प्रयोग गर्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राखी Check थिच्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।';
+  'कृपया आवाज सहायक प्रयोग गर्न पहिले Google Sign-In गर्नुहोस्।';
 
-function requireValidUserApiKey(userApiKey?: string): string {
-  const trimmedKey = String(userApiKey || '').trim();
-  if (trimmedKey.length < 15 || trimmedKey.startsWith('MY_GEMINI_API_KEY')) {
+function resolveVoiceCredentials(userApiKey?: string, allowServerKey?: boolean): {
+  userKey: string;
+  hasUserKey: boolean;
+  canUseServer: boolean;
+} {
+  const userKey = String(userApiKey || '').trim();
+  const hasUserKey = userKey.length >= 15 && !userKey.startsWith('MY_GEMINI_API_KEY');
+  const canUseServer = Boolean(allowServerKey) && getGeminiKeysCount() > 0;
+  if (!hasUserKey && !canUseServer) {
     throw new GeminiServiceError(401, MISSING_USER_KEY_ERR);
   }
-  return trimmedKey;
+  return { userKey, hasUserKey, canUseServer };
 }
 
 function getEndpointOrderForUserKey(
@@ -101,18 +112,37 @@ async function runVoiceWithUserKey<T>(
   options: {
     userApiKey?: string;
     preferredVertexai?: boolean;
+    allowServerKey?: boolean;
+    modelHint?: string;
     timeoutMs?: number;
   },
   operation: (ai: GoogleGenAI, vertexai: boolean) => Promise<T>
 ): Promise<T> {
-  const apiKey = requireValidUserApiKey(options.userApiKey);
-  const endpoints = getEndpointOrderForUserKey(apiKey, options.preferredVertexai);
+  const { userKey, hasUserKey, canUseServer } = resolveVoiceCredentials(
+    options.userApiKey,
+    options.allowServerKey
+  );
   let bestErr: any = null;
 
-  for (const vertexai of endpoints) {
-    const ai = createUserGeminiClient(apiKey, options.timeoutMs ?? 24_000, vertexai);
+  if (hasUserKey) {
+    const endpoints = getEndpointOrderForUserKey(userKey, options.preferredVertexai);
+    for (const vertexai of endpoints) {
+      const ai = createUserGeminiClient(userKey, options.timeoutMs ?? 24_000, vertexai);
+      try {
+        return await operation(ai, vertexai);
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
+    }
+  }
+
+  if (canUseServer) {
     try {
-      return await operation(ai, vertexai);
+      return await runWithGeminiKeyFailover(
+        ai => operation(ai, false),
+        options.modelHint || 'gemini-4-hydrogen',
+        { timeoutMs: options.timeoutMs ?? 20_000, budgetMs: 32_000 }
+      );
     } catch (err: any) {
       bestErr = pickHigherPriorityError(bestErr, err);
     }
@@ -120,7 +150,7 @@ async function runVoiceWithUserKey<T>(
 
   if (bestErr instanceof GeminiServiceError) throw bestErr;
   const parsed = parseApiErrorMessage(bestErr, {
-    isExpressAqKey: apiKey.startsWith('AQ.'),
+    isExpressAqKey: userKey.startsWith('AQ.'),
   });
   throw new GeminiServiceError(parsed.status, parsed.messageNe);
 }
@@ -158,7 +188,8 @@ export async function transcribeAudioWithGemini(
   preferredLanguage: 'auto' | 'ne' | 'en' = 'auto',
   userApiKey?: string,
   preferredModel?: string,
-  preferredVertexai?: boolean
+  preferredVertexai?: boolean,
+  allowServerKey = false
 ): Promise<TranscribeResult> {
   let rawStr = String(audioBase64 || '').trim().replace(/^["']+|["']+$/g, '');
   if (rawStr.includes('base64,')) {
@@ -202,13 +233,12 @@ Rules:
   };
 
   const rawText = await runVoiceWithUserKey(
-    { userApiKey, preferredVertexai, timeoutMs: 26_000 },
+    { userApiKey, preferredVertexai, allowServerKey, modelHint: 'gemini-3.5-transcribe', timeoutMs: 26_000 },
     async (ai, vertexai) => {
-      const apiKey = requireValidUserApiKey(userApiKey);
-      const attempts = getClientAttemptsForKey(apiKey, vertexai, preferredModel);
-      const sttModels = vertexai
-        ? attempts.map(a => a.model)
-        : ['gemini-3.5-transcribe', ...attempts.map(a => a.model)];
+      const baseAttempts = userApiKey
+        ? getClientAttemptsForKey(userApiKey, vertexai, preferredModel).map(a => a.model)
+        : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+      const sttModels = vertexai ? baseAttempts : ['gemini-3.5-transcribe', ...baseAttempts];
 
       let lastErr: any = null;
       const tried = new Set<string>();
@@ -268,6 +298,7 @@ export async function generateSpeechTtsWithGemini(
     style?: string;
     userApiKey?: string;
     preferredVertexai?: boolean;
+    allowServerKey?: boolean;
   }
 ): Promise<string> {
   const safeText = String(text || '')
@@ -292,6 +323,8 @@ export async function generateSpeechTtsWithGemini(
     {
       userApiKey: options?.userApiKey,
       preferredVertexai: options?.preferredVertexai,
+      allowServerKey: options?.allowServerKey,
+      modelHint: 'gemini-3.8-flash-lite-tts',
       timeoutMs: 22_000,
     },
     async ai => {
@@ -397,13 +430,17 @@ export async function parseVoiceCommandWithGemini(
     throw new GeminiServiceError(400, 'Voice transcript is missing.');
   }
 
-  const apiKey = requireValidUserApiKey(req.userApiKey);
-  const attempts = getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel);
+  const { userKey, hasUserKey, canUseServer } = resolveVoiceCredentials(
+    req.userApiKey,
+    req.allowServerKey
+  );
+  const attempts = hasUserKey
+    ? getClientAttemptsForKey(userKey, req.preferredVertexai, req.preferredModel)
+    : [];
 
   const ctx = req.activeContext || {};
   const availableDocs = Array.isArray(ctx.availableDocs) ? ctx.availableDocs : [];
 
-  // Pre-fetch active PDF page text if a PDF is open (Viewer or MD-Sync) so Gemini can actually read or explain it!
   let activePdfTextSnippet = '';
   const openPdfPath = ctx.pdfPath || '';
   const openPageNum = parseInt(String(ctx.page || '1').replace(/[^0-9]/g, ''), 10) || 1;
@@ -462,69 +499,98 @@ Language Rule:
 - If User Preferred Language is 'en', ALWAYS respond in fluent natural English.
 - If 'auto', detect whether the user spoke Nepali (even if transcribed in Roman/English phonetics like "folder 13 kholnus" or "yo k ho" -> respond in fluent Nepali!) or pure English (respond in fluent English!).`;
 
+  const executeParse = async (
+    ai: GoogleGenAI,
+    model: string,
+    thinkingLevel: ThinkingLevel
+  ): Promise<VoiceCommandResponse> => {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction:
+          'You are कानुनी सहायक, a bilingual Nepali and English legal portal voice assistant. Be concise, accurate, and natural for spoken TTS.',
+        thinkingConfig: { thinkingLevel },
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            action: {
+              type: Type.STRING,
+              description:
+                'One of read_pdf, search_dafa, open_folder, open_pdf, open_summary, explain_current, ask_question, close_viewer',
+            },
+            params: {
+              type: Type.OBJECT,
+              properties: {
+                folderId: { type: Type.STRING },
+                folderTabId: { type: Type.STRING },
+                pdfQuery: { type: Type.STRING },
+                sectionQuery: { type: Type.STRING },
+                page: { type: Type.STRING },
+                question: { type: Type.STRING },
+                language: { type: Type.STRING },
+              },
+              required: ['language'],
+            },
+            spokenReply: {
+              type: Type.STRING,
+              description: 'Natural, fluent spoken response suitable for TTS (no markdown symbols).',
+            },
+            displayText: {
+              type: Type.STRING,
+              description: 'Clean readable explanation or transcript reply for screen display.',
+            },
+          },
+          required: ['action', 'params', 'spokenReply', 'displayText'],
+        },
+      },
+    });
+    const raw = (response.text || '{}').trim();
+    return JSON.parse(raw) as VoiceCommandResponse;
+  };
+
   let bestErr: any = null;
   let parsed: VoiceCommandResponse | null = null;
 
-  for (const attempt of attempts) {
-    const ai = createUserGeminiClient(apiKey, 20_000, attempt.vertexai);
-    try {
-      const response = await ai.models.generateContent({
-        model: attempt.model,
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'You are कानुनी सहायक, a bilingual Nepali and English legal portal voice assistant. Be concise, accurate, and natural for spoken TTS.',
-          thinkingConfig: { thinkingLevel: attempt.thinkingLevel ?? ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              action: {
-                type: Type.STRING,
-                description:
-                  'One of read_pdf, search_dafa, open_folder, open_pdf, open_summary, explain_current, ask_question, close_viewer',
-              },
-              params: {
-                type: Type.OBJECT,
-                properties: {
-                  folderId: { type: Type.STRING },
-                  folderTabId: { type: Type.STRING },
-                  pdfQuery: { type: Type.STRING },
-                  sectionQuery: { type: Type.STRING },
-                  page: { type: Type.STRING },
-                  question: { type: Type.STRING },
-                  language: { type: Type.STRING },
-                },
-                required: ['language'],
-              },
-              spokenReply: {
-                type: Type.STRING,
-                description: 'Natural, fluent spoken response suitable for TTS (no markdown symbols).',
-              },
-              displayText: {
-                type: Type.STRING,
-                description: 'Clean readable explanation or transcript reply for screen display.',
-              },
-            },
-            required: ['action', 'params', 'spokenReply', 'displayText'],
-          },
-        },
-      });
-      const raw = (response.text || '{}').trim();
-      parsed = JSON.parse(raw) as VoiceCommandResponse;
-      break;
-    } catch (err: any) {
-      bestErr = pickHigherPriorityError(bestErr, err);
+  if (hasUserKey) {
+    for (const attempt of attempts) {
+      const ai = createUserGeminiClient(userKey, 20_000, attempt.vertexai);
+      try {
+        parsed = await executeParse(ai, attempt.model, attempt.thinkingLevel ?? ThinkingLevel.LOW);
+        break;
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
+    }
+  }
+
+  if (!parsed && canUseServer) {
+    for (const model of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']) {
+      try {
+        parsed = await runWithGeminiKeyFailover(
+          ai =>
+            executeParse(
+              ai,
+              model,
+              model === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW
+            ),
+          model,
+          { timeoutMs: 18_000, budgetMs: 30_000 }
+        );
+        break;
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
     }
   }
 
   if (!parsed) {
     if (bestErr instanceof GeminiServiceError) throw bestErr;
-    const errParsed = parseApiErrorMessage(bestErr, { isExpressAqKey: apiKey.startsWith('AQ.') });
+    const errParsed = parseApiErrorMessage(bestErr, { isExpressAqKey: userKey.startsWith('AQ.') });
     throw new GeminiServiceError(errParsed.status, errParsed.messageNe);
   }
 
-  // Resolve exact PDF match on server if pdfQuery or open_pdf/read_pdf requested
   let matchedPdfPath = parsed.params?.pdfPath;
   let matchedPdfName = '';
   let matchedPage = parsed.params?.page;
@@ -538,7 +604,6 @@ Language Rule:
     }
   }
 
-  // If action is read_pdf for a NEWLY matched PDF (not the currently open one), fetch its target page and prepare fluent narration!
   if (
     parsed.action === 'read_pdf' &&
     matchedPdfPath &&
@@ -551,28 +616,25 @@ Language Rule:
       if (extracted?.text) {
         const snippet = extracted.text.slice(0, 3000);
         const lang = parsed.params?.language === 'en' ? 'en' : 'ne';
-        for (const attempt of attempts) {
-          try {
-            const ai = createUserGeminiClient(apiKey, 16_000, attempt.vertexai);
+        const readPrompt =
+          lang === 'ne'
+            ? `दस्तावेज "${matchedPdfName || matchedPdfPath}" को पृष्ठ ${targetPg} को तलको पाठलाई प्रष्ट, स्वाभाविक र सुन्न सजिलो नेपाली आवाजमा पढ्न मिल्ने गरी प्रस्तुत गर्नुहोस् (३ देखि ६ वाक्यमा मुख्य विषय वा वाचन):\n\n${snippet}`
+            : `Present a clear, fluent spoken reading/summary of page ${targetPg} of "${matchedPdfName || matchedPdfPath}" in natural English (3 to 6 crisp sentences suitable for audio narration):\n\n${snippet}`;
+
+        const readOut = await runVoiceWithUserKey(
+          { userApiKey: req.userApiKey, preferredVertexai: req.preferredVertexai, allowServerKey: req.allowServerKey, timeoutMs: 16_000 },
+          async ai => {
             const r = await ai.models.generateContent({
-              model: attempt.model,
-              contents:
-                lang === 'ne'
-                  ? `दस्तावेज "${matchedPdfName || matchedPdfPath}" को पृष्ठ ${targetPg} को तलको पाठलाई प्रष्ट, स्वाभाविक र सुन्न सजिलो नेपाली आवाजमा पढ्न मिल्ने गरी प्रस्तुत गर्नुहोस् (३ देखि ६ वाक्यमा मुख्य विषय वा वाचन):\n\n${snippet}`
-                  : `Present a clear, fluent spoken reading/summary of page ${targetPg} of "${matchedPdfName || matchedPdfPath}" in natural English (3 to 6 crisp sentences suitable for audio narration):\n\n${snippet}`,
-              config: {
-                thinkingConfig: { thinkingLevel: attempt.thinkingLevel ?? ThinkingLevel.LOW },
-              },
+              model: 'gemini-3.1-flash-lite',
+              contents: readPrompt,
+              config: { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } },
             });
-            const readOut = String(r.text || '').trim();
-            if (readOut) {
-              parsed.spokenReply = readOut;
-              parsed.displayText = readOut;
-            }
-            break;
-          } catch {
-            // try next attempt
+            return String(r.text || '').trim();
           }
+        ).catch(() => '');
+        if (readOut) {
+          parsed.spokenReply = readOut;
+          parsed.displayText = readOut;
         }
       }
     } catch {
@@ -592,15 +654,15 @@ export async function runFolder11ResearchWithGemini(
   userApiKey?: string,
   existingPdfs: string[] = [],
   preferredModel?: string,
-  preferredVertexai?: boolean
+  preferredVertexai?: boolean,
+  allowServerKey = false
 ): Promise<{
   summary: string;
   missingLaws: string[];
   harmonyTips: string[];
   groundingSources: GroundingSource[];
 }> {
-  const apiKey = requireValidUserApiKey(userApiKey);
-  const attempts = getClientAttemptsForKey(apiKey, preferredVertexai, preferredModel);
+  const { userKey, hasUserKey, canUseServer } = resolveVoiceCredentials(userApiKey, allowServerKey);
 
   const prompt = `You are a senior legal researcher in Nepali Land Administration & Legislation.
 Analyze Folder 11 ("११. जोड्नु पर्ने कानुन") which contains complementary laws, rules, ordinances, and directives for Lalpurja distribution and land commission workflows.
@@ -613,57 +675,87 @@ Provide:
 3. "harmonyTips": Steps to ensure laws do not conflict when distributing Lalpurja.
 4. "groundingSources": List of web sources used.`;
 
-  let bestErr: any = null;
-  for (const attempt of attempts) {
-    const ai = createUserGeminiClient(apiKey, 24_000, attempt.vertexai);
-    try {
-      const response = await ai.models.generateContent({
-        model: attempt.model,
-        contents: prompt,
-        config: {
-          systemInstruction: 'You are a senior Nepali legal research expert.',
-          tools: [{ googleSearch: {} }],
-          ...(attempt.thinkingLevel ? { thinkingConfig: { thinkingLevel: attempt.thinkingLevel } } : {}),
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: { type: Type.STRING },
-              missingLaws: { type: Type.ARRAY, items: { type: Type.STRING } },
-              harmonyTips: { type: Type.ARRAY, items: { type: Type.STRING } },
-            },
-            required: ['summary', 'missingLaws', 'harmonyTips'],
+  const executeResearch = async (
+    ai: GoogleGenAI,
+    model: string,
+    thinkingLevel?: ThinkingLevel
+  ) => {
+    const response = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        systemInstruction: 'You are a senior Nepali legal research expert.',
+        tools: [{ googleSearch: {} }],
+        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            missingLaws: { type: Type.ARRAY, items: { type: Type.STRING } },
+            harmonyTips: { type: Type.ARRAY, items: { type: Type.STRING } },
           },
+          required: ['summary', 'missingLaws', 'harmonyTips'],
         },
-      });
+      },
+    });
 
-      const raw = (response.text || '{}').trim();
-      const parsed = JSON.parse(raw);
-      const metadata = response?.candidates?.[0]?.groundingMetadata;
-      const rawChunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
-      const groundingSources: GroundingSource[] = [];
-      const seen = new Set<string>();
-      for (const chunk of rawChunks) {
-        const uri = String(chunk?.web?.uri || '').trim();
-        const title = String(chunk?.web?.title || '').trim();
-        if (!uri || seen.has(uri)) continue;
-        seen.add(uri);
-        groundingSources.push({ uri, title: title || uri });
+    const raw = (response.text || '{}').trim();
+    const parsed = JSON.parse(raw);
+    const metadata = response?.candidates?.[0]?.groundingMetadata;
+    const rawChunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
+    const groundingSources: GroundingSource[] = [];
+    const seen = new Set<string>();
+    for (const chunk of rawChunks) {
+      const uri = String(chunk?.web?.uri || '').trim();
+      const title = String(chunk?.web?.title || '').trim();
+      if (!uri || seen.has(uri)) continue;
+      seen.add(uri);
+      groundingSources.push({ uri, title: title || uri });
+    }
+
+    return {
+      summary: parsed.summary || '',
+      missingLaws: Array.isArray(parsed.missingLaws) ? parsed.missingLaws : [],
+      harmonyTips: Array.isArray(parsed.harmonyTips) ? parsed.harmonyTips : [],
+      groundingSources,
+    };
+  };
+
+  let bestErr: any = null;
+  if (hasUserKey) {
+    const attempts = getClientAttemptsForKey(userKey, preferredVertexai, preferredModel);
+    for (const attempt of attempts) {
+      const ai = createUserGeminiClient(userKey, 24_000, attempt.vertexai);
+      try {
+        return await executeResearch(ai, attempt.model, attempt.thinkingLevel);
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
       }
+    }
+  }
 
-      return {
-        summary: parsed.summary || '',
-        missingLaws: Array.isArray(parsed.missingLaws) ? parsed.missingLaws : [],
-        harmonyTips: Array.isArray(parsed.harmonyTips) ? parsed.harmonyTips : [],
-        groundingSources,
-      };
-    } catch (err: any) {
-      bestErr = pickHigherPriorityError(bestErr, err);
+  if (canUseServer) {
+    for (const model of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']) {
+      try {
+        return await runWithGeminiKeyFailover(
+          ai =>
+            executeResearch(
+              ai,
+              model,
+              model === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW
+            ),
+          model,
+          { timeoutMs: 22_000, budgetMs: 36_000 }
+        );
+      } catch (err: any) {
+        bestErr = pickHigherPriorityError(bestErr, err);
+      }
     }
   }
 
   const parsedErr = parseApiErrorMessage(bestErr, {
-    isExpressAqKey: apiKey.startsWith('AQ.'),
+    isExpressAqKey: userKey.startsWith('AQ.'),
     useGoogleSearch: true,
   });
   throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);

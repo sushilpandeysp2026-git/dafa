@@ -41,14 +41,15 @@ import {
   FOLDER13_LAW_INVENTORY,
   MASTER_ANUSUCHI_CATALOG,
   STATUTORY_AREA_LIMIT_RULES,
-  JILLA_OFFICER_DUTIES,
   DEFAULT_CADASTRAL_MDB_DATA,
   type PurjaTrackId,
   type PdfCitationRef,
-  type StatutoryAreaLimitRule,
-  type JillaOfficerDutySpec,
   type CadastralMdbRow,
 } from '../data/jillaPurjaWorkflow';
+import {
+  PURJA_OFFICER_ROLES,
+  TRACK_VERIFICATION_MATRICES,
+} from '../data/jillaVerificationAndRoles';
 import {
   canonicalPdfKey,
   devaDigitsToAscii,
@@ -56,7 +57,7 @@ import {
   getDisplaySectionTitle,
   formatAnusuchiTitleClean,
 } from '../utils/urlUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 import { buildRowSummarySearchText, matchesNormalizedAllTokens } from '../utils/legalSearch';
 import { toDeva } from '../utils/markdownUtils';
@@ -82,8 +83,11 @@ type SubViewTab =
   | 'precheck'
   | 'laws';
 
+type JillaInnerTab = 'checklist' | 'verification' | 'officers' | 'steps';
+
 const CHECKLIST_STORAGE_KEY = 'jilla_samiti_anusuchi11_v1';
 const TRACK_STEPS_STORAGE_KEY = 'jilla_samiti_track_steps_v1';
+const TRACK_CHECKLIST_STORAGE_KEY = 'jilla_samiti_track_checklist_v1';
 
 function normalizeToken(val: string): string {
   return devaDigitsToAscii((val || '').normalize('NFC'))
@@ -103,10 +107,31 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
 }) => {
   const [subView, setSubView] = useState<SubViewTab>('wada');
   const [selectedTrackId, setSelectedTrackId] = useState<PurjaTrackId>('bhumihin-dalit');
+  const [jillaInnerTab, setJillaInnerTab] = useState<JillaInnerTab>('checklist');
   const [expandedOfficerId, setExpandedOfficerId] = useState<string | null>('cdo');
   const [stepSearch, setStepSearch] = useState<string>('');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [expandedSummaryCitId, setExpandedSummaryCitId] = useState<string | null>(null);
+  const [trackChecklistMap, setTrackChecklistMap] = useState<Record<string, boolean>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem(TRACK_CHECKLIST_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(TRACK_CHECKLIST_STORAGE_KEY, JSON.stringify(trackChecklistMap));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [trackChecklistMap]);
 
   // Master Anusuchi Atlas state (SubView 'schedules')
   const [catalogDocFilter, setCatalogDocFilter] = useState<string>('all');
@@ -147,7 +172,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
   const [minuteLocalLevelName, setMinuteLocalLevelName] = useState<string>('पुनर्वास नगरपालिका');
   const [minuteWardNo, setMinuteWardNo] = useState<string>('२');
   const [minuteProposalSubject, setMinuteProposalSubject] = useState<string>(
-    'डिजिटल नापनक्सा (MDB Attribute Table) बमोजिम कित्ताहरूको लगत स्वीकृति, अनुसूची-११ पूर्व-परीक्षण र लालपुर्जा वितरण सम्बन्धमा'
+    'डिजिटल नापनक्सा (MDB Attribute Table) बमोजिम कित्ताहरूको लगत स्वीकृति, अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) पूर्व-परीक्षण र लालपुर्जा वितरण सम्बन्धमा'
   );
   const [minuteCopied, setMinuteCopied] = useState<boolean>(false);
 
@@ -247,6 +272,26 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
     [selectedTrackId]
   );
 
+  const activeVerificationBundle = useMemo(
+    () => TRACK_VERIFICATION_MATRICES[selectedTrackId],
+    [selectedTrackId]
+  );
+
+  const wadaVerificationRows = useMemo(
+    () => activeVerificationBundle.matrix.filter(m => m.officeTier === 'वडा स्तर'),
+    [activeVerificationBundle]
+  );
+
+  const karyapalikaVerificationRows = useMemo(
+    () => activeVerificationBundle.matrix.filter(m => m.officeTier === 'कार्यपालिका स्तर'),
+    [activeVerificationBundle]
+  );
+
+  const trackChecklistDoneCount = useMemo(
+    () => activeVerificationBundle.trackChecklistItems.filter(i => trackChecklistMap[i.id]).length,
+    [activeVerificationBundle, trackChecklistMap]
+  );
+
   // Pre-index allRows by canonical PDF key (O(1) lookup per citation instead of scanning 4,600+ rows on every render)
   const rowsByCanonMap = useMemo(() => {
     const map = new Map<string, LegalRow[]>();
@@ -279,16 +324,20 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
     return map;
   }, [cachedDafaMap]);
 
-  // Fast doc resolver supporting both contiguous and multi-word token matching (handles amended titles)
+  // Fast doc resolver supporting both contiguous and multi-word token matching (excludes Folder 9 Sangalo)
   const resolveDocumentByHint = useMemo(() => {
     const pickBest = (matches: DocumentSummary[]): DocumentSummary | undefined => {
-      if (matches.length === 0) return undefined;
+      const nonSangalo = matches.filter(
+        m => !(m.filename || '').includes('कार्यादेशको संगालो')
+      );
+      const pool = nonSangalo.length > 0 ? nonSangalo : matches;
+      if (pool.length === 0) return undefined;
       return (
-        matches.find(m => m.folderId === '११.') ||
-        matches.find(m => m.folderId === '९.') ||
-        matches.find(m => m.folderId === '१२.') ||
-        matches.find(m => m.folderId === '४.') ||
-        matches[0]
+        pool.find(m => m.folderId === '११.') ||
+        pool.find(m => m.folderId === '९.') ||
+        pool.find(m => m.folderId === '१२.') ||
+        pool.find(m => m.folderId === '४.') ||
+        pool[0]
       );
     };
 
@@ -783,8 +832,8 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
 
     const checkSummary =
       completedChecklistCount === 20
-        ? 'जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका सम्पूर्ण बुँदाहरू शतप्रतिशत रुजु भई प्रमाणित'
-        : `जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका ${toDeva(completedChecklistCount)} बुँदा रुजु भएको`;
+        ? 'अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका सम्पूर्ण बुँदाहरू शतप्रतिशत रुजु भई प्रमाणित'
+        : `अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) बमोजिमको २० बुँदे पूर्व-जाँच चेकलिस्टका ${toDeva(completedChecklistCount)} बुँदा रुजु भएको`;
 
     // Format Cadastral MDB Table for ASCII / Unicode Document insertion
     const mdbTableLines = [
@@ -807,42 +856,42 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
       `बैठक स्थान: ${minuteVenue}`,
       `स्थानीय तह तथा वडा: ${minuteLocalLevelName}, वडा नं. ${toDeva(minuteWardNo)}`,
       ``,
-      `उपस्थिति:`,
-      `१. श्री ${minuteCdoName}, प्रमुख जिल्ला अधिकारी — अध्यक्ष`,
-      `२. श्री ${minuteMemberSecName}, प्रमुख नापी अधिकृत / भूमि प्रशासन प्रमुख — सदस्य-सचिव`,
-      `३. श्री जिल्ला समन्वय अधिकारी, जिल्ला समन्वय समिति — सदस्य`,
-      `४. श्री डिभिजनल वन अधिकृत, डिभिजन वन कार्यालय — सदस्य`,
-      `५. श्री प्रहरी उपरीक्षक, जिल्ला प्रहरी कार्यालय — सदस्य (सुरक्षा समन्वय)`,
-      `६. श्री प्रतिनिधि, कृषि ज्ञान केन्द्र / सिँचाइ विकास डिभिजन — सदस्य`,
-      `७. श्री नेपाल सरकारबाट मनोनीत विज्ञ सदस्यहरू — सदस्य`,
+      `उपस्थिति (गठन आदेश, २०८१ दफा ८ बमोजिम):`,
+      `१. श्री ................................, अध्यक्ष — जिल्ला भूमि समस्या समाधान समिति`,
+      `२. श्री ${minuteCdoName}, प्रमुख जिल्ला अधिकारी (वा जि.प्र.का. प्रतिनिधि) — सदस्य`,
+      `३. श्री ${minuteMemberSecName}, प्रमुख नापी अधिकृत (नापी कार्यालय) — सदस्य-सचिव`,
+      `४. श्री प्रमुख, भूमि प्रशासन (मालपोत) कार्यालय — सदस्य`,
+      `५. श्री डिभिजनल वन अधिकृत, डिभिजन वन कार्यालय — सदस्य`,
+      `६. श्री जिल्ला समन्वय अधिकारी, जिल्ला समन्वय समिति — सदस्य`,
+      `७. श्री नेपाल सरकारबाट मनोनीत विज्ञ सहित ३ सदस्य — सदस्य`,
       ``,
       `आमन्त्रित:`,
       `१. श्री नगर/गाउँपालिका प्रमुख, ${minuteLocalLevelName}`,
       `२. श्री वडा अध्यक्ष, वडा नं. ${toDeva(minuteWardNo)}, ${minuteLocalLevelName}`,
-      `३. श्री खटिएको ठाउँ नापी अधिकृत तथा प्राविधिक टोली प्रमुख`,
-      `४. श्री खटिएको ठाउँ अमिन / प्राविधिक सर्भेक्षक`,
+      `३. श्री नापी अधिकृत (जिल्ला समिति नापी टोली / स्थायी नापी कार्यालय रूजु भिडान प्रतिनिधि)`,
+      `४. श्री अमीन / सर्भेक्षक (जिल्ला समिति नापी टोली तथा स्थायी नापी कार्यालय रूजु भिडान प्रतिनिधि)`,
       `----------------------------------------------------------------------------------------------------`,
       `कार्यसूची तथा प्रस्तावहरू (MEETING AGENDAS):`,
       `प्रस्ताव नं. १: ${minuteProposalSubject}`,
-      `प्रस्ताव नं. २: जग्गा उपलब्ध गराउने कार्यविधि २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-परीक्षण चेकलिस्ट प्रमाणीकरण सम्बन्धमा।`,
+      `प्रस्ताव नं. २: अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) बमोजिमको २० बुँदे पूर्व-परीक्षण चेकलिस्ट प्रमाणीकरण सम्बन्धमा।`,
       `प्रस्ताव नं. ३: नेपाल राज्यभर अन्यत्र कतै घरजग्गा नभएको यकिन तथा ७ दिने र १५ दिने सार्वजनिक दाबी विरोधमा कुनै हकदाबी नपरेको पुष्टीकरण सम्बन्धमा।`,
       `प्रस्ताव नं. ४: अव्यवस्थित बसोबासीको हकमा दफा ५२ग(३) बमोजिम ७% कृषि वा १२% आवास राजश्व दाखिल भौचर रुजु तथा भूमिहीन दलित र सुकुम्बासीको हकमा निःशुल्क जग्गा स्वीकृति सम्बन्धमा।`,
-      `प्रस्ताव नं. ५: जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) वितरण, मालपोत स्रेस्ता हस्तान्तरण (अनुसूची-९ र १०) तथा मालपोत ऐन २०३४ को दफा ८ग बमोजिम १० वर्षसम्म कसैलाई हक हस्तान्तरण गर्न नपाउने गरी रोक्का राख्ने निर्णय सम्बन्धमा।`,
+      `प्रस्ताव नं. ५: जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) वितरण, मालपोत स्रेस्ता हस्तान्तरण — अनुसूची-९ (जग्गा उपलब्ध गराउने कार्यविधि) र अनुसूची-१० (जग्गा उपलब्ध गराउने कार्यविधि) तथा मालपोत ऐन २०३४ को दफा ८ग बमोजिम १० वर्षसम्म कसैलाई हक हस्तान्तरण गर्न नपाउने गरी रोक्का राख्ने निर्णय सम्बन्धमा।`,
       ``,
       `कानुनी पृष्ठभूमि तथा अधिकारक्षेत्र (STATUTORY AUTHORITY):`,
       `१. नेपालको संविधानको धारा ४० को उपधारा (५) र (६) (भूमिहीन दलितलाई जग्गा र आवासको हक)।`,
       `२. भूमि सम्बन्धी ऐन, २०२१ को दफा ५२क, ५२ख र ५२ग (अध्यादेश २०८३-०६-२७ द्वारा संशोधित)।`,
       `३. भूमि सम्बन्धी नियमावली, २०२१ को नियम ४१ख र नियम ४१ग (आवास तथा कृषि क्षेत्रफल हदबन्दी)।`,
       `४. जग्गा उपलब्ध गराउने सम्बन्धी कार्यविधि, २०८३ को दफा ३ देखि ११ सम्म।`,
-      `५. लगत संकलन सम्बन्धी निर्देशिका, २०८३ का अनुसूचीहरू (१ देखि १३ सम्म)।`,
+      `५. लगत संकलन सम्बन्धी निर्देशिका, २०८३ का अनुसूचीहरू — अनुसूची-१(क) (लगत संकलन निर्देशिका) देखि अनुसूची-१५ (लगत संकलन निर्देशिका) सम्म।`,
       `६. जग्गा नापजाँच ऐन, २०१९ को दफा ६ र जग्गा (नापजाँच) नियमावली, २०५८ को नियम ३६।`,
       `७. मालपोत ऐन, २०३४ को दफा ८ग (१० वर्षे हक हस्तान्तरण रोक्का सम्बन्धी कानुनी व्यवस्था)।`,
       ``,
       `छानबिन, फिल्ड मुचुल्का तथा प्राविधिक प्रतिवेदनको व्यहोरा:`,
-      `१. स्थानीय तहको वडास्तरीय सहजीकरण समितिबाट प्राप्त लगत अनुसूची-३ र ४, सर्जमिन मुचुल्का तथा वडा कार्यालयको मिति २०८३ को निर्णय सिफारिस मिसिल संलग्न रहेको।`,
-      `२. नापी प्राविधिक टोलीबाट Total Station, GPS तथा नियन्त्रण बिन्दु (Control Point) स्थापना गरी तयार पारिएको डिजिटल नापनक्सा, फिल्डबुक (अनुसूची-५), कित्ता विवरण (अनुसूची-१०) र ArcGIS Personal Geodatabase (MDB) को कित्तागत विवरण दुरुस्त रहेको नापी अधिकृतबाट प्रमाणित भएको।`,
+      `१. स्थानीय तहको वडास्तरीय सहजीकरण समितिबाट प्राप्त लगत अनुसूची-३ (लगत संकलन निर्देशिका) र अनुसूची-४ (लगत संकलन निर्देशिका), सर्जमिन मुचुल्का तथा वडा कार्यालयको मिति २०८३ को निर्णय सिफारिस मिसिल संलग्न रहेको।`,
+      `२. जिल्ला समिति (आयोग) बाट खटिएको नापी प्राविधिक टोलीले Total Station, GPS तथा नियन्त्रण बिन्दु (Control Point) स्थापना गरी तयार पारेको डिजिटल नापनक्सा, फिल्ड मुचुल्का — अनुसूची-९ (लगत संकलन निर्देशिका), कित्ता विवरण — अनुसूची-१० (लगत संकलन निर्देशिका), फिल्डबुक — अनुसूची-५ (जग्गा उपलब्ध गराउने कार्यविधि) र ArcGIS Personal Geodatabase (MDB) को कित्तागत विवरण स्थायी नापी कार्यालयका अमीन/सर्भेक्षक तथा नापी अधिकृतबाट साविक स्रेस्ता/नक्सासँग रूजु भिडान भई दुरुस्त रहेको प्रमाणित भएको।`,
       `३. प्रस्तावित कित्ताहरू वन क्षेत्र, सडक सीमा, नदी/खोलाको जोखिम क्षेत्र वा सार्वजनिक/धार्मिक प्रयोजनको निषेधित क्षेत्रभित्र नपरेको डिभिजन वन कार्यालय र नापी टोलीबाट प्रमाणित भएको।`,
-      `४. कार्यविधि दफा ७ र अनुसूची-४ बमोजिम वडा तथा स्थानीय तहमा प्रकाशित ७ दिने तथा १५ दिने सार्वजनिक हकदाबी सूचनाको म्यादभित्र कुनै पनि दाबी विरोध, विवाद वा उजुरी नपरेको।`,
+      `४. कार्यविधि दफा ७ र अनुसूची-४ (जग्गा उपलब्ध गराउने कार्यविधि) बमोजिम वडा तथा स्थानीय तहमा प्रकाशित ७ दिने तथा १५ दिने सार्वजनिक हकदाबी सूचनाको म्यादभित्र कुनै पनि दाबी विरोध, विवाद वा उजुरी नपरेको।`,
       `५. कानुनी पूर्व-परीक्षण: ${checkSummary}।`,
       `६. राजश्व तथा दस्तुर: ${feeDetail}।`,
       ``,
@@ -850,17 +899,17 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
       `निर्णय नं. १ (कित्तागत लगत तथा MDB नापनक्सा स्वीकृति):`,
       `माथि उल्लिखित तथ्य, स्थानीय कार्यपालिकाको सिफारिस र प्राविधिक प्रतिवेदनका आधारमा यस निर्णय पुस्तिकाको अभिन्न अङ्ग रहने गरी संलग्न कित्तागत डिजिटल विवरण (MDB Cadastral Attribute Table) बमोजिमका कुल ${toDeva(mdbTotals.totalParcels)} कित्ता, जम्मा क्षेत्रफल ${toDeva(mdbTotals.totalAreaSqm)} वर्गमिटर जग्गाको लगत तथा कित्तानापी विवरण सर्वसम्मत रूपमा स्वीकृत गरियो।`,
       ``,
-      `निर्णय नं. २ (कानुनी योग्यता र अनुसूची-११ पूर्व-परीक्षण अनुमोदन):`,
-      `जग्गा उपलब्ध गराउने कार्यविधि, २०८३ को अनुसूची-११ बमोजिमको २० बुँदे पूर्व-परीक्षण चेकलिस्टका सम्पूर्ण बुँदाहरू सदस्य-सचिवबाट पेस भई विधिवत् रुजु भएको ठहर गर्दै यस निर्णयमा समावेश भएका निवेदक/लाभग्राहीहरूलाई जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) पाउन योग्य ठहर गरियो।`,
+      `निर्णय नं. २ (कानुनी योग्यता र अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) पूर्व-परीक्षण अनुमोदन):`,
+      `अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) बमोजिमको २० बुँदे पूर्व-परीक्षण चेकलिस्टका सम्पूर्ण बुँदाहरू सदस्य-सचिवबाट पेस भई विधिवत् रुजु भएको ठहर गर्दै यस निर्णयमा समावेश भएका निवेदक/लाभग्राहीहरूलाई जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) पाउन योग्य ठहर गरियो।`,
       ``,
       `निर्णय नं. ३ (राजश्व तथा दस्तुर आम्दानी बाँध्ने निर्णय):`,
       `अव्यवस्थित बसोबासीका हकमा अध्यादेश २०८३ को दफा ५२ग(३) बमोजिम तोकिएको दरमा हुन आउने कुल राजश्व रकम रु. ${toDeva(mdbTotals.totalRevenue.toLocaleString('en-IN'))}/- राष्ट्रिय वाणिज्य बैंकको राजश्व खाता नं. ${BANK_REVENUE_INFO.accountNumber} मा दाखिला भएको सक्कल बैंक भौचर रुजु गरी सरकारी राजश्व खातामा आम्दानी बाँध्ने निर्णय गरियो। साथै, भूमिहीन दलित तथा सुकुम्बासी लाभग्राहीहरूको हकमा दफा ५२क र ५२ख बमोजिम निःशुल्क पुर्जा जारी गर्ने निर्णय गरियो।`,
       ``,
       `निर्णय नं. ४ (जग्गाधनी दर्ता प्रमाणपुर्जा जारी र वितरण):`,
-      `कार्यविधि २०८३ को दफा ८ र अनुसूची-१० बमोजिमको ढाँचामा जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) तयार गरी अध्यक्ष र सदस्य-सचिवको दस्तखत गरी सम्बन्धित स्थानीय तह र वडा कार्यालयको रोहवरमा लाभग्राहीहरूलाई औपचारिक रूपमा वितरण गर्ने निर्णय गरियो।`,
+      `कार्यविधि २०८३ को दफा ८ र अनुसूची-१० (जग्गा उपलब्ध गराउने कार्यविधि) बमोजिमको ढाँचामा जग्गाधनी दर्ता प्रमाणपुर्जा (लालपुर्जा) तयार गरी अध्यक्ष र सदस्य-सचिवको दस्तखत गरी सम्बन्धित स्थानीय तह र वडा कार्यालयको रोहवरमा लाभग्राहीहरूलाई औपचारिक रूपमा वितरण गर्ने निर्णय गरियो।`,
       ``,
       `निर्णय नं. ५ (स्रेस्ता हस्तान्तरण र १० वर्षे हक हस्तान्तरण रोक्का):`,
-      `पुर्जा जारी भएको जग्गाको जग्गाधनी दर्ता स्रेस्ता (अनुसूची-९) तयार गरी भूमिसुधार तथा मालपोत कार्यालयमा स्थायी अभिलेख संधारणका लागि हस्तान्तरण गर्ने र मालपोत ऐन, २०३४ को दफा ८ग बमोजिम लालपुर्जा प्राप्त गरेको मितिले १० (दश) वर्षसम्म अंशबण्डा र अपुताली बाहेक अन्य कुनै तरिकाले कसैलाई हक हस्तान्तरण गर्न वा बिक्री गर्न नपाउने गरी मालपोत कार्यालयको स्रेस्ता र केन्द्रीय भू-सूचना प्रणाली (LRIMS/NGIS) मा रोक्का जनाउन लेखी पठाउने निर्णय गरियो।`,
+      `पुर्जा जारी भएको जग्गाको जग्गाधनी दर्ता स्रेस्ता — अनुसूची-९ (जग्गा उपलब्ध गराउने कार्यविधि) तयार गरी भूमिसुधार तथा मालपोत कार्यालयमा स्थायी अभिलेख संधारणका लागि हस्तान्तरण गर्ने र मालपोत ऐन, २०३४ को दफा ८ग बमोजिम लालपुर्जा प्राप्त गरेको मितिले १० (दश) वर्षसम्म अंशबण्डा र अपुताली बाहेक अन्य कुनै तरिकाले कसैलाई हक हस्तान्तरण गर्न वा बिक्री गर्न नपाउने गरी मालपोत कार्यालयको स्रेस्ता र केन्द्रीय भू-सूचना प्रणाली (LRIMS/NGIS) मा रोक्का जनाउन लेखी पठाउने निर्णय गरियो।`,
       ``,
       `निर्णय नं. ६ (अभिलेख, बोधार्थ र सफ्टवेयर प्रविष्टि):`,
       `यस निर्णयको एक-एक प्रति राष्ट्रिय भूमि आयोग, सम्बन्धित स्थानीय तह, नापी कार्यालय, मालपोत कार्यालय र डिभिजन वन कार्यालयमा बोधार्थ पठाई डिजिटल नक्सा र कित्तागत लगत केन्द्रीय भू-सूचना सफ्टवेयर प्रणालीमा तत्काल अद्यावधिक गर्ने निर्णय गरियो।`,
@@ -873,14 +922,14 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
       `पदाधिकारीहरूको हस्ताक्षर:`,
       ``,
       `...............................                      ...............................`,
-      `(श्री ${minuteMemberSecName})                     (श्री ${minuteCdoName})`,
-      `सदस्य-सचिव, जिल्ला समिति                             अध्यक्ष, जिल्ला समिति तथा प्रमुख जिल्ला अधिकारी`,
+      `(श्री ${minuteMemberSecName})                     अध्यक्ष, जिल्ला भूमि समस्या समाधान समिति`,
+      `सदस्य-सचिव (प्रमुख नापी अधिकृत)                      तथा प्रमुख जिल्ला अधिकारी (${minuteCdoName})`,
       ``,
       `...............................                      ...............................`,
-      `जिल्ला समन्वय अधिकारी                                डिभिजनल वन अधिकृत`,
+      `प्रमुख, भूमि प्रशासन (मालपोत) कार्यालय              डिभिजनल वन अधिकृत`,
       ``,
       `...............................                      ...............................`,
-      `प्रहरी उपरीक्षक (जिल्ला प्रहरी प्रमुख)               सम्बन्धित नगर/गाउँपालिका प्रमुख`,
+      `जिल्ला समन्वय अधिकारी                                मनोनीत सदस्य / आमन्त्रित स्थानीय तह प्रमुख`,
     ];
 
     return lines.join('\n');
@@ -1042,7 +1091,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
               १३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
-              भूमिहीन दलित, भूमिहीन सुकुम्बासी, अव्यवस्थित बसोबासी र विगतका आयोगका बाँकी काममा जिल्ला भूमि समस्या समाधान समितिले एक कानुन अर्कोसँग नबाझिने गरी कुन अनुसूची पछि के काम गर्ने र लालपुर्जा कसरी वितरण गर्ने भन्ने पूर्ण चरणबद्ध प्रणाली।
+              भूमिहीन दलित, भूमिहीन सुकुम्बासी, अव्यवस्थित बसोबासी र विगतका आयोगका बाँकी काम — प्रत्येकका लागि स्वतन्त्र स्थानीय वडा कार्यालय, स्थानीय कार्यपालिका र जिल्ला समिति (CDO, सदस्य-सचिव प्रमुख नापी अधिकृत, जिल्ला समिति नापी टोली/अमीन, स्थायी नापी कार्यालयका रूजु भिडान अधिकृत/अमीन र सदस्यहरू) को चरणबद्ध काम, अभिलेख भिडान र पुर्जा वितरण निर्देशिका।
             </p>
           </div>
 
@@ -1061,41 +1110,57 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           </div>
         </div>
 
-        {/* 4-Track Command & Progress Summary Strip */}
-        <div className="pt-3 border-t border-slate-100 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {PURJA_WORKFLOW_TRACKS.map(t => {
-            const trackDone = t.steps.filter(s => completedStepIds[s.id]).length;
-            const isSelected = t.id === selectedTrackId;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setSelectedTrackId(t.id);
-                  if (!isStepSubView) setSubView('wada');
-                  setPhaseFilter('all');
-                }}
-                className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
-                  <span className="truncate">{t.shortTitle}</span>
-                  <span className={isSelected ? 'text-emerald-300' : 'text-emerald-700'}>
-                    {toDeva(trackDone)}/{toDeva(t.steps.length)} चरण
-                  </span>
-                </div>
-                <div className={`text-[10px] truncate mt-0.5 ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
-                  {t.legalBasis}
-                </div>
-              </button>
-            );
-          })}
+        {/* 4 Independent Beneficiary Folders Strip */}
+        <div className="pt-3 border-t border-slate-100 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-slate-800">
+              ४ स्वतन्त्र लाभग्राही फोल्डर (कुनै एक वर्ग छान्नुहोस् — एकअर्काको नियम नमिसाई चल्ने):
+            </span>
+            <span className="text-slate-500">
+              छानिएको फोल्डर: <strong className="text-slate-900">{activeTrack.title}</strong>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {PURJA_WORKFLOW_TRACKS.map((t, idx) => {
+              const trackDone = t.steps.filter(s => completedStepIds[s.id]).length;
+              const isSelected = t.id === selectedTrackId;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTrackId(t.id);
+                    if (!isStepSubView) setSubView('wada');
+                    setPhaseFilter('all');
+                    setExpandedSummaryCitId(null);
+                  }}
+                  className={`p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-bold tabular-nums">
+                    <span className="truncate">
+                      {toDeva(idx + 1)}. {t.shortTitle}
+                    </span>
+                    <span className={isSelected ? 'text-emerald-300' : 'text-emerald-700'}>
+                      {toDeva(trackDone)}/{toDeva(t.steps.length)} चरण
+                    </span>
+                  </div>
+                  <div className={`text-[11px] truncate mt-1 ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
+                    {t.legalBasis}
+                  </div>
+                  <div className={`text-[10px] mt-1 ${isSelected ? 'text-slate-400' : 'text-slate-500'}`}>
+                    वडा ({toDeva(t.wadaSteps.length)}) · कार्यपालिका ({toDeva(t.karyapalikaSteps.length)}) · जिल्ला ({toDeva(t.jillaSteps.length)})
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Segmented Sub-View Switcher (सब-फोल्डर तहहरू मुख्य ट्याबको रूपमा) */}
+        {/* Inside Selected Beneficiary Folder: 3 Body Sub-Folders + Statutory Reference Views */}
         <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg overflow-x-auto">
           <button
             type="button"
@@ -1109,16 +1174,10 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <FolderTree className="w-4 h-4 shrink-0 text-indigo-400" />
+            <FolderTree className="w-4 h-4 shrink-0" />
             <span>१. स्थानीय वडा कार्यालय</span>
-            <span
-              className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
-                subView === 'wada'
-                  ? 'bg-indigo-800 text-indigo-200'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {toDeva(activeTrack.wadaSteps.length)} चरण
+            <span className="text-[11px] opacity-85 tabular-nums">
+              ({toDeva(activeTrack.wadaSteps.length)})
             </span>
           </button>
 
@@ -1134,16 +1193,10 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <Landmark className="w-4 h-4 shrink-0 text-blue-400" />
+            <Landmark className="w-4 h-4 shrink-0" />
             <span>२. स्थानीय कार्यपालिका</span>
-            <span
-              className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
-                subView === 'karyapalika'
-                  ? 'bg-blue-800 text-blue-200'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {toDeva(activeTrack.karyapalikaSteps.length)} चरण
+            <span className="text-[11px] opacity-85 tabular-nums">
+              ({toDeva(activeTrack.karyapalikaSteps.length)})
             </span>
           </button>
 
@@ -1159,17 +1212,8 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 : 'text-slate-700 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <ShieldAlert className="w-4 h-4 shrink-0 text-purple-400" />
-            <span>३. जिल्ला समिति तथा पदाधिकारी</span>
-            <span
-              className={`text-[11px] px-1.5 py-0.5 rounded-full tabular-nums ${
-                subView === 'jilla'
-                  ? 'bg-purple-800 text-purple-200'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              CDO, नापी, अमिन + {toDeva(activeTrack.jillaSteps.length)} चरण
-            </span>
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>३. जिल्ला समिति (चेकलिस्ट, भिडाउने र पदाधिकारी)</span>
           </button>
 
           <button
@@ -1183,7 +1227,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           >
             <Layers className="w-4 h-4 shrink-0" />
             <span className="tabular-nums">
-              सम्पूर्ण अनुसूची नक्सा ({toDeva(MASTER_ANUSUCHI_CATALOG.length)} · ० नछुटेको)
+              अनुसूची नक्सा ({toDeva(MASTER_ANUSUCHI_CATALOG.length)})
             </span>
           </button>
 
@@ -1197,7 +1241,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
             }`}
           >
             <Scale className="w-4 h-4 shrink-0" />
-            <span>कानुन नबाझिने नियम (६ प्राथमिकता)</span>
+            <span>कानुन नबाझिने नियम (६)</span>
           </button>
 
           <button
@@ -1211,7 +1255,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
           >
             <CheckSquare className="w-4 h-4 shrink-0" />
             <span className="tabular-nums">
-              पुर्जा पूर्व जाँच, MDB कित्ता तालिका र माइन्युट ({toDeva(completedChecklistCount)}/२०)
+              पुर्जा पूर्व जाँच, MDB र माइन्युट ({toDeva(completedChecklistCount)}/२०)
             </span>
           </button>
 
@@ -1225,7 +1269,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
             }`}
           >
             <Landmark className="w-4 h-4 shrink-0" />
-            <span>एकीकृत कानुन समन्वय (१००%)</span>
+            <span>११. जोड्नु पर्ने कानुन ({toDeva(FOLDER13_LAW_INVENTORY.length)})</span>
           </button>
         </div>
       </section>
@@ -1233,207 +1277,407 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
       {/* SUBVIEW: STEP-BY-STEP WORKFLOW BY LEVEL (WADA, KARYAPALIKA, OR JILLA) */}
       {isStepSubView && (
         <div className="space-y-4">
-          {/* Track Selector Bar & Active Level Banner */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
-            <div className="space-y-2">
-              <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                <span>लाभग्राही ट्र्याक छान्नुहोस् (कुन वर्गको प्रक्रिया हेर्ने):</span>
-                <span className="text-slate-500 font-normal">छानिएको: <strong className="text-slate-900">{activeTrack.title}</strong></span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {PURJA_WORKFLOW_TRACKS.map(track => {
-                  const active = track.id === selectedTrackId;
-                  return (
-                    <button
-                      key={track.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTrackId(track.id);
-                        setPhaseFilter('all');
-                        setExpandedSummaryCitId(null);
-                      }}
-                      className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {track.shortTitle}
-                    </button>
-                  );
-                })}
+          {/* Active Track Isolation Banner & Sub-Folder Overview */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-4">
+            {/* Strict Track Isolation Guard */}
+            <div className="p-3 rounded-lg bg-amber-50/80 border border-amber-200 text-xs text-amber-950 flex items-start gap-2 leading-relaxed">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">{activeVerificationBundle.trackLabel} — </span>
+                <span>{activeVerificationBundle.isolationRuleNe}</span>
               </div>
             </div>
 
             {/* Active Sub-Folder Banner */}
             <div
-              className={`rounded-xl border p-4 space-y-2 ${
+              className={`rounded-xl border p-4 space-y-2.5 ${
                 subView === 'wada'
-                  ? 'bg-indigo-50/80 border-indigo-200 text-indigo-950'
+                  ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
                   : subView === 'karyapalika'
-                  ? 'bg-blue-50/80 border-blue-200 text-blue-950'
-                  : 'bg-purple-50/80 border-purple-200 text-purple-950'
+                  ? 'bg-blue-50/70 border-blue-200 text-blue-950'
+                  : 'bg-purple-50/70 border-purple-200 text-purple-950'
               }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-xs px-2.5 py-1 rounded-full font-bold uppercase tracking-wider ${
-                      subView === 'wada'
-                        ? 'bg-indigo-200 text-indigo-900'
-                        : subView === 'karyapalika'
-                        ? 'bg-blue-200 text-blue-900'
-                        : 'bg-purple-200 text-purple-900'
-                    }`}
-                  >
+                <div className="space-y-0.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    {activeTrack.shortTitle} ›{' '}
                     {subView === 'wada'
                       ? '१. स्थानीय वडा कार्यालय'
                       : subView === 'karyapalika'
                       ? '२. स्थानीय कार्यपालिका'
-                      : '३. जिल्ला समिति तथा पदाधिकारी'}
-                  </span>
-                  <h3 className="text-base font-bold text-slate-900">
+                      : '३. जिल्ला समिति'}
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900">
                     {activeTrack.shortTitle} —{' '}
                     {subView === 'wada'
-                      ? 'वडा स्तरको चरणबद्ध काम'
+                      ? 'वडा स्तरको कार्य र अभिलेख भिडान'
                       : subView === 'karyapalika'
-                      ? 'कार्यपालिका स्तरको काम'
-                      : 'जिल्ला समिति स्तरको काम'}
+                      ? 'कार्यपालिका स्तरको कार्य र अभिलेख भिडान'
+                      : 'जिल्ला समिति चेकलिस्ट, भिडाउने, पदाधिकारी भूमिका र चरणबद्ध कार्य'}
                   </h3>
                 </div>
-                <span className="text-xs font-semibold tabular-nums">
-                  {toDeva(currentTierSteps.length)} चरणबद्ध प्रक्रिया
+                <span className="text-xs font-semibold tabular-nums text-slate-700">
+                  {toDeva(currentTierSteps.length)} चरण · पूरा ट्र्याक: {toDeva(trackCompletionCount)}/{toDeva(activeTrack.steps.length)}
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                {subView === 'wada' &&
-                  `माथि छानिएको '${activeTrack.shortTitle}' को लागि मात्र वडास्तरमा गठन हुने सहजीकरण समिति, ३५ दिने लगत सूचना, निवेदन दर्ता, स्थलगत सर्जमिन मुचुल्का, ७ दिने दाबी विरोध सूचना र वडा सिफारिसको चरणबद्ध काम। यसमा अन्य वर्ग (सुकुम्बासी वा अव्यवस्थित) मिसिएको छैन।`}
-                {subView === 'karyapalika' &&
-                  `माथि छानिएको '${activeTrack.shortTitle}' को लागि मात्र कार्यपालिकामा वडा सिफारिस दर्ता, भूमि व्यवस्थापन शाखाबाट रुजु, नापनक्सा परिचालन, १५ दिने सार्वजनिक दाबी विरोध, कार्यपालिका बैठक माइन्युट र जिल्लामा सिफारिस।`}
-                {subView === 'jilla' &&
-                  `माथि छानिएको '${activeTrack.shortTitle}' को लागि जिल्ला समिति, प्रमुख जिल्ला अधिकारी (CDO), सदस्य-सचिव, नापी अधिकृत र अमिनको कानुनी दायित्व, अनुसूची-११ पूर्व जाँच, बैठक माइन्युट, लालपुर्जा वितरण र मालपोतमा स्रेस्ता हस्तान्तरण।`}
-              </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1 text-xs">
-                <div className="p-2.5 rounded-lg bg-white/80 border border-slate-200/80">
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
                   <span className="font-semibold text-slate-900">राजश्व नियम: </span>
                   <span className="text-slate-700">{activeTrack.feeRule}</span>
                 </div>
-                <div className="p-2.5 rounded-lg bg-white/80 border border-slate-200/80">
-                  <span className="font-semibold text-slate-900">समय-सीमा: </span>
+                <div className="p-2.5 rounded-lg bg-white border border-slate-200/80">
+                  <span className="font-semibold text-slate-900">समय-सीमा / कट-अफ: </span>
                   <span className="text-slate-700">{activeTrack.cutoffOrDeadline}</span>
                 </div>
               </div>
             </div>
 
-            {/* In Jilla Level: Dedicated 4 Officers' Duties & Checklists */}
-            {subView === 'jilla' && (
-              <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-4 space-y-3.5">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <div className="font-bold text-sm text-purple-950 flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-purple-700" />
-                    <span>जिल्ला समिति प्रमुख पदाधिकारीहरूको काम, कर्तव्य, अधिकार र जाँच सूची (Checklist):</span>
-                  </div>
-                  <span className="text-xs text-purple-800 font-medium">४ पदाधिकारीको कानुनी जिम्मेवारी</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {JILLA_OFFICER_DUTIES.map(officer => {
-                    const isExpanded = expandedOfficerId === officer.roleId;
-                    return (
-                      <div
-                        key={officer.roleId}
-                        className="rounded-xl bg-white p-3.5 border border-purple-200 shadow-2xs space-y-2.5"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-bold text-slate-900">{officer.titleNe}</div>
-                            <div className="text-[11px] text-purple-800 font-medium mt-0.5">
-                              {officer.designationNe}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedOfficerId(isExpanded ? null : officer.roleId)}
-                            className="text-[11px] px-2 py-1 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 font-semibold cursor-pointer shrink-0"
-                          >
-                            {isExpanded ? 'संक्षिप्त' : 'पूर्ण विवरण'}
-                          </button>
-                        </div>
-                        <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2 rounded-lg border border-slate-100">
-                          <span className="font-semibold text-slate-900">वैधानिक भूमिका: </span>
-                          {officer.statutoryRole}
-                        </p>
-                        {isExpanded ? (
-                          <div className="space-y-2 pt-1 border-t border-slate-100 text-xs">
-                            <div className="space-y-1">
-                              <div className="font-semibold text-slate-900 text-[11px]">
-                                मुख्य काम, कर्तव्य र अधिकार:
-                              </div>
-                              <ul className="list-disc list-inside space-y-0.5 text-slate-700 text-[11px] leading-relaxed">
-                                {officer.coreDuties.map((d, i) => (
-                                  <li key={i}>{d}</li>
-                                ))}
-                              </ul>
-                            </div>
-                            <div className="space-y-1 pt-1.5 border-t border-slate-100">
-                              <div className="font-semibold text-emerald-950 text-[11px] flex items-center gap-1">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span>स्थलगत तथा मिसिल जाँच सूची (Verification Checklist):</span>
-                              </div>
-                              <div className="space-y-1 bg-emerald-50/60 p-2 rounded-lg border border-emerald-100">
-                                {officer.verificationChecklist.map((c, i) => (
-                                  <div
-                                    key={i}
-                                    className="text-[11px] text-emerald-900 flex items-start gap-1.5 leading-snug"
-                                  >
-                                    <span className="font-bold shrink-0">✓</span>
-                                    <span>{c}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="text-[10px] text-slate-500 pt-1">
-                              कानुनी आधार: {officer.legalAuthorityRef}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="space-y-1">
-                            <div className="text-[11px] text-slate-600 line-clamp-2">
-                              • {officer.coreDuties[0]}
-                            </div>
-                            <div className="text-[11px] text-emerald-800 font-medium">
-                              ✓ जाँच सूची: {toDeva(officer.verificationChecklist.length)} बुँदा प्रमाणीकरण
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Quick Link to Formal Minute & MDB Cadastral Manager */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 rounded-xl bg-purple-900 text-white shadow-xs">
-                  <div className="space-y-0.5 text-left">
-                    <div className="text-xs font-bold flex items-center gap-1.5 text-purple-200">
-                      <ScrollText className="w-4 h-4 text-purple-300" />
-                      <span>जिल्ला समितिको बैठक माइन्युट (Minute Resolution) र नापी MDB कित्ता तालिका</span>
-                    </div>
-                    <div className="text-[11px] text-purple-200/90">
-                      बैठक निर्णय पुस्तिका, अनुसूची-११ चेकलिस्ट, र नापीको कित्तागत GIS डाटा (MDB Attribute Table) पूर्ण रूपमा जोडिएको छ।
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSubView('precheck')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-purple-950 hover:bg-purple-50 transition-colors cursor-pointer shrink-0 shadow-2xs"
+            {/* Wada & Karyapalika Level: Track-Specific Record Verification Card */}
+            {(subView === 'wada' || subView === 'karyapalika') && (
+              <div className="space-y-2.5">
+                {(subView === 'wada' ? wadaVerificationRows : karyapalikaVerificationRows).map(vRow => (
+                  <div
+                    key={vRow.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
                   >
-                    <span>माइन्युट तथा MDB खोल्नुहोस्</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                      <div className="text-sm font-bold text-slate-900">
+                        भिडाउने कार्यविधि ({vRow.bodyOrOfficer})
+                      </div>
+                      <span className="text-[11px] font-semibold text-indigo-800">
+                        {vRow.schedulesAndLawRef}
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-slate-700">
+                      मुख्य काम: {vRow.workScope}
+                    </div>
+                    <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside leading-relaxed">
+                      {vRow.howToVerify.map((pt, i) => (
+                        <li key={i}>{pt}</li>
+                      ))}
+                    </ul>
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 leading-relaxed">
+                      <span className="font-bold">ऐन/निर्देशिकामा स्पष्ट नभएमा व्यावहारिक मानक: </span>
+                      <span>{vRow.ifUnclearPracticalRule}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* Interactive Phase Pipeline Flow Bar */}
+            {/* Jilla Samiti Level: Inner 4-Tab Workspace */}
+            {subView === 'jilla' && (
+              <div className="space-y-4">
+                {/* Jilla Inner Workspace Switcher */}
+                <div className="flex flex-wrap items-center gap-1.5 p-1 bg-purple-50 border border-purple-200 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setJillaInnerTab('checklist')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      jillaInnerTab === 'checklist'
+                        ? 'bg-purple-900 text-white'
+                        : 'text-purple-950 hover:bg-white'
+                    }`}
+                  >
+                    १. अहिलेको चेकलिस्ट ({toDeva(trackChecklistDoneCount)}/{toDeva(activeVerificationBundle.trackChecklistItems.length)} + २० बुँदे)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setJillaInnerTab('verification')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      jillaInnerTab === 'verification'
+                        ? 'bg-purple-900 text-white'
+                        : 'text-purple-950 hover:bg-white'
+                    }`}
+                  >
+                    २. भिडाउने (वडा–पालिका–जिल्ला–स्थायी नापी)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setJillaInnerTab('officers')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      jillaInnerTab === 'officers'
+                        ? 'bg-purple-900 text-white'
+                        : 'text-purple-950 hover:bg-white'
+                    }`}
+                  >
+                    ३. पदाधिकारी भूमिका, काम, कर्तव्य र अधिकार (CDO, प्रमुख नापी, जिल्ला/स्थायी नापी अमीन, सदस्य)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setJillaInnerTab('steps')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      jillaInnerTab === 'steps'
+                        ? 'bg-purple-900 text-white'
+                        : 'text-purple-950 hover:bg-white'
+                    }`}
+                  >
+                    ४. जिल्ला समितिका चरणबद्ध कार्यहरू ({toDeva(activeTrack.jillaSteps.length)})
+                  </button>
+                </div>
+
+                {/* JILLA TAB 1: अहिलेको चेकलिस्ट */}
+                {jillaInnerTab === 'checklist' && (
+                  <div className="space-y-4">
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-purple-800">
+                            {activeVerificationBundle.trackLabel}
+                          </div>
+                          <h4 className="text-sm sm:text-base font-bold text-slate-900">
+                            {activeVerificationBundle.trackChecklistTitle}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-bold text-emerald-800 tabular-nums">
+                            {toDeva(trackChecklistDoneCount)} / {toDeva(activeVerificationBundle.trackChecklistItems.length)} पूरा
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...trackChecklistMap };
+                              activeVerificationBundle.trackChecklistItems.forEach(it => delete next[it.id]);
+                              setTrackChecklistMap(next);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>रिसेट</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        {activeVerificationBundle.trackChecklistItems.map((item, idx) => {
+                          const checked = Boolean(trackChecklistMap[item.id]);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() =>
+                                setTrackChecklistMap(prev => ({
+                                  ...prev,
+                                  [item.id]: !prev[item.id],
+                                }))
+                              }
+                              className={`w-full flex items-start gap-2.5 p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                                checked
+                                  ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
+                                  : 'bg-slate-50/60 border-slate-200 hover:bg-slate-100/70 text-slate-800'
+                              }`}
+                            >
+                              {checked ? (
+                                <CheckSquare className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                              ) : (
+                                <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                              )}
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="text-xs sm:text-sm font-semibold leading-snug">
+                                  <span className="tabular-nums mr-1.5">{toDeva(idx + 1)}.</span>
+                                  <span>{item.label}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  कानुनी आधार: {item.legalRef}
+                                  {item.mustDo ? ' · अनिवार्य शर्त' : ''}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Bridge to 20-Point Anusuchi-11 Checklist, Eligibility Gate, Revenue Calculator & MDB/Minute */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-slate-900 text-white">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-emerald-300">
+                          अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) २० बुँदे साझा चेकलिस्ट ({toDeva(completedChecklistCount)}/२० पूरा) + राजश्व गणक + MDB र माइन्युट
+                        </div>
+                        <div className="text-xs text-slate-300 leading-relaxed">
+                          अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) को २० बुँदे साझा पूर्व-जाँच, कित्ता अवरोध परीक्षण, ७%/१२% बैंक भौचर र निर्णय पुस्तिका (Minute) यहाँबाट खोल्नुहोस्।
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSubView('precheck')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-white text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                      >
+                        <span>२० बुँदे चेकलिस्ट, MDB र माइन्युट खोल्नुहोस्</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* JILLA TAB 2: भिडाउने (वडा–पालिका–जिल्ला–स्थायी नापी) */}
+                {jillaInnerTab === 'verification' && (
+                  <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm sm:text-base font-bold text-slate-900">
+                          {activeTrack.shortTitle} — कुन कामका लागि कुन निकाय र स्थायी नापीले कसरी भिडाउने?
+                        </h4>
+                        <p className="text-xs text-slate-600">
+                          स्थानीय वडा, स्थानीय कार्यपालिका, जिल्ला समिति सदस्य, सदस्य-सचिव (प्रमुख नापी अधिकृत), जिल्ला समितिका नापी अधिकृत/अमीन तथा स्थायी नापी कार्यालयका रूजु भिडान अधिकृत/अमीन बीचको पूर्ण भिडान तालिका।
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {activeVerificationBundle.matrix.map((row, idx) => (
+                        <article
+                          key={row.id}
+                          className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 pb-2 border-b border-slate-100">
+                            <div>
+                              <span className="text-xs font-bold text-purple-800 tabular-nums mr-1.5">
+                                तह {toDeva(idx + 1)} · {row.officeTier}:
+                              </span>
+                              <span className="text-sm font-bold text-slate-900">
+                                {row.bodyOrOfficer}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-medium text-slate-500">
+                              {row.schedulesAndLawRef}
+                            </span>
+                          </div>
+
+                          <div className="text-xs font-semibold text-slate-800">
+                            जिम्मेवारी र भिडाउनुपर्ने विषय: <span className="font-normal text-slate-700">{row.workScope}</span>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="text-xs font-semibold text-slate-800">कसरी भिडाउने (Verify गर्ने विधि):</div>
+                            <ul className="list-disc list-inside space-y-1 text-xs text-slate-700 leading-relaxed">
+                              {row.howToVerify.map((stepText, sIdx) => (
+                                <li key={sIdx}>{stepText}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-950 leading-relaxed">
+                            <span className="font-bold">कानुन/PDF मा अस्पष्ट भएमा काम सरल बनाउने मानक: </span>
+                            <span>{row.ifUnclearPracticalRule}</span>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* JILLA TAB 3: पदाधिकारी भूमिका, काम, कर्तव्य र अधिकार */}
+                {jillaInnerTab === 'officers' && (
+                  <div className="space-y-3.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm sm:text-base font-bold text-slate-900">
+                          जिल्ला समिति र स्थायी नापी कार्यालयका पदाधिकारीको भूमिका, काम, कर्तव्य र अधिकार
+                        </h4>
+                        <p className="text-xs text-slate-600">
+                          गठन आदेश २०८१ दफा ८ अनुसार CDO/अध्यक्ष, सदस्य-सचिव (नापी कार्यालयका प्रमुख नापी अधिकृत), जिल्ला समितिबाट खटिएका नापी अधिकृत/अमीन, स्थायी नापी कार्यालयका रूजु भिडान अधिकृत/अमीन र पदेन/मनोनीत सदस्यहरू।
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      {PURJA_OFFICER_ROLES.map(officer => {
+                        const isExpanded = expandedOfficerId === officer.roleId;
+                        return (
+                          <div
+                            key={officer.roleId}
+                            className="rounded-xl bg-white p-4 border border-slate-200 space-y-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-sm font-bold text-slate-900">{officer.titleNe}</div>
+                                <div className="text-xs text-purple-800 font-medium mt-0.5">
+                                  {officer.designationNe}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedOfficerId(isExpanded ? null : officer.roleId)}
+                                className="text-xs px-2.5 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-950 font-semibold cursor-pointer shrink-0"
+                              >
+                                {isExpanded ? 'संक्षिप्त' : 'पूर्ण विवरण'}
+                              </button>
+                            </div>
+
+                            <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                              <span className="font-semibold text-slate-900">वैधानिक भूमिका: </span>
+                              {officer.statutoryRole}
+                            </p>
+
+                            {isExpanded ? (
+                              <div className="space-y-3 pt-1 border-t border-slate-100 text-xs">
+                                <div className="space-y-1">
+                                  <div className="font-bold text-slate-900">मुख्य काम र कर्तव्य:</div>
+                                  <ul className="list-disc list-inside space-y-1 text-slate-700 leading-relaxed">
+                                    {officer.coreDuties.map((d, i) => (
+                                      <li key={i}>{d}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+
+                                <div className="space-y-1 pt-2 border-t border-slate-100">
+                                  <div className="font-bold text-indigo-950">कानुनी अधिकार र निर्णय क्षमता:</div>
+                                  <ul className="list-disc list-inside space-y-1 text-indigo-950/90 leading-relaxed">
+                                    {officer.rightsAndAuthorities.map((r, i) => (
+                                      <li key={i}>{r}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+
+                                <div className="space-y-1 pt-2 border-t border-slate-100">
+                                  <div className="font-bold text-emerald-950 flex items-center gap-1">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>भिडाउने तथा पुर्जापूर्व जाँच सूची:</span>
+                                  </div>
+                                  <div className="space-y-1 bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-100">
+                                    {officer.verificationChecklist.map((c, i) => (
+                                      <div
+                                        key={i}
+                                        className="text-xs text-emerald-950 flex items-start gap-1.5 leading-snug"
+                                      >
+                                        <span className="font-bold shrink-0">✓</span>
+                                        <span>{c}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                <div className="text-[11px] text-slate-500 pt-1">
+                                  कानुनी आधार: {officer.legalAuthorityRef}
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5 text-xs">
+                                <div className="text-slate-600 line-clamp-2">
+                                  • {officer.coreDuties[0]}
+                                </div>
+                                <div className="text-indigo-800 line-clamp-1">
+                                  • अधिकार: {officer.rightsAndAuthorities[0]}
+                                </div>
+                                <div className="text-emerald-800 font-medium">
+                                  ✓ {toDeva(officer.verificationChecklist.length)} बुँदा भिडान चेकलिस्ट (हेर्न “पूर्ण विवरण” थिच्नुहोस्)
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Interactive Phase Pipeline Flow Bar (Hidden inside Jilla unless 'steps' tab active) */}
+            {(subView !== 'jilla' || jillaInnerTab === 'steps') && (
+            <>
             <div className="pt-3 border-t border-slate-100 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
@@ -1495,7 +1739,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                   type="text"
                   value={stepSearch}
                   onChange={e => setStepSearch(e.target.value)}
-                  placeholder="चरण, अनुसूची, कार्यविधि/निर्देशिका, दफा वा समय-सीमा खोज्नुहोस् (जस्तै: अनुसूची-५ लगत, मापदण्ड, ७%, २०६६)..."
+                  placeholder="चरण, अनुसूची, कार्यविधि/निर्देशिका, दफा वा समय-सीमा खोज्नुहोस् (जस्तै: अनुसूची-५ (लगत संकलन निर्देशिका), अनुसूची-५ (जग्गा उपलब्ध गराउने कार्यविधि), ७%, २०६६)..."
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
                 />
               </div>
@@ -1528,10 +1772,12 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 ))}
               </div>
             </div>
+            </>
+            )}
           </div>
 
           {/* Step Sequence Cards */}
-          {filteredSteps.length === 0 ? (
+          {(subView !== 'jilla' || jillaInnerTab === 'steps') && (filteredSteps.length === 0 ? (
             <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-2">
               <div className="text-sm font-semibold text-slate-800">खोजिएको विषयसँग मिल्ने चरण फेला परेन।</div>
               <button
@@ -1647,11 +1893,11 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 );
               })}
             </div>
-          )}
+          ))}
         </div>
       )}
 
-      {/* SUBVIEW 1.5: MASTER ANUSUCHI ATLAS (45 SCHEDULES, ZERO OMISSIONS) */}
+      {/* SUBVIEW 1.5: MASTER ANUSUCHI ATLAS */}
       {subView === 'schedules' && (
         <div className="space-y-4">
           {/* Summary + Disambiguation + Filter Card */}
@@ -1659,13 +1905,13 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
             <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
               <div className="space-y-1 max-w-3xl">
                 <div className="text-xs font-semibold text-emerald-800">
-                  फोल्डर ९ र ११ का सम्पूर्ण ४० अनुसूची + ५ पूरक नियमावली अनुसूची (० नछुटेको प्रमाणित सूची)
+                  फोल्डर ४, ९ (संगालो २०७७ बाहेक), ११ र १२ का {toDeva(MASTER_ANUSUCHI_CATALOG.length)} सक्रिय अनुसूचीहरू
                 </div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900">
                   कुन अनुसूची पछि के काम गर्ने? (कागजातको नाम कोष्ठकमा सहित पूर्ण नक्सा)
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  एउटै नम्बर भएका अनुसूचीहरू (जस्तै: लगत निर्देशिकाको अनुसूची-१/२/५/९ बनाम जग्गा उपलब्ध कार्यविधिको अनुसूची-१/२/५/९) नझुक्किऊन् भनी प्रत्येकमा दस्तावेजको स्पष्ट नाम र अघिल्लो → पछिल्लो चरण क्रम दिइएको छ।
+                  एउटै नम्बर भएका अनुसूचीहरू — जस्तै अनुसूची-१ (लगत संकलन निर्देशिका) / अनुसूची-५ (लगत संकलन निर्देशिका) / अनुसूची-९ (लगत संकलन निर्देशिका) बनाम अनुसूची-१ (जग्गा उपलब्ध गराउने कार्यविधि) / अनुसूची-५ (जग्गा उपलब्ध गराउने कार्यविधि) / अनुसूची-९ (जग्गा उपलब्ध गराउने कार्यविधि) बनाम अनुसूची-१ (जग्गा नापजाँच नियमावली) — नझुक्किऊन् भनी प्रत्येकमा दस्तावेजको स्पष्ट नाम कोष्ठकमा र अघिल्लो → पछिल्लो चरण क्रम दिइएको छ।
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-2 shrink-0 text-center text-xs">
@@ -1681,22 +1927,30 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 </div>
                 <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200">
                   <div className="font-bold text-base text-amber-900 tabular-nums">०</div>
-                  <div className="text-[11px] text-amber-800">छुटेको संख्या</div>
+                  <div className="text-[11px] text-amber-800">संगालो २०७७</div>
                 </div>
               </div>
             </div>
 
-            {/* Document Filter Pills */}
+            {/* Document Filter Buttons */}
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { key: 'all', label: `सबै दस्तावेज (${toDeva(MASTER_ANUSUCHI_CATALOG.length)})` },
-                { key: 'लगत संकलन निर्देशिका/कार्यविधि', label: 'लगत निर्देशिका (१९)' },
-                { key: 'जग्गा उपलब्ध गराउने कार्यविधि', label: 'उपलब्ध कार्यविधि (१२)' },
-                { key: 'पहिचान तथा प्रमाणीकरण मापदण्ड', label: 'पहिचान मापदण्ड (४)' },
-                { key: 'बाँकी काम सम्पन्न कार्यविधि', label: 'बाँकी काम कार्यविधि (२)' },
-                { key: 'भूमि आयोग गठन आदेश', label: 'गठन आदेश (३)' },
-                { key: 'भूउपयोग नियमावली', label: 'भूउपयोग नियमावली (२)' },
-                { key: 'मालपोत नियमावली', label: 'मालपोत नियमावली (३)' },
+                ...[
+                  { key: 'लगत संकलन निर्देशिका/कार्यविधि', short: 'लगत निर्देशिका' },
+                  { key: 'जग्गा उपलब्ध गराउने कार्यविधि', short: 'उपलब्ध कार्यविधि' },
+                  { key: 'पहिचान तथा प्रमाणीकरण मापदण्ड', short: 'पहिचान मापदण्ड' },
+                  { key: 'बाँकी काम सम्पन्न कार्यविधि', short: 'बाँकी काम कार्यविधि' },
+                  { key: 'भूमि आयोग गठन आदेश', short: 'गठन आदेश' },
+                  { key: 'भूउपयोग नियमावली', short: 'भूउपयोग नियमावली' },
+                  { key: 'मालपोत नियमावली', short: 'मालपोत नियमावली' },
+                  { key: 'भूमि सम्बन्धी नियमहरू', short: 'भूमि नियमहरू २०२१' },
+                  { key: 'जग्गा नापजाँच नियमावली', short: 'नापजाँच नियमावली २०५८' },
+                  { key: 'नक्सा स्रेस्ता अद्यावधिक निर्देशिका', short: 'नापजाँच निर्देशिका २०८१' },
+                ].map(d => {
+                  const cnt = MASTER_ANUSUCHI_CATALOG.filter(i => i.docShortTag === d.key).length;
+                  return { key: d.key, label: `${d.short} (${toDeva(cnt)})` };
+                }),
               ].map(tab => (
                 <button
                   key={tab.key}
@@ -1721,7 +1975,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                   type="text"
                   value={catalogSearch}
                   onChange={e => setCatalogSearch(e.target.value)}
-                  placeholder="कुनै अनुसूची नम्बर, दफा वा विषय खोज्नुहोस् (जस्तै: अनुसूची-१(ख), अनुसूची-१२, फिल्डबुक, प्रगति, मापदण्ड)..."
+                  placeholder="कुनै अनुसूची नम्बर, दफा वा विषय खोज्नुहोस् (जस्तै: अनुसूची-१(ख) (लगत संकलन निर्देशिका), अनुसूची-१२ (जग्गा उपलब्ध गराउने कार्यविधि), फिल्डबुक, मापदण्ड)..."
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
                 />
               </div>
@@ -2378,7 +2632,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                   <span>जिल्ला समिति निर्णय माइन्युट (Minute Resolution) तथा MDB कित्ता तालिका</span>
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-                  नापी विभागको डिजिटल नापनक्सा (.mdb) कित्तागत अट्त्रिव्युट तालिका सिधै जोडेर २० बुँदे अनुसूची-११ चेकलिस्ट, दस्तुर तथा कानुनसम्मत निर्णय मस्यौदा (माइन्युट) स्वचालित रूपमा तयार र निकासी (Export/Print/CSV) गर्ने पूर्ण प्रणाली।
+                  नापी विभागको डिजिटल नापनक्सा (.mdb) कित्तागत अट्त्रिव्युट तालिका सिधै जोडेर अनुसूची-११ (जग्गा उपलब्ध गराउने कार्यविधि) को २० बुँदे चेकलिस्ट, दस्तुर तथा कानुनसम्मत निर्णय मस्यौदा (माइन्युट) स्वचालित रूपमा तयार र निकासी (Export/Print/CSV) गर्ने पूर्ण प्रणाली।
                 </p>
               </div>
 
@@ -2503,7 +2757,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 </div>
 
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="block font-semibold text-slate-700">अध्यक्ष (प्रमुख जिल्ला अधिकारी / CDO)</label>
+                  <label className="block font-semibold text-slate-700">अध्यक्ष / प्रमुख जिल्ला अधिकारी (CDO)</label>
                   <input
                     type="text"
                     value={minuteCdoName}
@@ -2514,7 +2768,7 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
                 </div>
 
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="block font-semibold text-slate-700">सदस्य-सचिव (नापी / मालपोत प्रमुख)</label>
+                  <label className="block font-semibold text-slate-700">सदस्य-सचिव (प्रमुख नापी अधिकृत, नापी कार्यालय)</label>
                   <input
                     type="text"
                     value={minuteMemberSecName}

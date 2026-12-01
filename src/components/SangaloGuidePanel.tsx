@@ -25,7 +25,7 @@ import {
   isAnusuchiRow,
   matchesDocName,
 } from '../utils/urlUtils';
-import { buildDafaSummaryDocId } from '../services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import { isDirtyOrIncompleteDafaRecord } from '../utils/summarySanitizer';
 import { toDeva } from '../utils/markdownUtils';
 import { matchesNormalizedAllTokens } from '../utils/legalSearch';

@@ -221,10 +221,20 @@ function getLanguageInstructions(language: PdfSummaryLanguage): string {
 export async function summarizePdfWithGemini(
   req: PdfSummaryRequest
 ): Promise<PdfSummaryResult> {
-  if (getGeminiKeysCount() === 0) {
+  const trimmedUserKey = String(req.userApiKey || '').trim();
+  const hasValidUserKey = trimmedUserKey.length >= 15 && !trimmedUserKey.startsWith('MY_GEMINI_API_KEY');
+  const canUseServerPool = Boolean(req.allowServerKey) && getGeminiKeysCount() > 0;
+
+  if (!hasValidUserKey && !req.allowServerKey) {
+    throw new GeminiServiceError(
+      401,
+      'कृपया PDF सारांश तयार गर्न पहिले Google Sign-In गर्नुहोस्।'
+    );
+  }
+  if (!hasValidUserKey && !canUseServerPool) {
     throw new GeminiServiceError(
       503,
-      'सर्भरमा GEMINI_API_KEY_1..10 वा GEMINI_API_KEYS कन्फिगर गरिएको छैन (प्रोजेक्टको डिफल्ट GEMINI_API_KEY प्रयोग गरिँदैन)। कृपया Settings > Secrets प्यानलमा Key हरू सेट गर्नुहोस्।'
+      'सर्भरमा GEMINI_API_KEY सेट गरिएको छैन। कृपया Environment/Secrets मा Key राख्नुहोस्।'
     );
   }
 
@@ -290,11 +300,11 @@ ${
     : ''
 }
 Instructions:
-- Ground your summary strictly in the PDF content and verified structural index. Never alter, fabricate, or distort the wording or legal meaning of any Section (दफा), Gazette notice (राजपत्र सूचना), or Court Verdict (फैसला/नजिर).
+- Ground your summary strictly in the PDF content and verified structural index. Never alter, fabricate, or distort the wording or legal meaning of any Section (दफा), Sub-section (उपदफा), Gazette notice (राजपत्र सूचना), or Court Verdict (फैसला/नजिर).
 - Present explanations strictly for educational, research, and general legal awareness purposes (clarify they are informational, not formal legal advice).
 - Visually inspect attached PDF pages if the embedded font CMap has glyph swaps, and ALWAYS output 100% crisp, spell-checked Nepali Devanagari Unicode (e.g., क्षतिपूर्ति, मिति, प्रारम्भिक, संहिता, व्यक्ति, अनुसूची — NEVER corrupted glyphs like िमतपूमतय, मममत, व्र्त्ति, संविता).
 - Do NOT leave keyPoints, importantSections, or complianceAndDeadlines empty. Populate:
-  * "importantSections": 6 to 12 most significant sections/articles/rules in this scope (with "reference", "title", 1–2 sentence "summary", and exact PDF "page" in Devanagari digits).
+  * "importantSections": 6 to 12 most significant sections/articles/rules in this scope. For EACH section, set "reference", "title", exact PDF "page" in Devanagari digits, AND in "summary" clearly include BOTH the main provision AND a crisp breakdown of its key sub-sections/clauses (उपदफा (१), (२), (३)... तथा खण्ड (क), (ख)...) separated by newlines where present in the text.
   * "keyPoints": 5 to 8 concise, high-value takeaways.
   * "complianceAndDeadlines": 4 to 8 key authorities, duties, time limits (हदम्याद), or penalties (दण्ड/सजाय).
   * "schedulesOverview": schedules (अनुसूचीहरू) if present in scope, or concise Nepali note if none exist in this range.`;
@@ -407,15 +417,6 @@ Instructions:
     }
   }
 
-  const trimmedUserKey = String(req.userApiKey || '').trim();
-  const hasValidUserKey = trimmedUserKey.length >= 15 && !trimmedUserKey.startsWith('MY_GEMINI_API_KEY');
-  if (!hasValidUserKey && !req.allowServerKey) {
-    throw new GeminiServiceError(
-      401,
-      'कृपया व्यक्तिगत PDF सारांश तयार गर्न माथि आफ्नो मान्य Gemini API Key (AIza... वा AQ....) राख्नुहोस्। पोर्टल मालिकको Key प्रयोग हुँदैन।'
-    );
-  }
-
   const executeWithClient = async (
     ai: any,
     activeModel: string,
@@ -424,15 +425,11 @@ Instructions:
     let uploadedFileName: string | null = null;
     try {
       let contents = staticContents;
-
       if (inputMethod === 'files-api') {
         const pdfBlob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
         const uploaded = await ai.files.upload({
           file: pdfBlob,
-          config: {
-            mimeType: 'application/pdf',
-            displayName: docDisplayName,
-          },
+          config: { mimeType: 'application/pdf', displayName: docDisplayName },
         });
         uploadedFileName = uploaded.name || null;
 
@@ -443,18 +440,23 @@ Instructions:
           activeFile = await ai.files.get({ name: activeFile.name });
           attempts++;
         }
-
         if (activeFile.state === 'FAILED' || !activeFile.uri) {
-          throw new Error('PDF फाइल प्रशोधन गर्न असफल भयो। कृपया पृष्ठ दायरा छान्नुहोस्।');
+          throw new Error('ठूलो PDF फाइल प्रशोधन गर्न असफल भयो।');
         }
-
-        const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType || 'application/pdf');
-        const textPart = {
-          text: isPartialRange
-            ? `${basePrompt}\n\nCRITICAL: Focus specifically on PDF pages ${extraction.startPage} through ${extraction.endPage} of this PDF.`
-            : basePrompt,
+        const safeTextHint =
+          !extraction.isCorruptedCmap && extraction.extractedText
+            ? `\n\nSupplemental extracted text hint:\n${extraction.extractedText.slice(0, 6000)}`
+            : '';
+        contents = {
+          parts: [
+            createPartFromUri(activeFile.uri, activeFile.mimeType || 'application/pdf'),
+            {
+              text: isPartialRange
+                ? `${basePrompt}\n\nCRITICAL: Focus specifically on PDF pages ${extraction.startPage} through ${extraction.endPage}.${safeTextHint}`
+                : `${basePrompt}${safeTextHint}`,
+            },
+          ],
         };
-        contents = { parts: [filePart, textPart] };
       }
 
       const response = await ai.models.generateContent({
@@ -465,30 +467,52 @@ Instructions:
           responseMimeType: 'application/json',
           responseSchema,
           systemInstruction:
-            'You are an expert, neutral, and accurate Nepali Legal Information Assistant for a free public legal portal. Official sources: lawcommission.gov.np, dop.gov.np, supremecourt.gov.np. Output pure JSON in the requested language without internal thoughts, English filler words, or corrupted font characters.',
+            language === 'en'
+              ? 'You are a neutral, accurate Nepali Legal Information Assistant summarizing Nepal statutory documents into clear professional English JSON (educational awareness only).'
+              : 'You are a neutral, accurate Nepali Legal Information Assistant summarizing Nepal statutory documents into 100% pure Nepali Devanagari JSON (educational awareness only). Never emit internal thoughts, placeholders, or corrupted glyphs.',
         },
       });
 
-      const rawJson = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(rawJson);
+      const rawText = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawText || '{}');
 
       const rawResult: PdfSummaryResult = {
-        documentTitle: parsed.documentTitle || docDisplayName.replace(/\.pdf$/i, ''),
-        overview: parsed.overview || '',
-        keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
-        importantSections: Array.isArray(parsed.importantSections) ? parsed.importantSections : [],
-        complianceAndDeadlines: Array.isArray(parsed.complianceAndDeadlines)
-          ? parsed.complianceAndDeadlines
+        documentTitle: String(parsed?.documentTitle || docDisplayName).trim(),
+        overview: String(parsed?.overview || '').trim(),
+        keyPoints: Array.isArray(parsed?.keyPoints)
+          ? parsed.keyPoints.map((x: any) => String(x || '').trim()).filter(Boolean)
           : [],
-        schedulesOverview: Array.isArray(parsed.schedulesOverview) ? parsed.schedulesOverview : [],
-        customAnswer: parsed.customAnswer || '',
+        importantSections: Array.isArray(parsed?.importantSections)
+          ? parsed.importantSections
+              .map((sec: any) => ({
+                reference: String(sec?.reference || '').trim(),
+                title: String(sec?.title || '').trim(),
+                summary: String(sec?.summary || '').trim(),
+                page: String(sec?.page || '').trim(),
+              }))
+              .filter((sec: any) => sec.reference || sec.title || sec.summary)
+          : [],
+        complianceAndDeadlines: Array.isArray(parsed?.complianceAndDeadlines)
+          ? parsed.complianceAndDeadlines.map((x: any) => String(x || '').trim()).filter(Boolean)
+          : [],
+        schedulesOverview: Array.isArray(parsed?.schedulesOverview)
+          ? parsed.schedulesOverview.map((x: any) => String(x || '').trim()).filter(Boolean)
+          : [],
+        customAnswer: parsed?.customAnswer ? String(parsed.customAnswer).trim() : '',
         totalPages: extraction.totalPages,
         analyzedRange,
         inputMethod,
         modelUsed: activeModel,
       };
 
-      return sanitizePdfSummaryResult(rawResult, language);
+      const cleaned = sanitizePdfSummaryResult(rawResult, language);
+      if (!cleaned.overview || cleaned.overview.trim().length < 20) {
+        throw new GeminiServiceError(
+          503,
+          'AI बाट मान्य PDF सारांश प्राप्त हुन सकेन — पुनः प्रयास गरिँदैछ।'
+        );
+      }
+      return cleaned;
     } finally {
       if (uploadedFileName) {
         try {
@@ -519,11 +543,13 @@ Instructions:
         bestErr = pickHigherPriorityError(bestErr, err);
       }
     }
-    if (bestErr instanceof GeminiServiceError) throw bestErr;
-    const parsedErr = parseApiErrorMessage(bestErr, {
-      isExpressAqKey: trimmedUserKey.startsWith('AQ.'),
-    });
-    throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);
+    if (!canUseServerPool) {
+      if (bestErr instanceof GeminiServiceError) throw bestErr;
+      const parsedErr = parseApiErrorMessage(bestErr, {
+        isExpressAqKey: trimmedUserKey.startsWith('AQ.'),
+      });
+      throw new GeminiServiceError(parsedErr.status, parsedErr.messageNe);
+    }
   }
 
   const runAttempt = async (

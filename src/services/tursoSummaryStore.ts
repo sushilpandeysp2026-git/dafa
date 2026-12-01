@@ -20,7 +20,7 @@ import { safeFetchJson } from '../utils/safeFetchJson';
 import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
-} from './firestoreSummaryStore';
+} from '../utils/summaryDocIds';
 
 export interface ClientAuthRoleState {
   uid: string;
@@ -289,20 +289,89 @@ async function fetchSummariesBundleFromServer(forceFresh = false): Promise<{
 }> {
   if (allSyncInFlight && !forceFresh) return allSyncInFlight;
   const run = (async () => {
-    const url = forceFresh ? '/api/summaries?type=all&fresh=1' : '/api/summaries?type=all';
-    const { ok, data } = await safeFetchJson(url);
-    if (!ok || !data?.success) {
-      throw new Error(data?.error || 'Turso सारांश लोड गर्न सकिएन।');
+    let pdfSummaries: StoredPdfSummaryRecord[] = [];
+    let dafaSummaries: StoredDafaSummaryRecord[] = [];
+    let pdfMetadata: TursoPdfMetadataRecord[] = [];
+    let loadedFromFastStatic = false;
+
+    if (!forceFresh && typeof window !== 'undefined') {
+      try {
+        const staticRes = await fetch('/data/summaries.json', {
+          headers: { Accept: 'application/json' },
+        });
+        if (staticRes.ok) {
+          const contentType = staticRes.headers.get('content-type') || '';
+          if (contentType.includes('application/json') || contentType.includes('text/plain')) {
+            const staticJson = (await staticRes.json()) as any;
+            const sPdfs = Array.isArray(staticJson?.pdfSummaries)
+              ? (staticJson.pdfSummaries as StoredPdfSummaryRecord[])
+              : [];
+            const sDafas = Array.isArray(staticJson?.dafaSummaries)
+              ? (staticJson.dafaSummaries as StoredDafaSummaryRecord[])
+              : [];
+            const sMetas = Array.isArray(staticJson?.pdfMetadata)
+              ? (staticJson.pdfMetadata as TursoPdfMetadataRecord[])
+              : [];
+            if (sPdfs.length > 0 || sDafas.length > 0 || sMetas.length > 0) {
+              pdfSummaries = sPdfs;
+              dafaSummaries = sDafas;
+              pdfMetadata = sMetas;
+              loadedFromFastStatic = true;
+            }
+          }
+        }
+      } catch {
+        // Ignore missing static /data/summaries.json and fall back to Turso API
+      }
     }
-    const pdfSummaries = Array.isArray(data.pdfSummaries)
-      ? (data.pdfSummaries as StoredPdfSummaryRecord[])
-      : [];
-    const dafaSummaries = Array.isArray(data.dafaSummaries)
-      ? (data.dafaSummaries as StoredDafaSummaryRecord[])
-      : [];
-    const pdfMetadata = Array.isArray(data.pdfMetadata)
-      ? (data.pdfMetadata as TursoPdfMetadataRecord[])
-      : [];
+
+    if (!loadedFromFastStatic) {
+      const url = forceFresh ? '/api/get-summaries?type=all&fresh=1' : '/api/get-summaries?type=all';
+      const { ok, data } = await safeFetchJson(url);
+      if (!ok || !data?.success) {
+        throw new Error(data?.error || 'Turso सारांश लोड गर्न सकिएन।');
+      }
+      pdfSummaries = Array.isArray(data.pdfSummaries)
+        ? (data.pdfSummaries as StoredPdfSummaryRecord[])
+        : [];
+      dafaSummaries = Array.isArray(data.dafaSummaries)
+        ? (data.dafaSummaries as StoredDafaSummaryRecord[])
+        : [];
+      pdfMetadata = Array.isArray(data.pdfMetadata)
+        ? (data.pdfMetadata as TursoPdfMetadataRecord[])
+        : [];
+    } else {
+      // Quietly refresh from Turso in background so newer edits appear smoothly
+      void safeFetchJson('/api/get-summaries?type=all')
+        .then(async ({ ok, data }) => {
+          if (!ok || !data?.success) return;
+          const freshPdfs = Array.isArray(data.pdfSummaries)
+            ? (data.pdfSummaries as StoredPdfSummaryRecord[])
+            : [];
+          const freshDafas = Array.isArray(data.dafaSummaries)
+            ? (data.dafaSummaries as StoredDafaSummaryRecord[])
+            : [];
+          const freshMetas = Array.isArray(data.pdfMetadata)
+            ? (data.pdfMetadata as TursoPdfMetadataRecord[])
+            : [];
+          const ts = Date.now();
+          await Promise.all([
+            idbSet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY, {
+              records: freshPdfs,
+              fetchedAt: ts,
+            }),
+            idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
+              records: freshDafas,
+              fetchedAt: ts,
+            }),
+            idbSet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY, {
+              records: freshMetas,
+              fetchedAt: ts,
+            }),
+          ]).catch(() => null);
+        })
+        .catch(() => null);
+    }
 
     const now = Date.now();
     await Promise.all([
@@ -342,7 +411,7 @@ export async function getCachedPdfSummary(
   }
   try {
     const { ok, data } = await safeFetchJson(
-      `/api/summaries?type=pdf&docId=${encodeURIComponent(docId)}`
+      `/api/get-summaries?type=pdf&docId=${encodeURIComponent(docId)}`
     );
     if (ok && data?.success && Array.isArray(data.pdfSummaries) && data.pdfSummaries[0]) {
       return data.pdfSummaries[0] as StoredPdfSummaryRecord;
@@ -366,7 +435,7 @@ export async function getCachedDafaSummary(
   }
   try {
     const { ok, data } = await safeFetchJson(
-      `/api/summaries?type=dafa&docId=${encodeURIComponent(dafaId)}`
+      `/api/get-summaries?type=dafa&docId=${encodeURIComponent(dafaId)}`
     );
     if (ok && data?.success && Array.isArray(data.dafaSummaries) && data.dafaSummaries[0]) {
       return data.dafaSummaries[0] as StoredDafaSummaryRecord;
@@ -457,7 +526,7 @@ async function postSummariesToServer(payload: {
     throw new Error('Turso मास्टर स्टोरमा सेभ गर्ने अनुमति Owner वा Admin लाई मात्र छ।');
   }
   const idToken = await user.getIdToken();
-  const { ok, data } = await safeFetchJson('/api/summaries', {
+  const { ok, data } = await safeFetchJson('/api/save-summary', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -746,7 +815,7 @@ export async function migrateSummariesAndMetadataToTurso(params: {
       pdfMetadata: t.pdfMetadata,
       skipGitHubSync: !isLast,
       commitMessage: isLast
-        ? `Migrate Firestore data to data/summaries.json`
+        ? `Sync all old data to data/summaries.json & data/pdfs.json`
         : undefined,
     });
     savedPdfCount += res.savedPdfs.length;
@@ -781,7 +850,7 @@ export async function deleteSummaryFromTurso(params: {
     throw new Error('सारांश वा PDF डिलिट गर्ने अधिकार स्थायी Owner लाई मात्र छ।');
   }
   const idToken = await user.getIdToken();
-  const { ok, data } = await safeFetchJson('/api/summaries', {
+  const { ok, data } = await safeFetchJson('/api/save-summary', {
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json',
@@ -805,5 +874,43 @@ export async function deleteSummaryFromTurso(params: {
     deletedCount: Number(data.deletedCount || 0),
     githubSynced: Boolean(data.githubSync?.synced),
     messageNe: String(data.messageNe || 'डिलिट गरियो।'),
+  };
+}
+
+export async function triggerDailyBackupViaServer(): Promise<{
+  backedUpAt: string;
+  dateStr: string;
+  allFilesSynced: boolean;
+  counts: {
+    pdfSummaries: number;
+    dafaSummaries: number;
+    pdfMetadata: number;
+    admins: number;
+  };
+}> {
+  const user = auth.currentUser;
+  if (!user || !isCurrentUserOwner(user.uid)) {
+    throw new Error('दैनिक ब्याकअप चलाउने अधिकार स्थायी Owner लाई मात्र छ।');
+  }
+  const idToken = await user.getIdToken();
+  const { ok, data } = await safeFetchJson('/api/daily-backup', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+  if (!ok || !data?.success) {
+    throw new Error(data?.error || 'दैनिक ब्याकअप चलाउन सकिएन।');
+  }
+  return {
+    backedUpAt: String(data.backedUpAt || ''),
+    dateStr: String(data.dateStr || ''),
+    allFilesSynced: Boolean(data.allFilesSynced),
+    counts: data.counts || {
+      pdfSummaries: 0,
+      dafaSummaries: 0,
+      pdfMetadata: 0,
+      admins: 0,
+    },
   };
 }

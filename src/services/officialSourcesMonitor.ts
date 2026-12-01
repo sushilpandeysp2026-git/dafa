@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import {
+  getAppKvStateFromTurso,
+  isTursoConfigured,
+  setAppKvStateInTurso,
+} from './tursoGitHubStore.ts';
 import type {
   OfficialAgencyId,
   OfficialAgencyMonitorStatus,
@@ -93,7 +98,20 @@ function ensureWatchDir() {
   }
 }
 
-function readWatchState(): WatchState {
+async function readWatchState(): Promise<WatchState> {
+  if (isTursoConfigured()) {
+    const tursoVal = await getAppKvStateFromTurso<Partial<WatchState>>('official_sources_seen');
+    if (tursoVal) {
+      return {
+        acknowledgedUrls: Array.isArray(tursoVal.acknowledgedUrls) ? tursoVal.acknowledgedUrls : [],
+        firstSeenByUrl:
+          tursoVal.firstSeenByUrl && typeof tursoVal.firstSeenByUrl === 'object'
+            ? tursoVal.firstSeenByUrl
+            : {},
+        lastCheckedAtIso: String(tursoVal.lastCheckedAtIso || ''),
+      };
+    }
+  }
   try {
     ensureWatchDir();
     const resolved = path.resolve(WATCH_STATE_FILE);
@@ -117,12 +135,7 @@ function readWatchState(): WatchState {
   }
 }
 
-function writeWatchState(state: WatchState) {
-  ensureWatchDir();
-  const resolved = path.resolve(WATCH_STATE_FILE);
-  if (!resolved.startsWith(WATCH_DIR + path.sep)) {
-    throw new Error('Invalid watch state path');
-  }
+async function writeWatchState(state: WatchState): Promise<void> {
   const trimmedFirstSeen: Record<string, string> = {};
   const entries = Object.entries(state.firstSeenByUrl).slice(-400);
   for (const [k, v] of entries) {
@@ -133,7 +146,18 @@ function writeWatchState(state: WatchState) {
     firstSeenByUrl: trimmedFirstSeen,
     lastCheckedAtIso: state.lastCheckedAtIso,
   };
-  fs.writeFileSync(resolved, JSON.stringify(safeState, null, 2), 'utf8');
+  if (isTursoConfigured()) {
+    await setAppKvStateInTurso('official_sources_seen', safeState).catch(() => null);
+  }
+  try {
+    ensureWatchDir();
+    const resolved = path.resolve(WATCH_STATE_FILE);
+    if (resolved.startsWith(WATCH_DIR + path.sep)) {
+      fs.writeFileSync(resolved, JSON.stringify(safeState, null, 2), 'utf8');
+    }
+  } catch {
+    // Ignore read-only fs errors in serverless environments
+  }
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -285,7 +309,7 @@ async function fetchFixedAgencyHtml(scanUrl: string): Promise<{ ok: boolean; htm
 }
 
 export async function checkOfficialNepalLegalSources(): Promise<OfficialSourcesMonitorResponse> {
-  const state = readWatchState();
+  const state = await readWatchState();
   const nowIso = new Date().toISOString();
 
   const agencies = await Promise.all(
@@ -315,7 +339,7 @@ export async function checkOfficialNepalLegalSources(): Promise<OfficialSourcesM
   );
 
   state.lastCheckedAtIso = nowIso;
-  writeWatchState(state);
+  await writeWatchState(state);
 
   const totalNewOfficialPdfs = agencies.reduce((sum, a) => sum + a.newCount, 0);
 
@@ -326,10 +350,10 @@ export async function checkOfficialNepalLegalSources(): Promise<OfficialSourcesM
   };
 }
 
-export function markOfficialSourcesSeen(urlsToMark?: string[]): {
+export async function markOfficialSourcesSeen(urlsToMark?: string[]): Promise<{
   acknowledgedCount: number;
-} {
-  const state = readWatchState();
+}> {
+  const state = await readWatchState();
   const targets =
     Array.isArray(urlsToMark) && urlsToMark.length > 0
       ? urlsToMark.map(u => String(u).trim()).filter(Boolean)
@@ -340,7 +364,7 @@ export function markOfficialSourcesSeen(urlsToMark?: string[]): {
     merged.add(u);
   }
   state.acknowledgedUrls = Array.from(merged);
-  writeWatchState(state);
+  await writeWatchState(state);
 
   return { acknowledgedCount: state.acknowledgedUrls.length };
 }

@@ -97,7 +97,7 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    if (method === 'POST') {
+    if (method === 'POST' || method === 'PUT') {
       const body = await readJsonBodySafe(req);
       if (body?.mode === 'migrate') {
         const entries = Array.isArray(body?.admins) ? body.admins.slice(0, 500) : [];

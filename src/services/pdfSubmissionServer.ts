@@ -16,8 +16,16 @@ import {
   type AccessibleGitHubRepoSummary,
 } from './githubAuthHelper.ts';
 import {
+  deleteCustomLegalRowsForPdfInTurso,
   deleteSummaryOrMetadataFromTursoAndGitHub,
+  getAppKvStateFromTurso,
+  getPdfSubmissionScreenshotFromTurso,
   isTursoConfigured,
+  listCustomLegalRowsFromTurso,
+  listPdfSubmissionsFromTurso,
+  replaceCustomLegalRowsForPdfInTurso,
+  setAppKvStateInTurso,
+  upsertPdfSubmissionInTurso,
   upsertSummariesAndMetadataToTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
 } from './tursoGitHubStore.ts';
@@ -155,7 +163,7 @@ function parseAndValidateScreenshotBase64(rawInput: string): {
   throw new Error('हेडिङ स्क्रिनशट वैध PNG, JPG वा WEBP छवि हुनुपर्छ।');
 }
 
-function readStagingIndex(): PdfSubmissionRecord[] {
+function readStagingIndexSync(): PdfSubmissionRecord[] {
   try {
     if (!fs.existsSync(STAGING_INDEX_FILE)) return [];
     const raw = fs.readFileSync(STAGING_INDEX_FILE, 'utf8');
@@ -166,12 +174,37 @@ function readStagingIndex(): PdfSubmissionRecord[] {
   }
 }
 
-function writeStagingIndex(items: PdfSubmissionRecord[]): void {
-  ensureStagingDir();
-  fs.writeFileSync(STAGING_INDEX_FILE, JSON.stringify(items, null, 2), 'utf8');
+async function readStagingIndex(): Promise<PdfSubmissionRecord[]> {
+  const local = readStagingIndexSync();
+  if (!isTursoConfigured()) return local;
+  try {
+    const tursoItems = await listPdfSubmissionsFromTurso();
+    if (tursoItems.length === 0) return local;
+    const byId = new Map<string, PdfSubmissionRecord>();
+    for (const item of local) {
+      if (item?.submissionId) byId.set(item.submissionId, item);
+    }
+    for (const item of tursoItems) {
+      if (item?.submissionId) byId.set(item.submissionId, item);
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+  } catch {
+    return local;
+  }
 }
 
-export function readApprovedUploadsManifest(): ApprovedUploadDocumentEntry[] {
+function writeStagingIndexLocal(items: PdfSubmissionRecord[]): void {
+  try {
+    ensureStagingDir();
+    fs.writeFileSync(STAGING_INDEX_FILE, JSON.stringify(items, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
+}
+
+function readApprovedUploadsManifestSync(): ApprovedUploadDocumentEntry[] {
   try {
     if (!fs.existsSync(APPROVED_MANIFEST_FILE)) return [];
     const raw = fs.readFileSync(APPROVED_MANIFEST_FILE, 'utf8');
@@ -182,12 +215,29 @@ export function readApprovedUploadsManifest(): ApprovedUploadDocumentEntry[] {
   }
 }
 
-function writeApprovedUploadsManifest(entries: ApprovedUploadDocumentEntry[]): void {
-  fs.mkdirSync(PUBLIC_PDFS_DIR, { recursive: true });
-  fs.writeFileSync(APPROVED_MANIFEST_FILE, JSON.stringify(entries, null, 2), 'utf8');
+export async function readApprovedUploadsManifest(): Promise<ApprovedUploadDocumentEntry[]> {
+  if (isTursoConfigured()) {
+    const tursoItems = await getAppKvStateFromTurso<ApprovedUploadDocumentEntry[]>('approved_uploads');
+    if (Array.isArray(tursoItems) && tursoItems.length > 0) {
+      return tursoItems;
+    }
+  }
+  return readApprovedUploadsManifestSync();
 }
 
-export function readRemovedPdfsList(): string[] {
+async function writeApprovedUploadsManifest(entries: ApprovedUploadDocumentEntry[]): Promise<void> {
+  if (isTursoConfigured()) {
+    await setAppKvStateInTurso('approved_uploads', entries).catch(() => null);
+  }
+  try {
+    fs.mkdirSync(PUBLIC_PDFS_DIR, { recursive: true });
+    fs.writeFileSync(APPROVED_MANIFEST_FILE, JSON.stringify(entries, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
+}
+
+function readRemovedPdfsListSync(): string[] {
   try {
     if (!fs.existsSync(REMOVED_MANIFEST_FILE)) return [];
     const parsed = JSON.parse(fs.readFileSync(REMOVED_MANIFEST_FILE, 'utf8'));
@@ -197,13 +247,30 @@ export function readRemovedPdfsList(): string[] {
   }
 }
 
-function writeRemovedPdfsList(pathsList: string[]): void {
-  fs.mkdirSync(PUBLIC_PDFS_DIR, { recursive: true });
-  const unique = Array.from(new Set(pathsList.filter(Boolean)));
-  fs.writeFileSync(REMOVED_MANIFEST_FILE, JSON.stringify(unique, null, 2), 'utf8');
+export async function readRemovedPdfsList(): Promise<string[]> {
+  if (isTursoConfigured()) {
+    const tursoItems = await getAppKvStateFromTurso<string[]>('removed_pdfs');
+    if (Array.isArray(tursoItems)) {
+      return tursoItems.map(x => String(x || '')).filter(Boolean);
+    }
+  }
+  return readRemovedPdfsListSync();
 }
 
-export function readCustomLegalRows(): LegalRow[] {
+async function writeRemovedPdfsList(pathsList: string[]): Promise<void> {
+  const unique = Array.from(new Set(pathsList.filter(Boolean)));
+  if (isTursoConfigured()) {
+    await setAppKvStateInTurso('removed_pdfs', unique).catch(() => null);
+  }
+  try {
+    fs.mkdirSync(PUBLIC_PDFS_DIR, { recursive: true });
+    fs.writeFileSync(REMOVED_MANIFEST_FILE, JSON.stringify(unique, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
+}
+
+function readCustomLegalRowsSync(): LegalRow[] {
   try {
     if (!fs.existsSync(CUSTOM_ROWS_FILE)) return [];
     const parsed = JSON.parse(fs.readFileSync(CUSTOM_ROWS_FILE, 'utf8'));
@@ -213,24 +280,45 @@ export function readCustomLegalRows(): LegalRow[] {
   }
 }
 
-function writeCustomLegalRows(rows: LegalRow[]): void {
-  fs.mkdirSync(PUBLIC_PDFS_DIR, { recursive: true });
-  fs.writeFileSync(CUSTOM_ROWS_FILE, JSON.stringify(rows, null, 2), 'utf8');
+export async function readCustomLegalRows(): Promise<LegalRow[]> {
+  if (isTursoConfigured()) {
+    const tursoRows = await listCustomLegalRowsFromTurso();
+    if (tursoRows.length > 0) return tursoRows;
+  }
+  return readCustomLegalRowsSync();
 }
 
-export function readRepoLiveState(): {
+function writeCustomLegalRowsLocal(rows: LegalRow[]): void {
+  try {
+    fs.mkdirSync(PUBLIC_PDFS_DIR, { recursive: true });
+    fs.writeFileSync(CUSTOM_ROWS_FILE, JSON.stringify(rows, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
+}
+
+export async function readRepoLiveState(): Promise<{
   approvedUploads: ApprovedUploadDocumentEntry[];
   removedPaths: string[];
   customRows: LegalRow[];
-} {
+}> {
+  const [approvedUploads, removedPaths, customRows] = await Promise.all([
+    readApprovedUploadsManifest(),
+    readRemovedPdfsList(),
+    readCustomLegalRows(),
+  ]);
   return {
-    approvedUploads: readApprovedUploadsManifest(),
-    removedPaths: readRemovedPdfsList(),
-    customRows: readCustomLegalRows(),
+    approvedUploads,
+    removedPaths,
+    customRows,
   };
 }
 
-function readGitHubShaSnapshot(): Record<string, string> {
+async function readGitHubShaSnapshot(): Promise<Record<string, string>> {
+  if (isTursoConfigured()) {
+    const tursoSnap = await getAppKvStateFromTurso<Record<string, string>>('github_sha_snapshot');
+    if (tursoSnap && typeof tursoSnap === 'object') return tursoSnap;
+  }
   try {
     if (!fs.existsSync(GITHUB_SHA_SNAPSHOT_FILE)) return {};
     const parsed = JSON.parse(fs.readFileSync(GITHUB_SHA_SNAPSHOT_FILE, 'utf8'));
@@ -240,12 +328,23 @@ function readGitHubShaSnapshot(): Record<string, string> {
   }
 }
 
-function writeGitHubShaSnapshot(map: Record<string, string>): void {
-  ensureStagingDir();
-  fs.writeFileSync(GITHUB_SHA_SNAPSHOT_FILE, JSON.stringify(map, null, 2), 'utf8');
+async function writeGitHubShaSnapshot(map: Record<string, string>): Promise<void> {
+  if (isTursoConfigured()) {
+    await setAppKvStateInTurso('github_sha_snapshot', map).catch(() => null);
+  }
+  try {
+    ensureStagingDir();
+    fs.writeFileSync(GITHUB_SHA_SNAPSHOT_FILE, JSON.stringify(map, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
 }
 
-function readIgnoredGithubDiffs(): Record<string, string> {
+async function readIgnoredGithubDiffs(): Promise<Record<string, string>> {
+  if (isTursoConfigured()) {
+    const tursoVal = await getAppKvStateFromTurso<Record<string, string>>('github_ignored_diffs');
+    if (tursoVal && typeof tursoVal === 'object') return tursoVal;
+  }
   try {
     if (!fs.existsSync(GITHUB_IGNORED_DIFFS_FILE)) return {};
     const parsed = JSON.parse(fs.readFileSync(GITHUB_IGNORED_DIFFS_FILE, 'utf8'));
@@ -255,22 +354,40 @@ function readIgnoredGithubDiffs(): Record<string, string> {
   }
 }
 
-function writeIgnoredGithubDiffs(map: Record<string, string>): void {
-  ensureStagingDir();
-  fs.writeFileSync(GITHUB_IGNORED_DIFFS_FILE, JSON.stringify(map, null, 2), 'utf8');
+async function writeIgnoredGithubDiffs(map: Record<string, string>): Promise<void> {
+  if (isTursoConfigured()) {
+    await setAppKvStateInTurso('github_ignored_diffs', map).catch(() => null);
+  }
+  try {
+    ensureStagingDir();
+    fs.writeFileSync(GITHUB_IGNORED_DIFFS_FILE, JSON.stringify(map, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
 }
 
-export function getActiveGitHubRepoConfig(): { repo: string; branch: string } {
+export async function getActiveGitHubRepoConfig(): Promise<{ repo: string; branch: string }> {
   let savedRepo = '';
   let savedBranch = '';
-  try {
-    if (fs.existsSync(GITHUB_REPO_CONFIG_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(GITHUB_REPO_CONFIG_FILE, 'utf8'));
-      if (parsed && typeof parsed.repo === 'string') savedRepo = parsed.repo.trim();
-      if (parsed && typeof parsed.branch === 'string') savedBranch = parsed.branch.trim();
+  if (isTursoConfigured()) {
+    const tursoCfg = await getAppKvStateFromTurso<{ repo?: string; branch?: string }>(
+      'github_repo_config'
+    );
+    if (tursoCfg) {
+      if (typeof tursoCfg.repo === 'string') savedRepo = tursoCfg.repo.trim();
+      if (typeof tursoCfg.branch === 'string') savedBranch = tursoCfg.branch.trim();
     }
-  } catch {
-    // ignore malformed config
+  }
+  if (!savedRepo) {
+    try {
+      if (fs.existsSync(GITHUB_REPO_CONFIG_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(GITHUB_REPO_CONFIG_FILE, 'utf8'));
+        if (parsed && typeof parsed.repo === 'string') savedRepo = parsed.repo.trim();
+        if (parsed && typeof parsed.branch === 'string') savedBranch = parsed.branch.trim();
+      }
+    } catch {
+      // ignore malformed config
+    }
   }
   const envRepo = (process.env.GITHUB_PDF_REPO || '').trim();
   const envBranch = (process.env.GITHUB_PDF_BRANCH || '').trim();
@@ -280,11 +397,11 @@ export function getActiveGitHubRepoConfig(): { repo: string; branch: string } {
   };
 }
 
-export function saveActiveGitHubRepoConfig(params: {
+export async function saveActiveGitHubRepoConfig(params: {
   reviewer: VerifiedFirebaseUser;
   repo: string;
   branch?: string;
-}): { repo: string; branch: string; messageNe: string } {
+}): Promise<{ repo: string; branch: string; messageNe: string }> {
   if (!params.reviewer.isAdminOrOwner) {
     throw new Error('GitHub रिपो सेटिङ परिवर्तन गर्ने अधिकार Owner वा Admin लाई मात्र छ।');
   }
@@ -297,15 +414,23 @@ export function saveActiveGitHubRepoConfig(params: {
     throw new Error('कृपया मान्य GitHub रिपो नाम (जस्तै: sushilpandeysp2026-git/Dafa) लेख्नुहोस्।');
   }
   const cleanBranch = String(params.branch || 'main').trim() || 'main';
-  ensureStagingDir();
-  const prev = getActiveGitHubRepoConfig();
-  fs.writeFileSync(
-    GITHUB_REPO_CONFIG_FILE,
-    JSON.stringify({ repo: cleanRepo, branch: cleanBranch, updatedAtIso: new Date().toISOString() }, null, 2),
-    'utf8'
-  );
+  const prev = await getActiveGitHubRepoConfig();
+  const payload = {
+    repo: cleanRepo,
+    branch: cleanBranch,
+    updatedAtIso: new Date().toISOString(),
+  };
+  if (isTursoConfigured()) {
+    await setAppKvStateInTurso('github_repo_config', payload).catch(() => null);
+  }
+  try {
+    ensureStagingDir();
+    fs.writeFileSync(GITHUB_REPO_CONFIG_FILE, JSON.stringify(payload, null, 2), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
   if (prev.repo !== cleanRepo) {
-    writeGitHubShaSnapshot({});
+    await writeGitHubShaSnapshot({});
   }
   return {
     repo: cleanRepo,
@@ -332,7 +457,7 @@ function readBaseDocumentPathsSet(): Set<string> {
   }
 }
 
-export function listServerStagingQueue(): PdfSubmissionRecord[] {
+export async function listServerStagingQueue(): Promise<PdfSubmissionRecord[]> {
   return readStagingIndex();
 }
 
@@ -440,9 +565,17 @@ export async function stageUserUploadedPdf(params: {
     updatedAt: nowIso,
   };
 
-  const index = readStagingIndex().filter(r => r.submissionId !== submissionId);
+  const index = (await readStagingIndex()).filter(r => r.submissionId !== submissionId);
   index.unshift(record);
-  writeStagingIndex(index);
+  writeStagingIndexLocal(index);
+
+  if (isTursoConfigured()) {
+    await upsertPdfSubmissionInTurso(
+      record,
+      screenshotParsed.buffer.toString('base64'),
+      screenshotParsed.mime
+    );
+  }
 
   return { record };
 }
@@ -475,6 +608,23 @@ export function resolveStagedScreenshotPath(stagingId: string): {
   throw new Error('PDF माथिको हेडिङ स्क्रिनशट फेला परेन।');
 }
 
+export async function resolveStagedScreenshotBuffer(stagingId: string): Promise<{
+  filePath?: string;
+  buffer?: Buffer;
+  mime: string;
+}> {
+  try {
+    return resolveStagedScreenshotPath(stagingId);
+  } catch {
+    const safeId = assertSafeAlphanumericId(stagingId, 'stagingId');
+    const fromTurso = await getPdfSubmissionScreenshotFromTurso(safeId);
+    if (fromTurso) {
+      return { buffer: fromTurso.buffer, mime: fromTurso.mime };
+    }
+    throw new Error('PDF माथिको हेडिङ स्क्रिनशट फेला परेन।');
+  }
+}
+
 async function tryCommitToGitHubRepo(params: {
   targetPdfPath: string;
   pdfBuffer: Buffer;
@@ -485,7 +635,7 @@ async function tryCommitToGitHubRepo(params: {
     return { pushed: false, detail: 'GITHUB_TOKEN सेट नभएकाले स्थानीय रिपोमा मात्र सेभ गरियो।' };
   }
 
-  const activeCfg = getActiveGitHubRepoConfig();
+  const activeCfg = await getActiveGitHubRepoConfig();
   const repo = (process.env.GITHUB_SUBMISSIONS_REPO || activeCfg.repo).trim();
   const branch = activeCfg.branch.trim();
   const encodeGitHubSegments = (p: string) =>
@@ -575,7 +725,7 @@ export async function reviewPdfSubmissionOnServer(params: {
 
   const submissionId = assertSafeAlphanumericId(params.submissionId, 'submissionId');
   const stagingId = assertSafeAlphanumericId(params.stagingId, 'stagingId');
-  const index = readStagingIndex();
+  const index = await readStagingIndex();
   const existingIdx = index.findIndex(r => r.submissionId === submissionId || r.stagingId === stagingId);
   const baseRec = existingIdx >= 0 ? index[existingIdx] : params.fallbackRecord;
 
@@ -590,7 +740,21 @@ export async function reviewPdfSubmissionOnServer(params: {
         repoSynced: false,
         updatedAt: new Date().toISOString(),
       };
-      writeStagingIndex(index);
+      writeStagingIndexLocal(index);
+      if (isTursoConfigured()) {
+        await upsertPdfSubmissionInTurso(index[existingIdx]).catch(() => null);
+      }
+    } else if (baseRec && isTursoConfigured()) {
+      await upsertPdfSubmissionInTurso({
+        ...(baseRec as PdfSubmissionRecord),
+        submissionId,
+        stagingId,
+        status: 'rejected',
+        reviewNote: cleanNote,
+        reviewedByUid: params.reviewer.uid,
+        repoSynced: false,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => null);
     }
     return {
       status: 'rejected',
@@ -662,11 +826,11 @@ export async function reviewPdfSubmissionOnServer(params: {
     githubPushed: ghResult.pushed,
   };
 
-  const manifest = readApprovedUploadsManifest().filter(
+  const manifest = (await readApprovedUploadsManifest()).filter(
     e => e.path !== targetPdfPath && e.submissionId !== submissionId
   );
   manifest.unshift(approvedEntry);
-  writeApprovedUploadsManifest(manifest);
+  await writeApprovedUploadsManifest(manifest);
 
   if (isTursoConfigured()) {
     await upsertSummariesAndMetadataToTursoAndGitHub({
@@ -698,7 +862,10 @@ export async function reviewPdfSubmissionOnServer(params: {
       githubPushed: ghResult.pushed,
       updatedAt: approvedAtIso,
     };
-    writeStagingIndex(index);
+    writeStagingIndexLocal(index);
+    if (isTursoConfigured()) {
+      await upsertPdfSubmissionInTurso(index[existingIdx]).catch(() => null);
+    }
   }
 
   return {
@@ -722,7 +889,7 @@ async function tryDeleteFromGitHubRepo(params: {
     return { deleted: false, detail: 'GITHUB_TOKEN सेट नभएकाले स्थानीय रिपोबाट मात्र हटाइयो।' };
   }
 
-  const activeCfg = getActiveGitHubRepoConfig();
+  const activeCfg = await getActiveGitHubRepoConfig();
   const repo = (process.env.GITHUB_SUBMISSIONS_REPO || activeCfg.repo).trim();
   const branch = activeCfg.branch.trim();
   const encodeGitHubSegments = (p: string) =>
@@ -920,9 +1087,9 @@ export async function importOfficialPdfToRepo(params: {
     githubPushed: ghResult.pushed,
   };
 
-  const manifest = readApprovedUploadsManifest().filter(e => e.path !== targetPdfPath);
+  const manifest = (await readApprovedUploadsManifest()).filter(e => e.path !== targetPdfPath);
   manifest.unshift(approvedEntry);
-  writeApprovedUploadsManifest(manifest);
+  await writeApprovedUploadsManifest(manifest);
 
   if (isTursoConfigured()) {
     await upsertSummariesAndMetadataToTursoAndGitHub({
@@ -939,10 +1106,10 @@ export async function importOfficialPdfToRepo(params: {
   }
 
   // Ensure path isn't tombstoned
-  const removed = readRemovedPdfsList().filter(p => p !== targetPdfPath);
-  writeRemovedPdfsList(removed);
+  const removed = (await readRemovedPdfsList()).filter(p => p !== targetPdfPath);
+  await writeRemovedPdfsList(removed);
 
-  markOfficialSourcesSeen([parsedUrl.toString()]);
+  await markOfficialSourcesSeen([parsedUrl.toString()]).catch(() => null);
 
   return {
     approvedEntry,
@@ -1014,7 +1181,7 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
   availablePublicRepos: AccessibleGitHubRepoSummary[];
   warningMessage?: string;
 }> {
-  const activeCfg = getActiveGitHubRepoConfig();
+  const activeCfg = await getActiveGitHubRepoConfig();
   let repo = activeCfg.repo;
   let branch = activeCfg.branch;
   const resolvedToken = resolveGitHubToken();
@@ -1118,7 +1285,7 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
     Array.from(readBaseDocumentPathsSet()).map(p => canonicalDocPathKey(p))
   );
 
-  const approvedList = readApprovedUploadsManifest();
+  const approvedList = await readApprovedUploadsManifest();
   const approvedByPath = new Map<string, ApprovedUploadDocumentEntry>();
   for (const a of approvedList) {
     if (a?.path) {
@@ -1127,10 +1294,10 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
   }
 
   const removedSet = new Set(
-    readRemovedPdfsList().map(p => canonicalDocPathKey(p))
+    (await readRemovedPdfsList()).map(p => canonicalDocPathKey(p))
   );
 
-  const rawSnapshot = readGitHubShaSnapshot();
+  const rawSnapshot = await readGitHubShaSnapshot();
   const normalizedSnapshot: Record<string, string> = {};
   let snapshotChanged = false;
   for (const [k, v] of Object.entries(rawSnapshot)) {
@@ -1142,7 +1309,7 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
     }
   }
 
-  const rawIgnoredDiffs = readIgnoredGithubDiffs();
+  const rawIgnoredDiffs = await readIgnoredGithubDiffs();
   const nextIgnored: Record<string, string> = {};
   let ignoredChanged = false;
   for (const [k, v] of Object.entries(rawIgnoredDiffs)) {
@@ -1244,8 +1411,8 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
   }
 
   if (snapshotChanged) {
-    // Merge with latest on-disk snapshot so concurrent syncGitHubPdfToPortal writes are never overwritten
-    const latestOnDisk = readGitHubShaSnapshot();
+    // Merge with latest snapshot so concurrent syncGitHubPdfToPortal writes are never overwritten
+    const latestOnDisk = await readGitHubShaSnapshot();
     const mergedSnapshot: Record<string, string> = { ...nextSnapshot };
     for (const [k, v] of Object.entries(latestOnDisk)) {
       const ck = canonicalDocPathKey(k);
@@ -1258,10 +1425,10 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
         mergedSnapshot[ck] = String(v);
       }
     }
-    writeGitHubShaSnapshot(mergedSnapshot);
+    await writeGitHubShaSnapshot(mergedSnapshot);
   }
   if (ignoredChanged) {
-    writeIgnoredGithubDiffs(nextIgnored);
+    await writeIgnoredGithubDiffs(nextIgnored);
   }
 
   return {
@@ -1279,11 +1446,11 @@ export async function scanGitHubRepoPdfDiffs(): Promise<{
   };
 }
 
-export function dismissGitHubDiffAlert(params: {
+export async function dismissGitHubDiffAlert(params: {
   reviewer: VerifiedFirebaseUser;
   githubPath: string;
   sha?: string;
-}): { dismissedPath: string; messageNe: string } {
+}): Promise<{ dismissedPath: string; messageNe: string }> {
   if (!params.reviewer.isAdminOrOwner) {
     throw new Error('यो कार्य Owner वा Admin ले मात्र गर्न पाउनुहुन्छ।');
   }
@@ -1296,16 +1463,16 @@ export function dismissGitHubDiffAlert(params: {
   const cFile = canonicalFilenameKey(cleanPath);
   const ignoredVal = params.sha ? String(params.sha) : 'ignored';
 
-  const ignored = readIgnoredGithubDiffs();
+  const ignored = await readIgnoredGithubDiffs();
   ignored[cPath] = ignoredVal;
   if (ignored[cFile]) delete ignored[cFile];
-  writeIgnoredGithubDiffs(ignored);
+  await writeIgnoredGithubDiffs(ignored);
 
   if (params.sha) {
-    const snap = readGitHubShaSnapshot();
+    const snap = await readGitHubShaSnapshot();
     snap[cPath] = String(params.sha);
     if (snap[cFile]) delete snap[cFile];
-    writeGitHubShaSnapshot(snap);
+    await writeGitHubShaSnapshot(snap);
   }
 
   return {
@@ -1350,24 +1517,24 @@ export async function syncGitHubPdfToPortal(params: {
   const cFile = canonicalFilenameKey(filename);
   const shaVal = params.sha ? String(params.sha) : 'synced';
 
-  const snapshot = readGitHubShaSnapshot();
+  const snapshot = await readGitHubShaSnapshot();
   snapshot[cPath] = shaVal;
   if (snapshot[cFile]) delete snapshot[cFile];
-  writeGitHubShaSnapshot(snapshot);
+  await writeGitHubShaSnapshot(snapshot);
 
-  const ignored = readIgnoredGithubDiffs();
+  const ignored = await readIgnoredGithubDiffs();
   if (ignored[cleanPath] || ignored[cPath] || ignored[cFile]) {
     delete ignored[cleanPath];
     delete ignored[cPath];
     delete ignored[cFile];
-    writeIgnoredGithubDiffs(ignored);
+    await writeIgnoredGithubDiffs(ignored);
   }
 
-  const removed = readRemovedPdfsList().filter(p => canonicalDocPathKey(p) !== cPath);
-  writeRemovedPdfsList(removed);
+  const removed = (await readRemovedPdfsList()).filter(p => canonicalDocPathKey(p) !== cPath);
+  await writeRemovedPdfsList(removed);
 
   // Check if rows already exist for this exact canonical path; otherwise clone rows from a matching filename in another folder
-  const allCustomRows = readCustomLegalRows();
+  const allCustomRows = await readCustomLegalRows();
   let matchingPathRows = allCustomRows.filter(
     r => canonicalDocPathKey(r.pdf_path) === cPath
   );
@@ -1404,7 +1571,8 @@ export async function syncGitHubPdfToPortal(params: {
         pdf_path: cleanPath,
         order_index: r.order_index ?? i + 1,
       }));
-      writeCustomLegalRows([...allCustomRows, ...clonedRows]);
+      writeCustomLegalRowsLocal([...allCustomRows, ...clonedRows]);
+      await replaceCustomLegalRowsForPdfInTurso(cleanPath, clonedRows).catch(() => null);
       matchingPathRows = clonedRows;
     }
   }
@@ -1437,11 +1605,11 @@ export async function syncGitHubPdfToPortal(params: {
   };
 
   // Match strictly by cPath so same-named PDFs in different folders are preserved independently
-  const manifest = readApprovedUploadsManifest().filter(
+  const manifest = (await readApprovedUploadsManifest()).filter(
     e => canonicalDocPathKey(e.path) !== cPath
   );
   manifest.unshift(approvedEntry);
-  writeApprovedUploadsManifest(manifest);
+  await writeApprovedUploadsManifest(manifest);
   resetLocalPdfIndex();
 
   if (isTursoConfigured()) {
@@ -1546,7 +1714,7 @@ export async function modifyRepoPdf(params: {
   }
 
   // Update custom rows matching oldPath
-  const allCustomRows = readCustomLegalRows();
+  const allCustomRows = await readCustomLegalRows();
   let customRowsChanged = false;
   const updatedCustomRows = allCustomRows.map(r => {
     if (r.pdf_path === oldPath) {
@@ -1563,11 +1731,16 @@ export async function modifyRepoPdf(params: {
     return r;
   });
   if (customRowsChanged) {
-    writeCustomLegalRows(updatedCustomRows);
+    writeCustomLegalRowsLocal(updatedCustomRows);
+    const movedRows = updatedCustomRows.filter(r => r.pdf_path === newPath);
+    if (oldPath !== newPath) {
+      await deleteCustomLegalRowsForPdfInTurso(oldPath).catch(() => null);
+    }
+    await replaceCustomLegalRowsForPdfInTurso(newPath, movedRows).catch(() => null);
   }
 
   const docRows = updatedCustomRows.filter(r => r.pdf_path === newPath);
-  const manifest = readApprovedUploadsManifest();
+  const manifest = await readApprovedUploadsManifest();
   const prevEntry = manifest.find(e => e.path === oldPath);
   const filteredManifest = manifest.filter(e => e.path !== oldPath && e.path !== newPath);
 
@@ -1598,7 +1771,7 @@ export async function modifyRepoPdf(params: {
   };
 
   filteredManifest.unshift(approvedEntry);
-  writeApprovedUploadsManifest(filteredManifest);
+  await writeApprovedUploadsManifest(filteredManifest);
 
   if (isTursoConfigured()) {
     if (oldPath !== newPath) {
@@ -1621,9 +1794,9 @@ export async function modifyRepoPdf(params: {
   }
 
   if (oldPath !== newPath && readBaseDocumentPathsSet().has(oldPath)) {
-    const removed = readRemovedPdfsList();
+    const removed = await readRemovedPdfsList();
     removed.push(oldPath);
-    writeRemovedPdfsList(removed);
+    await writeRemovedPdfsList(removed);
   }
 
   return {
@@ -1661,22 +1834,23 @@ export async function removeRepoPdf(params: {
   }
 
   // Remove from approved uploads manifest
-  const manifest = readApprovedUploadsManifest().filter(e => e.path !== targetPath);
-  writeApprovedUploadsManifest(manifest);
+  const manifest = (await readApprovedUploadsManifest()).filter(e => e.path !== targetPath);
+  await writeApprovedUploadsManifest(manifest);
 
   // Remove associated custom rows
-  const remainingCustomRows = readCustomLegalRows().filter(r => r.pdf_path !== targetPath);
-  writeCustomLegalRows(remainingCustomRows);
+  const remainingCustomRows = (await readCustomLegalRows()).filter(r => r.pdf_path !== targetPath);
+  writeCustomLegalRowsLocal(remainingCustomRows);
+  await deleteCustomLegalRowsForPdfInTurso(targetPath).catch(() => null);
 
   // Tombstone so static/GitHub diff scanner respects removal
-  const removed = readRemovedPdfsList();
+  const removed = await readRemovedPdfsList();
   removed.push(targetPath);
-  writeRemovedPdfsList(removed);
+  await writeRemovedPdfsList(removed);
 
   if (params.sha) {
-    const snap = readGitHubShaSnapshot();
+    const snap = await readGitHubShaSnapshot();
     snap[targetPath] = String(params.sha);
-    writeGitHubShaSnapshot(snap);
+    await writeGitHubShaSnapshot(snap);
   }
 
   const ghDel = await tryDeleteFromGitHubRepo({
@@ -1700,7 +1874,7 @@ export async function removeRepoPdf(params: {
   };
 }
 
-export function saveCustomLegalRowsForPdf(params: {
+export async function saveCustomLegalRowsForPdf(params: {
   reviewer: VerifiedFirebaseUser;
   pdfPath: string;
   pdfName: string;
@@ -1709,12 +1883,12 @@ export function saveCustomLegalRowsForPdf(params: {
   subfolderName?: string;
   mode: 'replace' | 'append';
   rawRows: Array<Partial<LegalRow>>;
-}): {
+}): Promise<{
   savedCount: number;
   pdfRows: LegalRow[];
   updatedEntry?: ApprovedUploadDocumentEntry;
   messageNe: string;
-} {
+}> {
   if (!params.reviewer.isAdminOrOwner) {
     throw new Error('यो कार्य Owner वा Admin ले मात्र गर्न पाउनुहुन्छ।');
   }
@@ -1762,19 +1936,20 @@ export function saveCustomLegalRowsForPdf(params: {
     };
   });
 
-  const existingAll = readCustomLegalRows();
+  const existingAll = await readCustomLegalRows();
   const otherPdfRows = existingAll.filter(r => r.pdf_path !== pdfPath);
   const currentPdfRows =
     params.mode === 'append'
       ? [...existingAll.filter(r => r.pdf_path === pdfPath), ...sanitizedIncoming]
       : sanitizedIncoming;
 
-  writeCustomLegalRows([...otherPdfRows, ...currentPdfRows]);
+  writeCustomLegalRowsLocal([...otherPdfRows, ...currentPdfRows]);
+  await replaceCustomLegalRowsForPdfInTurso(pdfPath, currentPdfRows).catch(() => null);
 
   // Update counts in approved_uploads manifest if present
   const totalSections = currentPdfRows.filter(r => r.type !== 'अनुसूची' && !!r.section_id).length;
   const totalSchedules = currentPdfRows.filter(r => r.type === 'अनुसूची').length;
-  const manifest = readApprovedUploadsManifest();
+  const manifest = await readApprovedUploadsManifest();
   let updatedEntry: ApprovedUploadDocumentEntry | undefined;
   const idx = manifest.findIndex(e => e.path === pdfPath);
   if (idx >= 0) {
@@ -1785,11 +1960,11 @@ export function saveCustomLegalRowsForPdf(params: {
       totalRows: currentPdfRows.length,
     };
     updatedEntry = manifest[idx];
-    writeApprovedUploadsManifest(manifest);
+    await writeApprovedUploadsManifest(manifest);
   }
 
   if (isTursoConfigured()) {
-    void upsertSummariesAndMetadataToTursoAndGitHub({
+    await upsertSummariesAndMetadataToTursoAndGitHub({
       actorUid: params.reviewer.uid,
       pdfMetadata: [
         updatedEntry

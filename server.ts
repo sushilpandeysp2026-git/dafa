@@ -54,6 +54,7 @@ import {
   readApprovedUploadsManifest,
   resolveStagedPdfPath,
   resolveStagedScreenshotPath,
+  resolveStagedScreenshotBuffer,
   reviewPdfSubmissionOnServer,
   readRepoLiveState,
   importOfficialPdfToRepo,
@@ -71,6 +72,14 @@ import {
 } from './src/services/officialSourcesMonitor.ts';
 import adminsApiHandler from './api/admins.ts';
 import summariesApiHandler from './api/summaries.ts';
+import getSummariesApiHandler from './api/get-summaries.ts';
+import saveSummaryApiHandler from './api/save-summary.ts';
+import dailyBackupApiHandler from './api/daily-backup.ts';
+import userGeminiKeyApiHandler from './api/user-gemini-key.ts';
+import {
+  getUserSavedGeminiKeySecret,
+  verifyFirebaseTokenAndResolveRole,
+} from './src/services/tursoGitHubStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -112,21 +121,18 @@ app.post('/api/pdf-submissions/upload', express.json({ limit: '38mb' }), async (
 // Dedicated 10mb JSON limit for Gemini voice audio transcription BEFORE global 2mb middleware
 app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, res) => {
   try {
-    const {
-      audioBase64,
-      mimeType,
-      preferredLanguage,
-      userApiKey,
-      preferredModel,
-      preferredVertexai,
-    } = req.body || {};
+    const body = req.body || {};
+    const creds = await resolveUserGeminiCredentials(req, body);
     const result = await transcribeAudioWithGemini(
-      String(audioBase64 || ''),
-      mimeType ? String(mimeType) : undefined,
-      preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
-      userApiKey ? String(userApiKey) : undefined,
-      preferredModel ? String(preferredModel) : undefined,
-      typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined
+      String(body.audioBase64 || ''),
+      body.mimeType ? String(body.mimeType) : undefined,
+      body.preferredLanguage === 'ne' || body.preferredLanguage === 'en'
+        ? body.preferredLanguage
+        : 'auto',
+      creds.userApiKey,
+      creds.preferredModel,
+      creds.preferredVertexai,
+      creds.allowServerKey
     );
     res.json({ success: true, text: result.transcript, language: result.language });
   } catch (err: any) {
@@ -134,12 +140,24 @@ app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, 
   }
 });
 
-// Turso + GitHub Admins & Summaries APIs (mounted before global 2mb parser for large migrations)
+// Turso + GitHub Admins, Summaries, Backups & Per-User Gemini Key APIs
 app.all('/api/admins', express.json({ limit: '2mb' }), (req, res) => {
   void adminsApiHandler(req, res);
 });
 app.all('/api/summaries', express.json({ limit: '15mb' }), (req, res) => {
   void summariesApiHandler(req, res);
+});
+app.all('/api/get-summaries', express.json({ limit: '2mb' }), (req, res) => {
+  void getSummariesApiHandler(req, res);
+});
+app.all('/api/save-summary', express.json({ limit: '15mb' }), (req, res) => {
+  void saveSummaryApiHandler(req, res);
+});
+app.all('/api/daily-backup', express.json({ limit: '2mb' }), (req, res) => {
+  void dailyBackupApiHandler(req, res);
+});
+app.all('/api/user-gemini-key', express.json({ limit: '64kb' }), (req, res) => {
+  void userGeminiKeyApiHandler(req, res);
 });
 
 app.use(express.json({ limit: '2mb' }));
@@ -175,27 +193,20 @@ app.post('/api/gemini/validate-user-key', async (req, res) => {
   }
 });
 
-// 0c. Dual-Mode Smart Legal Search using User's Validated Gemini API Key
+// 0c. Dual-Mode Smart Legal Search using User's Signed-In / Validated Gemini API Key
 app.post('/api/gemini/smart-search', async (req, res) => {
   try {
-    const {
-      query,
-      userApiKey,
-      useGoogleSearch,
-      candidates,
-      preferredModel,
-      preferredVertexai,
-      scopeFolderName,
-    } = req.body || {};
+    const body = req.body || {};
+    const creds = await resolveUserGeminiCredentials(req, body);
     const result = await runSmartLegalSearchWithUserKey({
-      query: String(query || ''),
-      userApiKey: String(userApiKey || ''),
-      useGoogleSearch: Boolean(useGoogleSearch),
-      candidates: Array.isArray(candidates) ? candidates : [],
-      preferredModel: preferredModel ? String(preferredModel) : undefined,
-      preferredVertexai:
-        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
-      scopeFolderName: scopeFolderName ? String(scopeFolderName) : undefined,
+      query: String(body.query || ''),
+      userApiKey: creds.userApiKey || '',
+      useGoogleSearch: Boolean(body.useGoogleSearch),
+      candidates: Array.isArray(body.candidates) ? body.candidates : [],
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
+      scopeFolderName: body.scopeFolderName ? String(body.scopeFolderName) : undefined,
     });
     res.json({ success: true, result });
   } catch (err: any) {
@@ -224,30 +235,66 @@ function sendGeminiErrorJson(res: express.Response, err: any, fallbackMessage: s
   });
 }
 
-async function resolveSummaryAuth(
+async function resolveUserGeminiCredentials(
   req: express.Request,
-  userApiKeyRaw: unknown
-): Promise<{ userApiKey?: string; allowServerKey: boolean }> {
-  const userApiKey = userApiKeyRaw ? String(userApiKeyRaw).trim() : '';
-  if (userApiKey.length >= 15 && !userApiKey.startsWith('MY_GEMINI_API_KEY')) {
-    return { userApiKey, allowServerKey: false };
+  body: Record<string, any> = {}
+): Promise<{
+  userApiKey?: string;
+  preferredModel?: string;
+  preferredVertexai?: boolean;
+  allowServerKey: boolean;
+}> {
+  const bodyKey = body?.userApiKey ? String(body.userApiKey).trim() : '';
+  const bodyModel = body?.preferredModel ? String(body.preferredModel) : undefined;
+  const bodyVertex =
+    typeof body?.preferredVertexai === 'boolean' ? body.preferredVertexai : undefined;
+
+  if (bodyKey.length >= 15 && !bodyKey.startsWith('MY_GEMINI_API_KEY')) {
+    return {
+      userApiKey: bodyKey,
+      preferredModel: bodyModel,
+      preferredVertexai: bodyVertex,
+      allowServerKey: false,
+    };
   }
-  if (req.headers.authorization) {
+
+  const authHeader = req.headers.authorization;
+  if (authHeader) {
     try {
-      const user = await verifyBearerFirebaseUser(req.headers.authorization);
-      if (user?.isAdminOrOwner) {
-        return { allowServerKey: true };
+      const caller = await verifyFirebaseTokenAndResolveRole(authHeader);
+      if (caller?.uid) {
+        const saved = await getUserSavedGeminiKeySecret(caller.uid, caller.email);
+        if (saved?.apiKey) {
+          return {
+            userApiKey: saved.apiKey,
+            preferredModel: bodyModel || saved.preferredModel,
+            preferredVertexai:
+              bodyVertex !== undefined ? bodyVertex : saved.preferredVertexai,
+            allowServerKey: true,
+          };
+        }
+        return {
+          preferredModel: bodyModel,
+          preferredVertexai: bodyVertex,
+          allowServerKey: true,
+        };
       }
     } catch {
-      // ignore invalid auth token; visitor error below handles it
+      // ignore invalid auth token; downstream service error handles unauthorized access
     }
   }
-  return { allowServerKey: false };
+
+  return {
+    preferredModel: bodyModel,
+    preferredVertexai: bodyVertex,
+    allowServerKey: false,
+  };
 }
 
 // 1. Gemini AI PDF Summary Endpoint
 app.post('/api/gemini/summarize-pdf', async (req, res) => {
   try {
+    const body = req.body || {};
     const {
       pdfPath,
       mode,
@@ -256,11 +303,8 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
       endPage,
       customQuestion,
       useFastFallback,
-      userApiKey,
-      preferredModel,
-      preferredVertexai,
-    } = req.body || {};
-    const auth = await resolveSummaryAuth(req, userApiKey);
+    } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const summary = await summarizePdfWithGemini({
       pdfPath: String(pdfPath || ''),
       mode,
@@ -269,11 +313,10 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
       endPage: endPage ? parseInt(String(endPage), 10) : undefined,
       customQuestion: customQuestion ? String(customQuestion) : undefined,
       useFastFallback: Boolean(useFastFallback),
-      userApiKey: auth.userApiKey,
-      preferredModel: preferredModel ? String(preferredModel) : undefined,
-      preferredVertexai:
-        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
-      allowServerKey: auth.allowServerKey,
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
     });
     res.json({ success: true, summary });
   } catch (err: any) {
@@ -284,25 +327,18 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
 // 3. Gemini AI Batch Dafa Summary Endpoint
 app.post('/api/gemini/summarize-dafas', async (req, res) => {
   try {
-    const {
-      pdfPath,
-      items,
-      useFastFallback,
-      userApiKey,
-      preferredModel,
-      preferredVertexai,
-    } = req.body || {};
-    const auth = await resolveSummaryAuth(req, userApiKey);
+    const body = req.body || {};
+    const { pdfPath, items, useFastFallback } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const results = await summarizeDafasBatchWithGemini(
       String(pdfPath || ''),
       items || [],
       Boolean(useFastFallback),
       {
-        userApiKey: auth.userApiKey,
-        preferredModel: preferredModel ? String(preferredModel) : undefined,
-        preferredVertexai:
-          typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
-        allowServerKey: auth.allowServerKey,
+        userApiKey: creds.userApiKey,
+        preferredModel: creds.preferredModel,
+        preferredVertexai: creds.preferredVertexai,
+        allowServerKey: creds.allowServerKey,
       }
     );
     res.json({ success: true, results });
@@ -324,29 +360,22 @@ app.post('/api/_maintenance/repair-titles', async (req, res) => {
   }
 });
 
-// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (strictly requires user's own Gemini API key)
+// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (uses signed-in user's own Gemini API key)
 app.post('/api/gemini/chat', async (req, res) => {
   try {
-    const {
-      history,
-      message,
-      taskMode,
-      enableSearch,
-      activeContext,
-      userApiKey,
-      preferredModel,
-      preferredVertexai,
-    } = req.body || {};
+    const body = req.body || {};
+    const { history, message, taskMode, enableSearch, activeContext } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const result = await chatWithLegalAssistant({
       history: Array.isArray(history) ? history : [],
       message: String(message || ''),
       taskMode,
       enableSearch: Boolean(enableSearch),
       activeContext,
-      userApiKey: userApiKey ? String(userApiKey) : undefined,
-      preferredModel: preferredModel ? String(preferredModel) : undefined,
-      preferredVertexai:
-        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
     });
     res.json({ success: true, ...result });
   } catch (err: any) {
@@ -354,23 +383,19 @@ app.post('/api/gemini/chat', async (req, res) => {
   }
 });
 
-// 3c. Gemini Google Search Grounding Endpoint (strictly requires user's own Gemini API key)
+// 3c. Gemini Google Search Grounding Endpoint (uses signed-in user's Google session)
 app.post('/api/gemini/search-grounding', async (req, res) => {
   try {
-    const {
-      query,
-      contextTitle,
-      userApiKey,
-      preferredModel,
-      preferredVertexai,
-    } = req.body || {};
+    const body = req.body || {};
+    const { query, contextTitle } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const result = await searchLegalUpdatesWithGrounding({
       query: String(query || ''),
       contextTitle: contextTitle ? String(contextTitle) : undefined,
-      userApiKey: userApiKey ? String(userApiKey) : undefined,
-      preferredModel: preferredModel ? String(preferredModel) : undefined,
-      preferredVertexai:
-        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
     });
     res.json({ success: true, ...result });
   } catch (err: any) {
@@ -378,17 +403,12 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
   }
 });
 
-// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-lite-tts, user key only)
+// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-lite-tts, signed-in user session)
 app.post('/api/gemini/tts', async (req, res) => {
   try {
-    const {
-      text,
-      style,
-      language,
-      voiceName,
-      userApiKey,
-      preferredVertexai,
-    } = req.body || {};
+    const body = req.body || {};
+    const { text, style, language, voiceName } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const allowedVoices = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
     const safeVoice = allowedVoices.includes(String(voiceName || ''))
       ? (voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
@@ -397,9 +417,9 @@ app.post('/api/gemini/tts', async (req, res) => {
       language: language === 'ne' || language === 'en' ? language : undefined,
       voiceName: safeVoice,
       style: style ? String(style) : undefined,
-      userApiKey: userApiKey ? String(userApiKey) : undefined,
-      preferredVertexai:
-        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+      userApiKey: creds.userApiKey,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
     });
     res.json({ success: true, audioBase64 });
   } catch (err: any) {
@@ -407,25 +427,20 @@ app.post('/api/gemini/tts', async (req, res) => {
   }
 });
 
-// 3f. Voice Command Intent Parser Endpoint (user key only)
+// 3f. Voice Command Intent Parser Endpoint (signed-in user session)
 app.post('/api/gemini/voice-command', async (req, res) => {
   try {
-    const {
-      transcript,
-      activeContext,
-      preferredLanguage,
-      userApiKey,
-      preferredModel,
-      preferredVertexai,
-    } = req.body || {};
+    const body = req.body || {};
+    const { transcript, activeContext, preferredLanguage } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const result = await parseVoiceCommandWithGemini({
       transcript: String(transcript || ''),
       preferredLanguage:
         preferredLanguage === 'ne' || preferredLanguage === 'en' ? preferredLanguage : 'auto',
-      userApiKey: userApiKey ? String(userApiKey) : undefined,
-      preferredModel: preferredModel ? String(preferredModel) : undefined,
-      preferredVertexai:
-        typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined,
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
       activeContext,
     });
     res.json({ success: true, ...result });
@@ -434,15 +449,18 @@ app.post('/api/gemini/voice-command', async (req, res) => {
   }
 });
 
-// 3g. Folder 11 Intelligence & Grounding Research Endpoint (user key only)
+// 3g. Folder 11 Intelligence & Grounding Research Endpoint (signed-in user session)
 app.post('/api/gemini/folder11-research', async (req, res) => {
   try {
-    const { userApiKey, existingPdfs, preferredModel, preferredVertexai } = req.body || {};
+    const body = req.body || {};
+    const { existingPdfs } = body;
+    const creds = await resolveUserGeminiCredentials(req, body);
     const result = await runFolder11ResearchWithGemini(
-      userApiKey ? String(userApiKey) : undefined,
+      creds.userApiKey,
       Array.isArray(existingPdfs) ? existingPdfs.map(x => String(x || '')) : [],
-      preferredModel ? String(preferredModel) : undefined,
-      typeof preferredVertexai === 'boolean' ? preferredVertexai : undefined
+      creds.preferredModel,
+      creds.preferredVertexai,
+      creds.allowServerKey
     );
     res.json({ success: true, result });
   } catch (err: any) {
@@ -517,9 +535,9 @@ app.get('/api/pdf-page-text', async (req, res) => {
 });
 
 // 4c. PDF Submission Queue, Staged File Preview, Approved Manifest & Admin/Owner Repo Approval
-app.get('/api/pdf-submissions/approved', (_req, res) => {
+app.get('/api/pdf-submissions/approved', async (_req, res) => {
   try {
-    const items = readApprovedUploadsManifest();
+    const items = await readApprovedUploadsManifest();
     return res.json({ success: true, items });
   } catch {
     return res.json({ success: true, items: [] });
@@ -529,7 +547,7 @@ app.get('/api/pdf-submissions/approved', (_req, res) => {
 app.get('/api/pdf-submissions/pending-queue', async (req, res) => {
   try {
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
-    const all = listServerStagingQueue();
+    const all = await listServerStagingQueue();
     const visible = user.isAdminOrOwner
       ? all
       : all.filter(item => item.submittedByUid === user.uid || item.status === 'approved');
@@ -546,7 +564,8 @@ app.get('/api/pdf-submissions/staging-file/:stagingId', async (req, res) => {
   try {
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     const stagingId = String(req.params.stagingId || '').trim();
-    const queueItem = listServerStagingQueue().find(r => r.stagingId === stagingId);
+    const all = await listServerStagingQueue();
+    const queueItem = all.find(r => r.stagingId === stagingId);
     if (!user.isAdminOrOwner && queueItem?.submittedByUid !== user.uid) {
       return res.status(403).json({ success: false, error: 'यो फाइल हेर्ने अनुमति छैन।' });
     }
@@ -566,15 +585,23 @@ app.get('/api/pdf-submissions/screenshot/:stagingId', async (req, res) => {
   try {
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     const stagingId = String(req.params.stagingId || '').trim();
-    const queueItem = listServerStagingQueue().find(r => r.stagingId === stagingId);
+    const all = await listServerStagingQueue();
+    const queueItem = all.find(r => r.stagingId === stagingId);
     if (!user.isAdminOrOwner && queueItem?.submittedByUid !== user.uid) {
       return res.status(403).json({ success: false, error: 'यो स्क्रिनशट हेर्ने अनुमति छैन।' });
     }
-    const { filePath, mime } = resolveStagedScreenshotPath(stagingId);
-    res.setHeader('Content-Type', mime);
+    const shot = await resolveStagedScreenshotBuffer(stagingId);
+    res.setHeader('Content-Type', shot.mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
-    return res.sendFile(filePath);
+    if (shot.buffer) {
+      return res.send(shot.buffer);
+    }
+    if (shot.filePath) {
+      return res.sendFile(shot.filePath);
+    }
+    const fallback = resolveStagedScreenshotPath(stagingId);
+    return res.sendFile(fallback.filePath);
   } catch (err: any) {
     return res.status(404).json({
       success: false,
@@ -658,7 +685,7 @@ app.post('/api/official-sources/mark-seen', async (req, res) => {
     const urls = Array.isArray(req.body?.urls)
       ? req.body.urls.map((u: unknown) => String(u || ''))
       : undefined;
-    const out = markOfficialSourcesSeen(urls);
+    const out = await markOfficialSourcesSeen(urls);
     return res.json({ success: true, ...out });
   } catch (err: any) {
     const msg = err?.message || 'चिन्ह लगाउन सकिएन।';
@@ -668,9 +695,9 @@ app.post('/api/official-sources/mark-seen', async (req, res) => {
 });
 
 // 4e. Direct Official PDF Import to Repo, GitHub Repo Diff Scan/Sync, Modify, Remove & Custom 10-Col Rows
-app.get('/api/repo-pdfs/state', (_req, res) => {
+app.get('/api/repo-pdfs/state', async (_req, res) => {
   try {
-    const state = readRepoLiveState();
+    const state = await readRepoLiveState();
     const gh = resolveGitHubToken();
     return res.json({
       success: true,
@@ -741,7 +768,7 @@ app.post('/api/repo-pdfs/github-config', async (req, res) => {
       });
     }
     const { repo, branch } = req.body || {};
-    const saved = saveActiveGitHubRepoConfig({
+    const saved = await saveActiveGitHubRepoConfig({
       reviewer,
       repo: String(repo || ''),
       branch: branch ? String(branch) : 'main',
@@ -820,7 +847,7 @@ app.post('/api/repo-pdfs/dismiss-github-diff', async (req, res) => {
       });
     }
     const { githubPath, sha } = req.body || {};
-    const result = dismissGitHubDiffAlert({
+    const result = await dismissGitHubDiffAlert({
       reviewer,
       githubPath: String(githubPath || ''),
       sha: sha ? String(sha) : undefined,
@@ -904,7 +931,7 @@ app.post('/api/repo-pdfs/save-rows', async (req, res) => {
       });
     }
     const { pdfPath, pdfName, folderId, folderName, subfolderName, mode, rows } = req.body || {};
-    const result = saveCustomLegalRowsForPdf({
+    const result = await saveCustomLegalRowsForPdf({
       reviewer,
       pdfPath: String(pdfPath || ''),
       pdfName: String(pdfName || ''),

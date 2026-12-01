@@ -84,7 +84,7 @@ import {
 } from './types';
 import { isAnusuchiRow } from './utils/urlUtils';
 import { toDeva } from './utils/markdownUtils';
-import { buildDafaSummaryDocId } from './services/firestoreSummaryStore';
+import { buildDafaSummaryDocId } from './utils/summaryDocIds';
 import {
   clearClientAuthRole,
   fetchAuthRoleFromServer,
@@ -108,12 +108,6 @@ import {
   mirrorRepeatedDocumentSummaries,
 } from './utils/summarySanitizer';
 import { computeSummaryCoverage, toDevaDigits } from './utils/summaryCoverage';
-import {
-  listApprovedPdfSubmissionsFromFirestore,
-  listUserPdfSubmissionsFromFirestore,
-  listAllPdfSubmissionsForAdminFromFirestore,
-  subscribeAdminPdfSubmissionsFromFirestore,
-} from './services/firestoreSubmissionStore';
 import { safeFetchJson } from './utils/safeFetchJson';
 import {
   filterUnsyncedGithubDiffs,
@@ -478,15 +472,22 @@ export default function App() {
   }, [recoveringFromFirestore, refreshMasterStore]);
 
   const refreshSubmissionsAndApproved = useCallback(
-    async (userOverride?: User | null, adminOverride?: boolean) => {
+    async (userOverride?: User | null, _adminOverride?: boolean) => {
       const targetUser = userOverride !== undefined ? userOverride : currentUser;
-      const targetAdmin = adminOverride !== undefined ? adminOverride : isAdminOrOwner;
       try {
-        const [repoStateResp, approvedResp, firestoreApproved] = await Promise.all([
+        const [repoStateSettled, approvedSettled] = await Promise.allSettled([
           safeFetchJson('/api/repo-pdfs/state'),
           safeFetchJson('/api/pdf-submissions/approved'),
-          listApprovedPdfSubmissionsFromFirestore(),
         ]);
+
+        const repoStateResp =
+          repoStateSettled.status === 'fulfilled'
+            ? repoStateSettled.value
+            : { ok: false, status: 0, data: null };
+        const approvedResp =
+          approvedSettled.status === 'fulfilled'
+            ? approvedSettled.value
+            : { ok: false, status: 0, data: null };
 
         if (repoStateResp.ok && repoStateResp.data?.success) {
           if (Array.isArray(repoStateResp.data.approvedUploads)) {
@@ -513,29 +514,17 @@ export default function App() {
         }
 
         const mergedMap = new Map<string, PdfSubmissionRecord>();
-        for (const rec of firestoreApproved) {
-          if (rec?.submissionId) mergedMap.set(rec.submissionId, rec);
-        }
 
         if (targetUser) {
           const idToken = await targetUser.getIdToken();
-          const [queueResp, firestoreUserOrAdmin] = await Promise.all([
-            safeFetchJson('/api/pdf-submissions/pending-queue', {
-              headers: { Authorization: `Bearer ${idToken}` },
-            }),
-            targetAdmin
-              ? listAllPdfSubmissionsForAdminFromFirestore()
-              : listUserPdfSubmissionsFromFirestore(targetUser.uid),
-          ]);
+          const queueResp = await safeFetchJson('/api/pdf-submissions/pending-queue', {
+            headers: { Authorization: `Bearer ${idToken}` },
+          }).catch(() => ({ ok: false, status: 0, data: null }));
 
-          for (const rec of firestoreUserOrAdmin) {
-            if (rec?.submissionId) mergedMap.set(rec.submissionId, rec);
-          }
           if (queueResp.ok && Array.isArray(queueResp.data?.items)) {
             for (const rec of queueResp.data.items as PdfSubmissionRecord[]) {
               if (rec?.submissionId) {
-                const existing = mergedMap.get(rec.submissionId);
-                mergedMap.set(rec.submissionId, existing ? { ...existing, ...rec } : rec);
+                mergedMap.set(rec.submissionId, rec);
               }
             }
           }
@@ -546,7 +535,7 @@ export default function App() {
         // Non-fatal submission refresh error
       }
     },
-    [currentUser, isAdminOrOwner]
+    [currentUser]
   );
 
   const checkOfficialSourcesNow = useCallback(
@@ -805,36 +794,16 @@ export default function App() {
     };
   }, [refreshMasterStore]);
 
-  // Real-time Firestore listener + 20s resilient server queue polling for Admin new PDF alerts
+  // Turso server queue polling for Admin new PDF alerts (zero Firestore Listen streams)
   useEffect(() => {
     if (!isAdminOrOwner || !currentUser) return;
 
-    let fallbackTimer: ReturnType<typeof setInterval> | null = null;
-    const unsubRealtime = subscribeAdminPdfSubmissionsFromFirestore(
-      fsItems => {
-        setSubmissions(prev => {
-          const map = new Map<string, PdfSubmissionRecord>(prev.map(x => [x.submissionId, x]));
-          for (const item of fsItems) {
-            if (item?.submissionId) {
-              const existing = map.get(item.submissionId);
-              map.set(item.submissionId, existing ? { ...existing, ...item } : item);
-            }
-          }
-          return Array.from(map.values());
-        });
-      },
-      () => {
-        // On Firestore quota limit, server pending-queue poll keeps real-time updates alive
-      }
-    );
-
-    fallbackTimer = setInterval(() => {
+    const timer = setInterval(() => {
       void refreshSubmissionsAndApproved(currentUser, true);
-    }, 20000);
+    }, 25000);
 
     return () => {
-      unsubRealtime();
-      if (fallbackTimer) clearInterval(fallbackTimer);
+      clearInterval(timer);
     };
   }, [isAdminOrOwner, currentUser, refreshSubmissionsAndApproved]);
 
@@ -1278,31 +1247,124 @@ export default function App() {
       mirroredForSync.dafas
     );
 
-    if (pending.pdfsToSync.length === 0 && pending.dafasToSync.length === 0) {
+    if (!isOwner && pending.pdfsToSync.length === 0 && pending.dafasToSync.length === 0) {
       setFirestoreSyncStatus('सबै PDF र दफा सारांशहरू पहिले नै Turso + GitHub मा सुरक्षित छन्।');
       return;
     }
 
     setSyncingToFirestore(true);
     setFirestoreSyncStatus(
-      `Turso + GitHub मा सिंक सुरु हुँदैछ (${toDevaDigits(pending.pdfsToSync.length)} PDF, ${toDevaDigits(pending.dafasToSync.length)} दफा)...`
+      isOwner
+        ? '३-तर्फी सिंक (Turso + GitHub data/summaries.json + Firestore) सुरु हुँदैछ...'
+        : `Turso + GitHub मा सिंक सुरु हुँदैछ (${toDevaDigits(pending.pdfsToSync.length)} PDF, ${toDevaDigits(pending.dafasToSync.length)} दफा)...`
     );
 
     try {
-      const result = await migrateSummariesAndMetadataToTurso({
-        pdfSummaries: pending.pdfsToSync,
-        dafaSummaries: pending.dafasToSync,
-        pdfMetadata: [],
-        onProgress: msg => {
+      const pdfsForTurso = pending.pdfsToSync;
+      const dafasForTurso = pending.dafasToSync;
+      let savedPdfCount = 0;
+      let savedDafaCount = 0;
+      let savedMetadataCount = 0;
+      let githubSynced = false;
+
+      if (pdfsForTurso.length > 0 || dafasForTurso.length > 0 || isOwner) {
+        const result = await migrateSummariesAndMetadataToTurso({
+          pdfSummaries: pdfsForTurso,
+          dafaSummaries: dafasForTurso,
+          pdfMetadata: documents.map(d => ({
+            path: d.path,
+            folderId: d.folderId || '',
+            folderName: d.folderName || '',
+            subfolderId: d.subfolderId || '',
+            subfolderName: d.subfolderName || '',
+            filename: d.filename || d.path.split('/').pop() || 'document.pdf',
+            size: Number(d.size || 0),
+            category: d.category || d.folderName || '',
+            totalSections: Number(d.totalSections || 0),
+            totalSchedules: Number(d.totalSchedules || 0),
+            totalRows: Number(d.totalRows || 0),
+          })),
+          onProgress: msg => {
+            if (isMountedRef.current) {
+              setFirestoreSyncStatus(msg);
+            }
+          },
+        });
+        savedPdfCount = result.savedPdfCount;
+        savedDafaCount = result.savedDafaCount;
+        savedMetadataCount = result.savedMetadataCount;
+        githubSynced = result.githubSynced;
+      }
+
+      let firestoreNote = '';
+      if (isOwner) {
+        try {
           if (isMountedRef.current) {
-            setFirestoreSyncStatus(msg);
+            setFirestoreSyncStatus('३. Owner-only Firestore ब्याकअप सिंक हुँदैछ...');
           }
-        },
-      });
+          const {
+            savePdfSummaryToFirestore,
+            saveDafaSummariesBatchToFirestore,
+          } = await import('./services/firestoreSummaryStore');
+          const pdfsToBackup = pdfsForTurso.length > 0 ? pdfsForTurso : mirroredForSync.pdfs;
+          const dafasToBackup = dafasForTurso.length > 0 ? dafasForTurso : mirroredForSync.dafas;
+          const docMap = new Map(documents.map(d => [d.path, d]));
+          let fsPdfCount = 0;
+          for (const pdfRec of pdfsToBackup) {
+            await savePdfSummaryToFirestore({
+              docId: pdfRec.docId,
+              docInfo: docMap.get(pdfRec.pdfPath),
+              pdfPath: pdfRec.pdfPath,
+              mode: pdfRec.mode,
+              language: pdfRec.language,
+              summary: {
+                documentTitle: pdfRec.documentTitle,
+                overview: pdfRec.overview,
+                keyPoints: pdfRec.keyPoints || [],
+                importantSections: pdfRec.importantSections || [],
+                complianceAndDeadlines: pdfRec.complianceAndDeadlines || [],
+                schedulesOverview: pdfRec.schedulesOverview || [],
+                analyzedRange: pdfRec.analyzedRange || 'पूरा कागजात',
+                totalPages: pdfRec.totalPages || 1,
+                inputMethod: pdfRec.inputMethod || 'pdf-multimodal',
+                modelUsed: pdfRec.modelUsed || 'gemini-4-hydrogen',
+              },
+            });
+            fsPdfCount++;
+          }
+          let fsDafaCount = 0;
+          if (dafasToBackup.length > 0) {
+            const dafaRes = await saveDafaSummariesBatchToFirestore(
+              dafasToBackup.map(d => ({
+                docId: d.docId,
+                pdfPath: d.pdfPath,
+                pdfName: d.pdfName,
+                folderId: d.folderId,
+                sectionId: d.sectionId,
+                titleName: d.titleName,
+                titlePage: d.titlePage,
+                recordType: d.recordType,
+                anusuchiId: d.anusuchiId,
+                anusuchiTitle: d.anusuchiTitle,
+                summaryNepali: d.summaryNepali,
+                keyObligations: d.keyObligations || [],
+                modelUsed: d.modelUsed || 'gemini-4-hydrogen',
+              })),
+              undefined,
+              { skipExistenceCheck: true }
+            );
+            fsDafaCount = dafaRes.length;
+          }
+          firestoreNote = ` • Firestore ब्याकअप (${toDevaDigits(fsPdfCount)} PDF, ${toDevaDigits(fsDafaCount)} दफा) सिंक भयो ✅`;
+        } catch (fsErr: any) {
+          firestoreNote = ` • Firestore ब्याकअप आंशिक/सीमित (${fsErr?.message || 'quota/limit'})`;
+        }
+      }
+
       await refreshMasterStore(true);
       if (isMountedRef.current) {
         setFirestoreSyncStatus(
-          `सफलतापूर्वक Turso मा सेभ भयो (${toDevaDigits(result.savedPdfCount)} PDF, ${toDevaDigits(result.savedDafaCount)} दफा)${result.githubSynced ? ' र GitHub data/summaries.json मा सिंक भयो!' : '।'}`
+          `सफलतापूर्वक Turso मा सेभ भयो (${toDevaDigits(savedPdfCount)} PDF, ${toDevaDigits(savedDafaCount)} दफा, ${toDevaDigits(savedMetadataCount)} PDF विवरण)${githubSynced ? ' र GitHub data/summaries.json + data/pdfs.json मा सिंक भयो' : ''}${firestoreNote}`
         );
       }
     } catch (err: any) {
@@ -1318,6 +1380,7 @@ export default function App() {
     }
   }, [
     currentUser,
+    isOwner,
     isAdminOrOwner,
     syncingToFirestore,
     documents,

@@ -9,7 +9,7 @@ import type {
 import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
-} from '../services/firestoreSummaryStore';
+} from '../utils/summaryDocIds';
 import { canonicalPdfKey } from './urlUtils';
 
 const DEV_CHAR_CLASS = '\\u0900-\\u097F';
@@ -127,9 +127,10 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
     // Remove isolated English parenthetical notes
     .replace(/\(\s*(?:Note|Wait|See|e\.g\.|i\.e\.|Schedule|Section|Article|Page|pages?)[^)]*\)/gi, '')
     .replace(/\(\s*Schedule\s*\)/gi, '')
-    // Collapse double dandas & normalize spaces
+    // Collapse double dandas & normalize horizontal spaces while keeping line breaks for updafa bullets
     .replace(/।{2,}/g, '।')
-    .replace(/\s{2,}/g, ' ')
+    .replace(/[^\S\n]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 
   // Fix trailing broken opening/closing punctuation or quotes (only strip unbalanced outer parens)
@@ -175,9 +176,9 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
       if (!norm || seenNorm.has(norm)) continue;
       seenNorm.add(norm);
       unique.push(sent);
-      if (unique.length >= 6) break;
+      if (unique.length >= 16) break;
     }
-    s = unique.join(' ');
+    s = s.includes('\n') ? unique.join('\n') : unique.join(' ');
   }
 
   // Collapse repeated ending punctuation like ।।”, । -> ।
