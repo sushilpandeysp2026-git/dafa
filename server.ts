@@ -416,15 +416,22 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
 app.post('/api/gemini/tts', async (req, res) => {
   try {
     const body = req.body || {};
-    const { text, style, language, voiceName } = body;
+    const { text, style, language, voiceName, voiceStyle } = body;
     const creds = await resolveUserGeminiCredentials(req, body);
     const allowedVoices = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
     const safeVoice = allowedVoices.includes(String(voiceName || ''))
       ? (voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
       : undefined;
+    const safeStyle =
+      voiceStyle === 'cinematic_venom' ||
+      voiceStyle === 'cinematic_hero' ||
+      voiceStyle === 'nepali_female'
+        ? voiceStyle
+        : 'cinematic_venom';
     const audioBase64 = await generateSpeechTtsWithGemini(String(text || ''), {
       language: language === 'ne' || language === 'en' ? language : undefined,
       voiceName: safeVoice,
+      voiceStyle: safeStyle,
       style: style ? String(style) : undefined,
       userApiKey: creds.userApiKey,
       preferredVertexai: creds.preferredVertexai,

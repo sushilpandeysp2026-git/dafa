@@ -29,6 +29,7 @@ import {
   Square,
   Loader2,
   Smartphone,
+  Film,
 } from 'lucide-react';
 import { marked } from 'marked';
 import type {
@@ -45,6 +46,8 @@ import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
   useVoiceLanguagePreference,
   useVoiceReplyPreference,
+  useVoiceStylePreference,
+  type VoiceStylePref,
 } from '../utils/voicePreferences';
 import {
   pickSupportedRecorderMime,
@@ -191,10 +194,13 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const [chatInput, setChatInput] = useState<string>('');
   const [chatLoading, setChatLoading] = useState<boolean>(false);
   const [chatError, setChatError] = useState<string>('');
+  const [isChatMicPermissionError, setIsChatMicPermissionError] = useState<boolean>(false);
+  const [chatMicBlockedPermanent, setChatMicBlockedPermanent] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string>('');
 
   const [preferredVoiceLang] = useVoiceLanguagePreference();
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useVoiceReplyPreference();
+  const [voiceStyle, setVoiceStyle] = useVoiceStylePreference();
   const [speakingMessageId, setSpeakingMessageId] = useState<string>('');
   const [ttsLoadingId, setTtsLoadingId] = useState<string>('');
   const [audioCacheById, setAudioCacheById] = useState<Record<string, string>>({});
@@ -295,6 +301,17 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     setSpeakingMessageId('');
   };
 
+  const cycleVoiceStyle = () => {
+    stopSpeaking();
+    const next: VoiceStylePref =
+      voiceStyle === 'cinematic_venom'
+        ? 'cinematic_hero'
+        : voiceStyle === 'cinematic_hero'
+        ? 'nepali_female'
+        : 'cinematic_venom';
+    setVoiceStyle(next);
+  };
+
   const speakAssistantText = async (msgId: string, rawText: string) => {
     const cleanText = stripMarkdownForSpeech(rawText).slice(0, 1400);
     if (!cleanText) return;
@@ -310,6 +327,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     // Zero-API-key mobile mode: speak directly with device SpeechSynthesis
     if (!canUseGeminiAi) {
       speakWithBrowserFallback(cleanText, lang, {
+        voiceStyle,
         onStart: () => setSpeakingMessageId(msgId),
         onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
         onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
@@ -317,15 +335,18 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       return;
     }
 
-    const cached = audioCacheById[msgId];
+    const cacheKey = `${msgId}::${voiceStyle}`;
+    const cached = audioCacheById[cacheKey];
     if (cached) {
       const outcome = await playTtsWavBase64(cached, {
+        voiceStyle,
         onStart: () => setSpeakingMessageId(msgId),
         onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
         onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
       });
       if (outcome !== 'played') {
         speakWithBrowserFallback(cleanText, lang, {
+          voiceStyle,
           onStart: () => setSpeakingMessageId(msgId),
           onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
           onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
@@ -333,6 +354,15 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       }
       return;
     }
+
+    const selectedVoiceName =
+      voiceStyle === 'cinematic_venom'
+        ? 'Fenrir'
+        : voiceStyle === 'cinematic_hero'
+        ? 'Charon'
+        : lang === 'en'
+        ? 'Zephyr'
+        : 'Kore';
 
     setTtsLoadingId(msgId);
     try {
@@ -342,7 +372,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         body: JSON.stringify({
           text: cleanText,
           language: lang,
-          voiceName: lang === 'en' ? 'Zephyr' : 'Kore',
+          voiceName: selectedVoiceName,
+          voiceStyle,
           preferredVertexai: verifiedMeta.vertexai,
           ...(userApiKey ? { userApiKey } : {}),
         }),
@@ -350,9 +381,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
       if (ttsResp.ok && ttsResp.data?.success && ttsResp.data?.audioBase64) {
         const b64 = String(ttsResp.data.audioBase64);
-        setAudioCacheById(prev => ({ ...prev, [msgId]: b64 }));
+        setAudioCacheById(prev => ({ ...prev, [cacheKey]: b64 }));
         setTtsLoadingId('');
         const outcome = await playTtsWavBase64(b64, {
+          voiceStyle,
           onStart: () => setSpeakingMessageId(msgId),
           onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
           onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
@@ -362,6 +394,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
       setTtsLoadingId('');
       speakWithBrowserFallback(cleanText, lang, {
+        voiceStyle,
         onStart: () => setSpeakingMessageId(msgId),
         onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
         onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
@@ -369,6 +402,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     } catch {
       setTtsLoadingId('');
       speakWithBrowserFallback(cleanText, lang, {
+        voiceStyle,
         onStart: () => setSpeakingMessageId(msgId),
         onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
         onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
@@ -478,6 +512,161 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     }
   };
 
+  const startChatGeminiRecordingWithStream = (stream: MediaStream) => {
+    micStreamRef.current = stream;
+    const supportedMime = pickSupportedRecorderMime();
+    const recorder = supportedMime
+      ? new MediaRecorder(stream, { mimeType: supportedMime })
+      : new MediaRecorder(stream);
+    const effectiveMime = recorder.mimeType || supportedMime || 'audio/webm';
+    micRecorderRef.current = recorder;
+    micChunksRef.current = [];
+
+    recorder.ondataavailable = ev => {
+      if (ev.data && ev.data.size > 0) micChunksRef.current.push(ev.data);
+    };
+
+    recorder.onstop = () => {
+      setIsMicRecording(false);
+      if (micStreamRef.current) {
+        micStreamRef.current.getTracks().forEach(t => t.stop());
+        micStreamRef.current = null;
+      }
+      const blob = new Blob(micChunksRef.current, { type: effectiveMime });
+      if (blob.size < 600) {
+        setChatError('आवाज धेरै छोटो भयो। पुनः माइक थिचेर स्पष्ट बोल्नुहोस्।');
+        return;
+      }
+      setIsMicTranscribing(true);
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        try {
+          const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+          const base64 = rawDataUrl.includes(',')
+            ? rawDataUrl.slice(rawDataUrl.indexOf(',') + 1).trim()
+            : rawDataUrl.trim();
+          const cleanMime = String(effectiveMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+          const trResp = await safeFetchJson('/api/gemini/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64: base64,
+              mimeType: cleanMime,
+              preferredLanguage: preferredVoiceLang,
+              preferredModel: verifiedMeta.model,
+              preferredVertexai: verifiedMeta.vertexai,
+              ...(userApiKey ? { userApiKey } : {}),
+            }),
+          });
+          if (!trResp.ok || !trResp.data?.success || !trResp.data?.text) {
+            setChatError(trResp.data?.error || 'आवाज बुझ्न सकिएन।');
+            return;
+          }
+          const spokenQuestion = String(trResp.data.text).trim();
+          setIsMicTranscribing(false);
+          await handleSendMessage(spokenQuestion);
+        } catch {
+          setChatError('अडियो ट्रान्सक्राइब गर्न त्रुटि भयो।');
+        } finally {
+          setIsMicTranscribing(false);
+        }
+      };
+      reader.readAsDataURL(blob);
+    };
+
+    recorder.start(200);
+    setIsMicRecording(true);
+  };
+
+  const startChatZeroKeyRecognition = () => {
+    if (!isBrowserSpeechRecognitionSupported()) {
+      setIsChatMicPermissionError(false);
+      setChatError(
+        'यो ब्राउजरमा सिधा आवाज पहिचान समर्थित छैन। कृपया तल प्रश्न टाइप गरी पठाउनुहोस् — उत्तर आवाजमै सुनाइनेछ।'
+      );
+      return;
+    }
+    setChatError('');
+    setIsChatMicPermissionError(false);
+    setIsMicRecording(true);
+    speechSessionRef.current = startBrowserSpeechRecognition({
+      preferredLang: preferredVoiceLang,
+      onInterim: preview => {
+        setChatInput(preview);
+      },
+      onFinal: transcript => {
+        speechSessionRef.current = null;
+        setIsMicRecording(false);
+        setChatInput('');
+        void handleSendMessage(transcript);
+      },
+      onError: errMsg => {
+        speechSessionRef.current = null;
+        setIsMicRecording(false);
+        const isPerm = /Microphone Permission|माइक्रोफोन अनुमति|not-allowed/i.test(errMsg);
+        setIsChatMicPermissionError(isPerm);
+        setChatError(errMsg);
+      },
+    });
+  };
+
+  const handleChatMicFailure = async (err: any) => {
+    const errName = String(err?.name || '');
+    const isPerm =
+      errName === 'NotAllowedError' ||
+      errName === 'PermissionDeniedError' ||
+      errName === 'SecurityError' ||
+      errName === '' ||
+      /permission|denied|allowed/i.test(String(err?.message || ''));
+
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      setIsChatMicPermissionError(false);
+      setChatMicBlockedPermanent(false);
+      setChatError('यस डिभाइसमा माइक्रोफोन भेटिएन। कृपया तल प्रश्न टाइप गरी पठाउनुहोस्।');
+      return;
+    }
+
+    let permState: PermissionState | '' = '';
+    try {
+      const status = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+      if (status?.state) permState = status.state;
+    } catch {
+      // ignore
+    }
+
+    setIsChatMicPermissionError(isPerm);
+    setChatMicBlockedPermanent(permState === 'denied' || isPerm);
+    setChatError('माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
+  };
+
+  const handleRequestChatMicPermissionClick = async () => {
+    unlockVoiceAudioPlayback();
+    setChatError('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (!canUseGeminiAi && isBrowserSpeechRecognitionSupported()) {
+        startChatZeroKeyRecognition();
+        return;
+      }
+      setIsChatMicPermissionError(false);
+      setChatError('यस ब्राउजरमा माइक्रोफोन समर्थित छैन।');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setIsChatMicPermissionError(false);
+      setChatMicBlockedPermanent(false);
+      if (!canUseGeminiAi) {
+        stream.getTracks().forEach(t => t.stop());
+        startChatZeroKeyRecognition();
+        return;
+      }
+      startChatGeminiRecordingWithStream(stream);
+    } catch (err: any) {
+      await handleChatMicFailure(err);
+    }
+  };
+
   const handleToggleMicInput = async () => {
     unlockVoiceAudioPlayback();
     stopSpeaking();
@@ -498,33 +687,12 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     if (isMicTranscribing || chatLoading) return;
 
+    setIsChatMicPermissionError(false);
+    setChatMicBlockedPermanent(false);
+
     // Zero-API-Key Mode: use browser-native SpeechRecognition directly on user's mobile!
     if (!canUseGeminiAi) {
-      if (!isBrowserSpeechRecognitionSupported()) {
-        setChatError(
-          'यो ब्राउजरमा सिधा आवाज पहिचान समर्थित छैन। कृपया तल प्रश्न टाइप गरी पठाउनुहोस् — उत्तर आवाजमै सुनाइनेछ।'
-        );
-        return;
-      }
-      setChatError('');
-      setIsMicRecording(true);
-      speechSessionRef.current = startBrowserSpeechRecognition({
-        preferredLang: preferredVoiceLang,
-        onInterim: preview => {
-          setChatInput(preview);
-        },
-        onFinal: transcript => {
-          speechSessionRef.current = null;
-          setIsMicRecording(false);
-          setChatInput('');
-          void handleSendMessage(transcript);
-        },
-        onError: errMsg => {
-          speechSessionRef.current = null;
-          setIsMicRecording(false);
-          setChatError(errMsg);
-        },
-      });
+      startChatZeroKeyRecognition();
       return;
     }
 
@@ -535,74 +703,21 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     try {
       setChatError('');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      micStreamRef.current = stream;
-      const supportedMime = pickSupportedRecorderMime();
-      const recorder = supportedMime
-        ? new MediaRecorder(stream, { mimeType: supportedMime })
-        : new MediaRecorder(stream);
-      const effectiveMime = recorder.mimeType || supportedMime || 'audio/webm';
-      micRecorderRef.current = recorder;
-      micChunksRef.current = [];
-
-      recorder.ondataavailable = ev => {
-        if (ev.data && ev.data.size > 0) micChunksRef.current.push(ev.data);
-      };
-
-      recorder.onstop = () => {
-        setIsMicRecording(false);
-        if (micStreamRef.current) {
-          micStreamRef.current.getTracks().forEach(t => t.stop());
-          micStreamRef.current = null;
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch (innerErr: any) {
+        if (innerErr?.name === 'OverconstrainedError' || innerErr?.name === 'TypeError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw innerErr;
         }
-        const blob = new Blob(micChunksRef.current, { type: effectiveMime });
-        if (blob.size < 600) {
-          setChatError('आवाज धेरै छोटो भयो। पुनः माइक थिचेर स्पष्ट बोल्नुहोस्।');
-          return;
-        }
-        setIsMicTranscribing(true);
-        const reader = new FileReader();
-        reader.onloadend = async () => {
-          try {
-            const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
-            const base64 = rawDataUrl.includes(',')
-              ? rawDataUrl.slice(rawDataUrl.indexOf(',') + 1).trim()
-              : rawDataUrl.trim();
-            const cleanMime = String(effectiveMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
-            const trResp = await safeFetchJson('/api/gemini/transcribe', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                audioBase64: base64,
-                mimeType: cleanMime,
-                preferredLanguage: preferredVoiceLang,
-                preferredModel: verifiedMeta.model,
-                preferredVertexai: verifiedMeta.vertexai,
-                ...(userApiKey ? { userApiKey } : {}),
-              }),
-            });
-            if (!trResp.ok || !trResp.data?.success || !trResp.data?.text) {
-              setChatError(trResp.data?.error || 'आवाज बुझ्न सकिएन।');
-              return;
-            }
-            const spokenQuestion = String(trResp.data.text).trim();
-            setIsMicTranscribing(false);
-            await handleSendMessage(spokenQuestion);
-          } catch {
-            setChatError('अडियो ट्रान्सक्राइब गर्न त्रुटि भयो।');
-          } finally {
-            setIsMicTranscribing(false);
-          }
-        };
-        reader.readAsDataURL(blob);
-      };
-
-      recorder.start(200);
-      setIsMicRecording(true);
-    } catch {
-      setChatError('माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
+      }
+      startChatGeminiRecordingWithStream(stream);
+    } catch (err: any) {
+      await handleChatMicFailure(err);
     }
   };
 
@@ -971,6 +1086,28 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   <span>{voiceReplyEnabled ? 'आवाजमा जवाफ ON' : 'आवाजमा जवाफ OFF'}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={cycleVoiceStyle}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
+                    voiceStyle === 'cinematic_venom'
+                      ? 'bg-purple-900 text-purple-100 border-purple-700 hover:bg-purple-800'
+                      : voiceStyle === 'cinematic_hero'
+                      ? 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
+                      : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                  }`}
+                  title="आवाज शैली बदल्नुहोस्: Venom (सिनेम्याटिक) / गहिरो वाचक / नेपाली महिला"
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  <span>
+                    {voiceStyle === 'cinematic_venom'
+                      ? 'आवाज: Venom सिनेम्याटिक'
+                      : voiceStyle === 'cinematic_hero'
+                      ? 'आवाज: गहिरो वाचक'
+                      : 'आवाज: नेपाली महिला'}
+                  </span>
+                </button>
+
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold cursor-pointer">
                   <input
                     type="checkbox"
@@ -1161,10 +1298,33 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
               )}
 
               {chatError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{chatError}</span>
-                </div>
+                isChatMicPermissionError ? (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestChatMicPermissionClick()}
+                      className="w-full text-left rounded-xl border border-rose-500 bg-rose-600 hover:bg-rose-500 p-3 text-xs text-white font-bold flex items-center justify-between gap-2 shadow-sm cursor-pointer transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Mic className="w-4 h-4 shrink-0 animate-pulse" />
+                        <span>{chatError}</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-white/20 text-[10px] font-extrabold shrink-0">
+                        ट्याप गर्नुहोस्
+                      </span>
+                    </button>
+                    {chatMicBlockedPermanent && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                        पप-अप नखुलेमा माथि ब्राउजर URL छेउको 🔒 / ⚙️ आइकन ट्याप गरी <b>Microphone → Allow</b> गर्नुहोस्।
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{chatError}</span>
+                  </div>
+                )
               )}
 
               <div ref={threadEndRef} />

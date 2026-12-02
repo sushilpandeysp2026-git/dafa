@@ -125,7 +125,10 @@ async function runVoiceWithUserKey<T>(
   let bestErr: any = null;
 
   if (hasUserKey) {
-    const endpoints = options.modelHint === 'gemini-3.8-flash-lite-tts' && typeof options.preferredVertexai === 'boolean'
+    const isTtsHint =
+      options.modelHint === 'gemini-3.8-flash-lite-tts' ||
+      options.modelHint === 'gemini-3.8-flash-tts';
+    const endpoints = isTtsHint && typeof options.preferredVertexai === 'boolean'
       ? [options.preferredVertexai, !options.preferredVertexai]
       : getEndpointOrderForUserKey(userKey, options.preferredVertexai);
     for (const vertexai of endpoints) {
@@ -330,11 +333,14 @@ function ensureWavAudioBase64(rawBase64: string, mimeType?: string): string {
   return Buffer.concat([header, bytes]).toString('base64');
 }
 
+export type GeminiVoiceStylePreset = 'cinematic_venom' | 'cinematic_hero' | 'nepali_female';
+
 export async function generateSpeechTtsWithGemini(
   text: string,
   options?: {
     language?: 'ne' | 'en';
     voiceName?: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+    voiceStyle?: GeminiVoiceStylePreset;
     style?: string;
     userApiKey?: string;
     preferredVertexai?: boolean;
@@ -353,27 +359,54 @@ export async function generateSpeechTtsWithGemini(
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceName = options?.voiceName || (detectedLang === 'en' ? 'Zephyr' : 'Kore');
-  const style =
-    options?.style ||
-    (detectedLang === 'ne'
+  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'cinematic_venom';
+
+  const voiceName =
+    options?.voiceName ||
+    (voiceStyle === 'cinematic_venom'
+      ? 'Fenrir'
+      : voiceStyle === 'cinematic_hero'
+      ? 'Charon'
+      : detectedLang === 'en'
+      ? 'Zephyr'
+      : 'Kore');
+
+  const defaultStyle =
+    voiceStyle === 'cinematic_venom'
+      ? detectedLang === 'ne'
+        ? 'Speak in an ultra-deep, gravelly, booming cinematic movie anti-hero voice like Venom (The Last Dance), with heavy sub-bass chest resonance, intense dramatic pauses, and powerful theatrical gravitas while pronouncing every Nepali Devanagari word and legal term clearly and fluently.'
+        : 'Speak in an ultra-deep, gravelly, booming cinematic anti-hero trailer voice like Venom (The Last Dance), with heavy bass resonance, raspy dramatic gravitas, and commanding measured pacing.'
+      : voiceStyle === 'cinematic_hero'
+      ? detectedLang === 'ne'
+        ? 'Speak in a deep, warm, commanding Hollywood movie narrator voice speaking crystal-clear fluent Nepali with authoritative bass tone and dignified pacing.'
+        : 'Speak in a deep, warm, commanding cinematic trailer narrator voice with authoritative bass tone and dignified pacing.'
+      : detectedLang === 'ne'
       ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms.'
-      : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing and measured pace.');
+      : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing and measured pace.';
+
+  const style = options?.style || defaultStyle;
+  const preferFlagshipVoiceDesign = voiceStyle !== 'nepali_female';
 
   return runVoiceWithUserKey(
     {
       userApiKey: options?.userApiKey,
       preferredVertexai: options?.preferredVertexai,
       allowServerKey: options?.allowServerKey,
-      modelHint: 'gemini-3.8-flash-lite-tts',
+      modelHint: preferFlagshipVoiceDesign ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
       timeoutMs: 24_000,
     },
     async ai => {
-      const ttsAttempts: { model: string; useSpeechMetadata: boolean }[] = [
-        { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
-        { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
-        { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
-      ];
+      const ttsAttempts: { model: string; useSpeechMetadata: boolean }[] = preferFlagshipVoiceDesign
+        ? [
+            { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
+            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
+            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
+          ]
+        : [
+            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
+            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
+            { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
+          ];
 
       let lastErr: any = null;
       for (const attempt of ttsAttempts) {

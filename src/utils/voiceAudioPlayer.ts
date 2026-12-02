@@ -2,6 +2,8 @@
 // Handles mobile/desktop autoplay unlocking, Blob WAV playback, AudioContext fallback,
 // and browser speechSynthesis fallback when network TTS fails.
 
+import type { VoiceStylePref } from './voicePreferences';
+
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -9,6 +11,7 @@ let sharedAudioEl: HTMLAudioElement | null = null;
 let sharedObjectUrl: string | null = null;
 let sharedPlaybackCtx: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
+let activeAuxNodes: AudioNode[] = [];
 let activeCallbacks: { onEnd?: () => void } | null = null;
 
 function revokeObjectUrl() {
@@ -129,6 +132,17 @@ export function stopAllVoicePlayback(): void {
     activeBufferSource = null;
   }
 
+  if (activeAuxNodes.length > 0) {
+    for (const node of activeAuxNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    activeAuxNodes = [];
+  }
+
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -157,9 +171,105 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
+function makeWarmSaturationCurve(amount = 8): Float32Array<ArrayBuffer> {
+  const samples = 1024;
+  const curve = new Float32Array(new ArrayBuffer(samples * 4));
+  const deg = Math.PI / 180;
+  for (let i = 0; i < samples; ++i) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+  }
+  return curve;
+}
+
+function connectCinematicVoiceChain(
+  ctx: AudioContext,
+  source: AudioBufferSourceNode,
+  voiceStyle: VoiceStylePref
+): AudioNode[] {
+  const nodes: AudioNode[] = [];
+  if (voiceStyle === 'nepali_female') {
+    source.connect(ctx.destination);
+    return nodes;
+  }
+
+  const isVenom = voiceStyle === 'cinematic_venom';
+  // Drop pitch subtly for commanding cinematic chest depth while keeping Nepali clear
+  source.playbackRate.value = isVenom ? 0.88 : 0.94;
+
+  // 1. Sub-bass chest boost (~135Hz)
+  const lowShelf = ctx.createBiquadFilter();
+  lowShelf.type = 'lowshelf';
+  lowShelf.frequency.value = isVenom ? 145 : 130;
+  lowShelf.gain.value = isVenom ? 9.5 : 5.5;
+
+  // 2. Crisp vocal consonant clarity (~2.4kHz) so Nepali remains crystal clear
+  const clarityPeak = ctx.createBiquadFilter();
+  clarityPeak.type = 'peaking';
+  clarityPeak.frequency.value = 2400;
+  clarityPeak.Q.value = 1.1;
+  clarityPeak.gain.value = isVenom ? 4.0 : 2.5;
+
+  // 3. Subtle warm harmonic grit for symbiote texture
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = makeWarmSaturationCurve(isVenom ? 6.5 : 2.5);
+  shaper.oversample = '2x';
+
+  // 4. Master trailer compressor
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.value = -18;
+  compressor.knee.value = 16;
+  compressor.ratio.value = isVenom ? 5 : 3.5;
+  compressor.attack.value = 0.004;
+  compressor.release.value = 0.16;
+
+  // 5. Symbiotic dual-resonance slapback echo (tight 24ms dark layer)
+  const dryGain = ctx.createGain();
+  dryGain.gain.value = isVenom ? 0.88 : 0.95;
+
+  const echoDelay = ctx.createDelay(0.2);
+  echoDelay.delayTime.value = isVenom ? 0.024 : 0.016;
+
+  const echoLowpass = ctx.createBiquadFilter();
+  echoLowpass.type = 'lowpass';
+  echoLowpass.frequency.value = isVenom ? 850 : 1200;
+
+  const echoGain = ctx.createGain();
+  echoGain.gain.value = isVenom ? 0.34 : 0.14;
+
+  source.connect(lowShelf);
+  lowShelf.connect(clarityPeak);
+  clarityPeak.connect(shaper);
+
+  // Dry path
+  shaper.connect(dryGain);
+  dryGain.connect(compressor);
+
+  // Dark cinematic resonance path
+  shaper.connect(echoDelay);
+  echoDelay.connect(echoLowpass);
+  echoLowpass.connect(echoGain);
+  echoGain.connect(compressor);
+
+  compressor.connect(ctx.destination);
+
+  nodes.push(
+    lowShelf,
+    clarityPeak,
+    shaper,
+    dryGain,
+    echoDelay,
+    echoLowpass,
+    echoGain,
+    compressor
+  );
+  return nodes;
+}
+
 export async function playTtsWavBase64(
   base64Audio: string,
   callbacks?: {
+    voiceStyle?: VoiceStylePref;
     onStart?: () => void;
     onEnd?: () => void;
     onError?: () => void;
@@ -171,6 +281,7 @@ export async function playTtsWavBase64(
   }
 
   stopAllVoicePlayback();
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'cinematic_venom';
 
   let wavBytes: Uint8Array;
   try {
@@ -178,6 +289,42 @@ export async function playTtsWavBase64(
   } catch {
     callbacks?.onError?.();
     return 'failed';
+  }
+
+  // Prefer Web Audio API DSP chain first for Cinematic Venom / Deep Narrator bass + symbiote resonance
+  const ctx = getOrCreatePlaybackCtx();
+  if (ctx && voiceStyle !== 'nepali_female') {
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      const copyBuf = wavBytes.slice().buffer;
+      const decoded = await ctx.decodeAudioData(copyBuf);
+      const source = ctx.createBufferSource();
+      source.buffer = decoded;
+      const fxNodes = connectCinematicVoiceChain(ctx, source, voiceStyle);
+      activeBufferSource = source;
+      activeAuxNodes = fxNodes;
+      activeCallbacks = { onEnd: callbacks?.onEnd };
+      source.onended = () => {
+        if (activeBufferSource === source) activeBufferSource = null;
+        for (const n of fxNodes) {
+          try {
+            n.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+        activeAuxNodes = [];
+        activeCallbacks = null;
+        callbacks?.onEnd?.();
+      };
+      callbacks?.onStart?.();
+      source.start(0);
+      return 'played';
+    } catch {
+      // Fall through cleanly to <audio> element playback
+    }
   }
 
   const blob = new Blob([wavBytes as BlobPart], { type: 'audio/wav' });
@@ -189,6 +336,10 @@ export async function playTtsWavBase64(
     try {
       el.muted = false;
       el.volume = 1;
+      el.playbackRate = voiceStyle === 'cinematic_venom' ? 0.9 : voiceStyle === 'cinematic_hero' ? 0.95 : 1.0;
+      if ('preservesPitch' in el) {
+        (el as any).preservesPitch = voiceStyle === 'nepali_female';
+      }
       el.src = objectUrl;
       el.load();
       activeCallbacks = { onEnd: callbacks?.onEnd };
@@ -210,21 +361,23 @@ export async function playTtsWavBase64(
       el.onerror = null;
       activeCallbacks = null;
       // Fallback to unlocked AudioContext playback if <audio> play failed
-      const ctx = getOrCreatePlaybackCtx();
-      if (ctx) {
+      const fallbackCtx = getOrCreatePlaybackCtx();
+      if (fallbackCtx) {
         try {
-          if (ctx.state === 'suspended') {
-            await ctx.resume();
+          if (fallbackCtx.state === 'suspended') {
+            await fallbackCtx.resume();
           }
           const copyBuf = wavBytes.slice().buffer;
-          const decoded = await ctx.decodeAudioData(copyBuf);
-          const source = ctx.createBufferSource();
+          const decoded = await fallbackCtx.decodeAudioData(copyBuf);
+          const source = fallbackCtx.createBufferSource();
           source.buffer = decoded;
-          source.connect(ctx.destination);
+          const fxNodes = connectCinematicVoiceChain(fallbackCtx, source, voiceStyle);
           activeBufferSource = source;
+          activeAuxNodes = fxNodes;
           activeCallbacks = { onEnd: callbacks?.onEnd };
           source.onended = () => {
             if (activeBufferSource === source) activeBufferSource = null;
+            activeAuxNodes = [];
             activeCallbacks = null;
             revokeObjectUrl();
             callbacks?.onEnd?.();
@@ -291,31 +444,53 @@ function splitSpeechChunks(text: string, maxLen = 190): string[] {
   return chunks.slice(0, 12);
 }
 
-function pickBestSpeechVoice(lang: 'ne' | 'en', textSample: string): SpeechSynthesisVoice | undefined {
+function pickBestSpeechVoice(
+  lang: 'ne' | 'en',
+  textSample: string,
+  voiceStyle: VoiceStylePref = 'cinematic_venom'
+): SpeechSynthesisVoice | undefined {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
   const voices = window.speechSynthesis.getVoices() || [];
   if (voices.length === 0) return undefined;
 
+  const preferMale = voiceStyle !== 'nepali_female';
+  const maleHints = /(male|hemant|madhur|prabhat|ravi|rishi|daniel|david|mark|alex|george|guy|neural.*d|smh|mle|ne-np-x.*d)/i;
+  const femaleHints = /(female|kalpana|swara|neerja|heera|lekha|priya|zira|samantha|victoria|karen|veena)/i;
+
+  const pickFromPool = (pool: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined => {
+    if (pool.length === 0) return undefined;
+    if (preferMale) {
+      return (
+        pool.find(v => maleHints.test(v.name)) ||
+        pool.find(v => !femaleHints.test(v.name)) ||
+        pool[0]
+      );
+    }
+    return (
+      pool.find(v => femaleHints.test(v.name)) ||
+      pool[0]
+    );
+  };
+
   const hasDevanagari = /[\u0900-\u097F]/.test(textSample);
   if (lang === 'en' && !hasDevanagari) {
-    return (
-      voices.find(v => v.lang.toLowerCase() === 'en-us') ||
-      voices.find(v => v.lang.toLowerCase().startsWith('en'))
-    );
+    const enUs = voices.filter(v => v.lang.toLowerCase() === 'en-us');
+    const enAll = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
+    return pickFromPool(enUs) || pickFromPool(enAll);
   }
 
-  return (
-    voices.find(v => v.lang.toLowerCase() === 'ne-np') ||
-    voices.find(v => v.lang.toLowerCase().startsWith('ne')) ||
-    voices.find(v => v.lang.toLowerCase() === 'hi-in') ||
-    voices.find(v => v.lang.toLowerCase().startsWith('hi'))
-  );
+  const neExact = voices.filter(v => v.lang.toLowerCase() === 'ne-np');
+  const neAll = voices.filter(v => v.lang.toLowerCase().startsWith('ne'));
+  const hiExact = voices.filter(v => v.lang.toLowerCase() === 'hi-in');
+  const hiAll = voices.filter(v => v.lang.toLowerCase().startsWith('hi'));
+  return pickFromPool(neExact) || pickFromPool(neAll) || pickFromPool(hiExact) || pickFromPool(hiAll);
 }
 
 export function speakWithBrowserFallback(
   rawText: string,
   lang: 'ne' | 'en' = 'ne',
   callbacks?: {
+    voiceStyle?: VoiceStylePref;
     onStart?: () => void;
     onEnd?: () => void;
     onError?: () => void;
@@ -327,11 +502,13 @@ export function speakWithBrowserFallback(
   const clean = stripMarkdownForSpeech(rawText);
   if (!clean) return false;
 
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'cinematic_venom';
+
   try {
     stopAllVoicePlayback();
     const myToken = ++activeSpeechToken;
     const chunks = splitSpeechChunks(clean.slice(0, 1400));
-    const matchedVoice = pickBestSpeechVoice(lang, clean);
+    const matchedVoice = pickBestSpeechVoice(lang, clean, voiceStyle);
     const hasDevanagari = /[\u0900-\u097F]/.test(clean);
     const utteranceLang =
       lang === 'en' && !hasDevanagari
@@ -355,7 +532,16 @@ export function speakWithBrowserFallback(
       const chunkText = chunks[idx++];
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
-      utterance.rate = 1.0;
+      if (voiceStyle === 'cinematic_venom') {
+        utterance.pitch = 0.42; // Deep Venom-style movie pitch on mobile SpeechSynthesis
+        utterance.rate = 0.90;
+      } else if (voiceStyle === 'cinematic_hero') {
+        utterance.pitch = 0.72;
+        utterance.rate = 0.95;
+      } else {
+        utterance.pitch = 1.0;
+        utterance.rate = 1.0;
+      }
       if (matchedVoice) {
         utterance.voice = matchedVoice;
       }

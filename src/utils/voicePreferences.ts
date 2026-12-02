@@ -122,3 +122,66 @@ export function useVoiceReplyPreference(): [boolean, (enabled: boolean) => void]
 
   return [enabled, updateEnabled];
 }
+
+export type VoiceStylePref = 'cinematic_venom' | 'cinematic_hero' | 'nepali_female';
+
+export const VOICE_STYLE_STORAGE_KEY = 'nepal_legal_voice_style_v1';
+const VOICE_STYLE_EVENT = 'nepal_legal_voice_style_changed_v1';
+
+export function getStoredVoiceStyle(): VoiceStylePref {
+  try {
+    const raw = localStorage.getItem(VOICE_STYLE_STORAGE_KEY);
+    if (raw === 'cinematic_venom' || raw === 'cinematic_hero' || raw === 'nepali_female') {
+      return raw;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return 'cinematic_venom';
+}
+
+export function setStoredVoiceStyle(style: VoiceStylePref): void {
+  try {
+    localStorage.setItem(VOICE_STYLE_STORAGE_KEY, style);
+  } catch {
+    // ignore storage failures
+  }
+  try {
+    window.dispatchEvent(new CustomEvent<VoiceStylePref>(VOICE_STYLE_EVENT, { detail: style }));
+  } catch {
+    // ignore event dispatch errors
+  }
+}
+
+export function useVoiceStylePreference(): [VoiceStylePref, (style: VoiceStylePref) => void] {
+  const [style, setStyleState] = useState<VoiceStylePref>(() => getStoredVoiceStyle());
+
+  useEffect(() => {
+    const onCustomEvent = (event: Event) => {
+      const detail = (event as CustomEvent<VoiceStylePref>).detail;
+      if (detail === 'cinematic_venom' || detail === 'cinematic_hero' || detail === 'nepali_female') {
+        setStyleState(detail);
+      } else {
+        setStyleState(getStoredVoiceStyle());
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === VOICE_STYLE_STORAGE_KEY) {
+        setStyleState(getStoredVoiceStyle());
+      }
+    };
+    window.addEventListener(VOICE_STYLE_EVENT, onCustomEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(VOICE_STYLE_EVENT, onCustomEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const updateStyle = (next: VoiceStylePref) => {
+    setStyleState(next);
+    setStoredVoiceStyle(next);
+  };
+
+  return [style, updateStyle];
+}

@@ -17,6 +17,7 @@ import {
   KeyRound,
   ExternalLink,
   Trash2,
+  Film,
 } from 'lucide-react';
 import type {
   DocumentSummary,
@@ -29,6 +30,8 @@ import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
   useVoiceLanguagePreference,
   useVoiceReplyPreference,
+  useVoiceStylePreference,
+  type VoiceStylePref,
 } from '../utils/voicePreferences';
 import {
   pickSupportedRecorderMime,
@@ -117,6 +120,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
   const [preferredLang, setPreferredLang] = useVoiceLanguagePreference();
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useVoiceReplyPreference();
+  const [voiceStyle, setVoiceStyle] = useVoiceStylePreference();
 
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -132,7 +136,13 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
   const [voiceNotice, setVoiceNotice] = useState<string>('');
   const [voiceError, setVoiceError] = useState<string>('');
+  const [isMicPermissionError, setIsMicPermissionError] = useState<boolean>(false);
+  const [micPermissionBlockedPermanent, setMicPermissionBlockedPermanent] = useState<boolean>(false);
   const [hudVisible, setHudVisible] = useState<boolean>(false);
+
+  const latestPosRef = useRef<{ x: number; y: number } | null>(null);
+  const lastSizeRef = useRef<{ w: number; h: number } | null>(null);
+  const isDraggingRef = useRef<boolean>(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -149,15 +159,37 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     origX: number;
     origY: number;
     hasMoved: boolean;
+    source: 'launcher' | 'hud';
   } | null>(null);
+
+  const setClampedPosition = useCallback(
+    (rawX: number, rawY: number, wOverride?: number, hOverride?: number) => {
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      const margin = 8;
+      const rect = widgetRef.current?.getBoundingClientRect();
+      const w = wOverride ?? (rect && rect.width > 0 ? rect.width : 185);
+      const h = hOverride ?? (rect && rect.height > 0 ? rect.height : 104);
+      const maxX = Math.max(margin, vw - w - margin);
+      const maxY = Math.max(margin, vh - h - margin);
+      const next = {
+        x: Math.round(Math.max(margin, Math.min(maxX, rawX))),
+        y: Math.round(Math.max(margin, Math.min(maxY, rawY))),
+      };
+      latestPosRef.current = next;
+      setPosition(next);
+      return next;
+    },
+    []
+  );
 
   useEffect(() => {
     const initializePosition = () => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
       const widgetWidth = 185;
       const widgetHeight = 104;
-      const margin = 20;
+      const margin = 16;
 
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -169,9 +201,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             !isNaN(parsed.x) &&
             !isNaN(parsed.y)
           ) {
-            const clampedX = Math.max(margin, Math.min(vw - widgetWidth - margin, parsed.x));
-            const clampedY = Math.max(margin, Math.min(vh - widgetHeight - margin, parsed.y));
-            setPosition({ x: clampedX, y: clampedY });
+            setClampedPosition(parsed.x, parsed.y, widgetWidth, widgetHeight);
             return;
           }
         }
@@ -179,32 +209,65 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         // ignore
       }
 
-      setPosition({
-        x: Math.max(margin, vw - widgetWidth - margin),
-        y: Math.max(margin, vh - widgetHeight - margin),
-      });
+      setClampedPosition(vw - widgetWidth - margin, vh - widgetHeight - margin, widgetWidth, widgetHeight);
     };
 
     initializePosition();
 
-    const handleResize = () => {
-      setPosition(prev => {
-        if (!prev) return prev;
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const widgetWidth = 185;
-        const widgetHeight = 104;
-        const margin = 12;
-        return {
-          x: Math.max(margin, Math.min(vw - widgetWidth - margin, prev.x)),
-          y: Math.max(margin, Math.min(vh - widgetHeight - margin, prev.y)),
-        };
-      });
+    const handleViewportResize = () => {
+      if (isDraggingRef.current) return;
+      const cur = latestPosRef.current;
+      if (!cur) return;
+      const rect = widgetRef.current?.getBoundingClientRect();
+      const w = rect && rect.width > 0 ? rect.width : 185;
+      const h = rect && rect.height > 0 ? rect.height : 104;
+      lastSizeRef.current = { w, h };
+      setClampedPosition(cur.x, cur.y, w, h);
     };
 
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+    window.addEventListener('resize', handleViewportResize);
+    window.visualViewport?.addEventListener('resize', handleViewportResize);
+    return () => {
+      window.removeEventListener('resize', handleViewportResize);
+      window.visualViewport?.removeEventListener('resize', handleViewportResize);
+    };
+  }, [setClampedPosition]);
+
+  useEffect(() => {
+    const el = widgetRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(entries => {
+      if (isDraggingRef.current) return;
+      const entry = entries[0];
+      const rect = entry?.contentRect || el.getBoundingClientRect();
+      const newW = rect.width;
+      const newH = rect.height;
+      if (newW <= 0 || newH <= 0) return;
+
+      const curPos = latestPosRef.current;
+      const prevSize = lastSizeRef.current;
+      lastSizeRef.current = { w: newW, h: newH };
+
+      if (!curPos) return;
+      if (!prevSize) {
+        setClampedPosition(curPos.x, curPos.y, newW, newH);
+        return;
+      }
+
+      const dw = newW - prevSize.w;
+      const dh = newH - prevSize.h;
+      if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
+        // Anchor bottom-right corner when HUD opens/resizes so launcher never gets pushed off-screen
+        setClampedPosition(curPos.x - dw, curPos.y - dh, newW, newH);
+      } else {
+        setClampedPosition(curPos.x, curPos.y, newW, newH);
+      }
+    });
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [position !== null, setClampedPosition]);
 
   const cleanupRecordingResources = useCallback(() => {
     if (vadTimerRef.current !== null) {
@@ -244,6 +307,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       if (!base64Audio) return;
       setAutoplayBlocked(false);
       const outcome = await playTtsWavBase64(base64Audio, {
+        voiceStyle,
         onStart: () => setIsSpeaking(true),
         onEnd: () => setIsSpeaking(false),
         onError: () => setIsSpeaking(false),
@@ -253,6 +317,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         setAutoplayBlocked(true);
       } else if (outcome === 'failed' && fallbackText) {
         const spokeFallback = speakWithBrowserFallback(fallbackText, fallbackLang, {
+          voiceStyle,
           onStart: () => setIsSpeaking(true),
           onEnd: () => setIsSpeaking(false),
           onError: () => setIsSpeaking(false),
@@ -262,7 +327,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         }
       }
     },
-    []
+    [voiceStyle]
   );
 
   const speakReplyOutLoud = useCallback(
@@ -276,6 +341,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       if (!canUseGeminiAi) {
         setVoiceStage('');
         const spoke = speakWithBrowserFallback(clean, lang, {
+          voiceStyle,
           onStart: () => setIsSpeaking(true),
           onEnd: () => setIsSpeaking(false),
           onError: () => setIsSpeaking(false),
@@ -291,15 +357,25 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         return;
       }
 
+      const selectedVoiceName =
+        voiceStyle === 'cinematic_venom'
+          ? 'Fenrir'
+          : voiceStyle === 'cinematic_hero'
+          ? 'Charon'
+          : lang === 'en'
+          ? 'Zephyr'
+          : 'Kore';
+
       try {
-        setVoiceStage(lang === 'en' ? 'Preparing Gemini voice reply...' : 'स्पष्ट आवाज तयार गर्दैछ...');
+        setVoiceStage(lang === 'en' ? 'Preparing Gemini voice reply...' : 'सिनेम्याटिक आवाज तयार गर्दैछ...');
         const ttsResp = await safeFetchJson('/api/gemini/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: clean,
             language: lang,
-            voiceName: lang === 'en' ? 'Zephyr' : 'Kore',
+            voiceName: selectedVoiceName,
+            voiceStyle,
             preferredVertexai: verifiedMeta.vertexai,
             ...(userApiKey ? { userApiKey } : {}),
           }),
@@ -314,6 +390,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
         const errMsg = ttsResp.data?.error || 'Gemini आवाज तयार हुन सकेन।';
         const usedBrowserVoice = speakWithBrowserFallback(clean, lang, {
+          voiceStyle,
           onStart: () => setIsSpeaking(true),
           onEnd: () => setIsSpeaking(false),
           onError: () => setIsSpeaking(false),
@@ -324,6 +401,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         );
       } catch {
         const usedBrowserVoice = speakWithBrowserFallback(clean, lang, {
+          voiceStyle,
           onStart: () => setIsSpeaking(true),
           onEnd: () => setIsSpeaking(false),
           onError: () => setIsSpeaking(false),
@@ -336,7 +414,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         }
       }
     },
-    [canUseGeminiAi, playBase64Wav, userApiKey, verifiedMeta.vertexai]
+    [canUseGeminiAi, playBase64Wav, userApiKey, verifiedMeta.vertexai, voiceStyle]
   );
 
   const handleLocalTranscriptCommand = useCallback(
@@ -553,77 +631,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     ]
   );
 
-  const startVoiceRecording = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    stopAudioPlayback();
-    unlockVoiceAudioPlayback();
-
-    if (isListening) {
-      stopVoiceRecording();
-      return;
-    }
-
-    if (isProcessing) return;
-
-    setHudVisible(true);
-    setVoiceError('');
-    setVoiceNotice('');
-    setInterimTranscript('');
-    setAutoplayBlocked(false);
-
-    // Zero-API-Key Mode: use browser-native SpeechRecognition directly on user's mobile!
-    if (!canUseGeminiAi) {
-      if (!isBrowserSpeechRecognitionSupported()) {
-        setVoiceError(
-          'यो ब्राउजरमा सिधा आवाज पहिचान समर्थित छैन। कृपया मोबाइल Chrome/Safari प्रयोग गर्नुहोस् वा तल टाइप गरेर सुन्नुहोस्।'
-        );
-        return;
-      }
-
-      setIsListening(true);
-      setVoiceStage(
-        preferredLang === 'en'
-          ? 'Listening on your device (no API key)...'
-          : 'मोबाइलमा सुन्दैछ (API Key बिना) — स्पष्ट बोल्नुहोस्...'
-      );
-
-      speechSessionRef.current = startBrowserSpeechRecognition({
-        preferredLang,
-        onInterim: preview => {
-          setInterimTranscript(preview);
-        },
-        onFinal: transcript => {
-          speechSessionRef.current = null;
-          setIsListening(false);
-          setInterimTranscript('');
-          void handleLocalTranscriptCommand(transcript);
-        },
-        onError: errMsg => {
-          speechSessionRef.current = null;
-          setIsListening(false);
-          setInterimTranscript('');
-          setVoiceStage('');
-          setVoiceError(errMsg);
-        },
-      });
-      return;
-    }
-
-    // Owner/Admin or personal-key Gemini Audio Mode
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setVoiceError('यस ब्राउजरमा माइक्रोफोन समर्थित छैन।');
-      return;
-    }
-
-    try {
-      stopRequestedRef.current = false;
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+  const beginGeminiRecordingWithStream = useCallback(
+    (stream: MediaStream) => {
       mediaStreamRef.current = stream;
 
       const supportedMime = pickSupportedRecorderMime();
@@ -743,9 +752,170 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           ? 'सुन्दैछ — शुद्ध नेपालीमा बोल्नुहोस् (रोकिँदा स्वतः चल्छ)...'
           : 'सुन्दैछ — नेपाली वा अङ्ग्रेजीमा बोल्नुहोस्...'
       );
+    },
+    [cleanupRecordingResources, preferredLang, processRecordedAudioBlob, stopVoiceRecording]
+  );
+
+  const startZeroKeySpeechRecognition = useCallback(() => {
+    if (!isBrowserSpeechRecognitionSupported()) {
+      setIsMicPermissionError(false);
+      setVoiceError(
+        'यो ब्राउजरमा सिधा आवाज पहिचान समर्थित छैन। कृपया मोबाइल Chrome/Safari प्रयोग गर्नुहोस् वा तल टाइप गरेर सुन्नुहोस्।'
+      );
+      return;
+    }
+
+    setIsListening(true);
+    setVoiceStage(
+      preferredLang === 'en'
+        ? 'Listening on your device (no API key)...'
+        : 'मोबाइलमा सुन्दैछ (API Key बिना) — स्पष्ट बोल्नुहोस्...'
+    );
+
+    speechSessionRef.current = startBrowserSpeechRecognition({
+      preferredLang,
+      onInterim: preview => {
+        setInterimTranscript(preview);
+      },
+      onFinal: transcript => {
+        speechSessionRef.current = null;
+        setIsListening(false);
+        setInterimTranscript('');
+        void handleLocalTranscriptCommand(transcript);
+      },
+      onError: errMsg => {
+        speechSessionRef.current = null;
+        setIsListening(false);
+        setInterimTranscript('');
+        setVoiceStage('');
+        const isPermErr = /Microphone Permission|माइक्रोफोन अनुमति|not-allowed/i.test(errMsg);
+        setIsMicPermissionError(isPermErr);
+        setVoiceError(errMsg);
+      },
+    });
+  }, [handleLocalTranscriptCommand, preferredLang]);
+
+  const handleMicFailure = useCallback(async (err: any) => {
+    cleanupRecordingResources();
+    const errName = String(err?.name || '');
+    const isPerm =
+      errName === 'NotAllowedError' ||
+      errName === 'PermissionDeniedError' ||
+      errName === 'SecurityError' ||
+      errName === '' ||
+      /permission|denied|allowed/i.test(String(err?.message || ''));
+
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      setIsMicPermissionError(false);
+      setMicPermissionBlockedPermanent(false);
+      setVoiceError('यो डिभाइसमा माइक्रोफोन भेटिएन। कृपया तल टाइप गरी सोध्नुहोस्।');
+      return;
+    }
+
+    let permState: PermissionState | '' = '';
+    try {
+      const status = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+      if (status?.state) permState = status.state;
     } catch {
-      cleanupRecordingResources();
-      setVoiceError('माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
+      // permissions.query not supported in all browsers
+    }
+
+    setIsMicPermissionError(isPerm);
+    setMicPermissionBlockedPermanent(permState === 'denied' || isPerm);
+    setVoiceError('माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
+  }, [cleanupRecordingResources]);
+
+  const acquireAudioStreamWithFallback = useCallback(async (): Promise<MediaStream> => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch (err: any) {
+      if (err?.name === 'OverconstrainedError' || err?.name === 'TypeError') {
+        return await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      throw err;
+    }
+  }, []);
+
+  const handleRequestMicPermissionClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    unlockVoiceAudioPlayback();
+    setVoiceError('');
+    setVoiceNotice('');
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (!canUseGeminiAi && isBrowserSpeechRecognitionSupported()) {
+        setIsMicPermissionError(false);
+        startZeroKeySpeechRecognition();
+        return;
+      }
+      setIsMicPermissionError(false);
+      setVoiceError('यस ब्राउजरमा माइक्रोफोन समर्थित छैन। कृपया तल टाइप गरी सोध्नुहोस्।');
+      return;
+    }
+
+    try {
+      // Call getUserMedia immediately in the click handler to preserve the browser's user-gesture token
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setIsMicPermissionError(false);
+      setMicPermissionBlockedPermanent(false);
+
+      if (!canUseGeminiAi) {
+        stream.getTracks().forEach(t => t.stop());
+        startZeroKeySpeechRecognition();
+        return;
+      }
+
+      stopRequestedRef.current = false;
+      beginGeminiRecordingWithStream(stream);
+    } catch (err: any) {
+      await handleMicFailure(err);
+    }
+  };
+
+  const startVoiceRecording = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    stopAudioPlayback();
+    unlockVoiceAudioPlayback();
+
+    if (isListening) {
+      stopVoiceRecording();
+      return;
+    }
+
+    if (isProcessing) return;
+
+    setHudVisible(true);
+    setVoiceError('');
+    setIsMicPermissionError(false);
+    setMicPermissionBlockedPermanent(false);
+    setVoiceNotice('');
+    setInterimTranscript('');
+    setAutoplayBlocked(false);
+
+    // Zero-API-Key Mode: use browser-native SpeechRecognition directly on user's mobile!
+    if (!canUseGeminiAi) {
+      startZeroKeySpeechRecognition();
+      return;
+    }
+
+    // Owner/Admin or personal-key Gemini Audio Mode
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setVoiceError('यस ब्राउजरमा माइक्रोफोन समर्थित छैन।');
+      return;
+    }
+
+    try {
+      stopRequestedRef.current = false;
+      const stream = await acquireAudioStreamWithFallback();
+      beginGeminiRecordingWithStream(stream);
+    } catch (err: any) {
+      await handleMicFailure(err);
     }
   };
 
@@ -765,10 +935,73 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     setPreferredLang(next);
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    const currentX = position?.x ?? window.innerWidth - 195;
-    const currentY = position?.y ?? window.innerHeight - 104;
+  const cycleVoiceStyle = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    stopAudioPlayback();
+    setLastAudioBase64('');
+    const next: VoiceStylePref =
+      voiceStyle === 'cinematic_venom'
+        ? 'cinematic_hero'
+        : voiceStyle === 'cinematic_hero'
+        ? 'nepali_female'
+        : 'cinematic_venom';
+    setVoiceStyle(next);
+  };
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const onWindowPointerMove = (e: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const deltaX = e.clientX - dragStartRef.current.startX;
+      const deltaY = e.clientY - dragStartRef.current.startY;
+      if (Math.abs(deltaX) > 5 || Math.abs(deltaY) > 5) {
+        dragStartRef.current.hasMoved = true;
+      }
+      setClampedPosition(dragStartRef.current.origX + deltaX, dragStartRef.current.origY + deltaY);
+    };
+
+    const finishDrag = () => {
+      const info = dragStartRef.current;
+      dragStartRef.current = null;
+      isDraggingRef.current = false;
+      setIsDragging(false);
+      if (latestPosRef.current) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(latestPosRef.current));
+        } catch {
+          // ignore
+        }
+      }
+      if (info && !info.hasMoved && info.source === 'launcher') {
+        onOpenChat();
+      }
+    };
+
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    return () => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+  }, [isDragging, onOpenChat, setClampedPosition]);
+
+  const beginDragFromPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    source: 'launcher' | 'hud'
+  ) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (source === 'hud') {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, a, input, textarea, select, label, [data-no-drag="true"]')) {
+        return;
+      }
+    }
+    const cur = latestPosRef.current ?? position;
+    const currentX = cur?.x ?? window.innerWidth - 195;
+    const currentY = cur?.y ?? window.innerHeight - 104;
 
     dragStartRef.current = {
       startX: e.clientX,
@@ -776,65 +1009,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       origX: currentX,
       origY: currentY,
       hasMoved: false,
+      source,
     };
+    isDraggingRef.current = true;
     setIsDragging(true);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current || !isDragging) return;
-    const deltaX = e.clientX - dragStartRef.current.startX;
-    const deltaY = e.clientY - dragStartRef.current.startY;
-    if (Math.abs(deltaX) > 5 || Math.abs(deltaY) > 5) {
-      dragStartRef.current.hasMoved = true;
-    }
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const widgetWidth = widgetRef.current?.offsetWidth || 185;
-    const widgetHeight = widgetRef.current?.offsetHeight || 104;
-    const margin = 8;
-    const newX = Math.max(
-      margin,
-      Math.min(vw - widgetWidth - margin, dragStartRef.current.origX + deltaX)
-    );
-    const newY = Math.max(
-      margin,
-      Math.min(vh - widgetHeight - margin, dragStartRef.current.origY + deltaY)
-    );
-    setPosition({ x: newX, y: newY });
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging) return;
-    const moved = dragStartRef.current?.hasMoved;
-    setIsDragging(false);
-    dragStartRef.current = null;
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-    if (position) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(position));
-      } catch {
-        // ignore
-      }
-    }
-    if (!moved) {
-      onOpenChat();
-    }
-  };
-
-  const handlePointerCancel = () => {
-    setIsDragging(false);
-    dragStartRef.current = null;
   };
 
   if (!position) return null;
@@ -842,25 +1020,46 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const langBadgeLabel =
     preferredLang === 'ne' ? 'ने' : preferredLang === 'en' ? 'EN' : 'ने/EN';
 
+  const voiceStyleBadgeLabel =
+    voiceStyle === 'cinematic_venom'
+      ? 'Venom'
+      : voiceStyle === 'cinematic_hero'
+      ? 'गहिरो'
+      : 'महिला';
+
+  const isInsideIframe = (() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+
   return (
     <div
       ref={widgetRef}
       style={{
         transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
       }}
-      className="fixed top-0 left-0 z-40 select-none flex flex-col items-end gap-1.5"
+      className="fixed top-0 left-0 z-40 select-none flex flex-col items-end gap-1.5 max-w-[calc(100vw-16px)]"
       role="region"
       aria-label="कानुनी सहायक फ्लोटिंग विजेट र आवाज निर्देशन"
     >
-      {/* Interactive Bilingual Voice HUD Panel (sits above Mic button when active) */}
+      {/* Interactive Bilingual Voice HUD Panel (draggable anywhere via header/empty area) */}
       {(hudVisible || isListening || isProcessing || isSpeaking || voiceError) && (
         <div
-          onPointerDown={e => e.stopPropagation()}
-          onPointerUp={e => e.stopPropagation()}
-          className="w-72 sm:w-80 rounded-2xl bg-slate-900/95 backdrop-blur-md text-slate-100 border border-slate-700 shadow-2xl p-3 space-y-2 text-xs"
+          onPointerDown={e => beginDragFromPointerDown(e, 'hud')}
+          className="w-[min(20rem,calc(100vw-16px))] rounded-2xl bg-slate-900/95 backdrop-blur-md text-slate-100 border border-slate-700 shadow-2xl p-3 space-y-2 text-xs"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+          <div
+            style={{ touchAction: 'none' }}
+            className={`flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5 ${
+              isDragging ? 'cursor-grabbing' : 'cursor-grab'
+            }`}
+            title="तानेर स्क्रिनको कुनै पनि ठाउँमा सार्नुहोस्"
+          >
             <div className="flex items-center gap-1.5 font-bold text-amber-300 min-w-0">
+              <Move className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               {canUseGeminiAi ? (
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
               ) : (
@@ -896,6 +1095,21 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               </button>
               <button
                 type="button"
+                onClick={cycleVoiceStyle}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                  voiceStyle === 'cinematic_venom'
+                    ? 'bg-purple-950/80 text-purple-200 border-purple-500/60 hover:bg-purple-900/90'
+                    : voiceStyle === 'cinematic_hero'
+                    ? 'bg-amber-950/70 text-amber-200 border-amber-500/50 hover:bg-amber-900/80'
+                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                }`}
+                title="आवाज शैली छान्नुहोस्: Venom (सिनेम्याटिक) / गहिरो वाचक / नेपाली महिला"
+              >
+                <Film className="w-3 h-3" />
+                <span>{voiceStyleBadgeLabel}</span>
+              </button>
+              <button
+                type="button"
                 onClick={cycleLanguage}
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 border border-slate-700 cursor-pointer"
                 title="आवाज भाषा छान्नुहोस् (Auto / नेपाली / English)"
@@ -910,6 +1124,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                   if (isListening) stopVoiceRecording();
                   setHudVisible(false);
                   setVoiceError('');
+                  setIsMicPermissionError(false);
+                  setMicPermissionBlockedPermanent(false);
                   setVoiceNotice('');
                   setVoiceStage('');
                   setInterimTranscript('');
@@ -1080,9 +1296,49 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           )}
 
           {voiceError && (
-            <div className="bg-rose-950/70 border border-rose-700/60 rounded-lg px-2.5 py-1.5 text-rose-200 break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto">
-              {voiceError}
-            </div>
+            isMicPermissionError ? (
+              <div className="space-y-1.5" data-no-drag="true">
+                <button
+                  type="button"
+                  onClick={handleRequestMicPermissionClick}
+                  className="w-full text-left bg-rose-600 hover:bg-rose-500 active:scale-[0.99] border border-rose-400 rounded-lg px-3 py-2 text-white font-bold flex items-center justify-between gap-2 shadow-md cursor-pointer transition-all"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Mic className="w-4 h-4 shrink-0 animate-pulse" />
+                    <span className="leading-snug">{voiceError}</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-white/20 text-[10px] font-extrabold shrink-0 whitespace-nowrap">
+                    ट्याप गर्नुहोस्
+                  </span>
+                </button>
+                {micPermissionBlockedPermanent && (
+                  <div className="text-[10px] text-amber-200 bg-slate-800/90 border border-amber-500/40 rounded-lg px-2.5 py-1.5 leading-snug space-y-1">
+                    <div>
+                      पप-अप नखुलेमा: माथि ब्राउजर URL छेउको 🔒 / ⚙️ आइकन ट्याप गरी <b>Microphone → Allow</b> गर्नुहोस्।
+                    </div>
+                    {isInsideIframe && (
+                      <a
+                        href={typeof window !== 'undefined' ? window.location.href : '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 underline font-bold"
+                      >
+                        <span>नयाँ ट्याबमा खोली अनुमति दिनुहोस्</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                data-no-drag="true"
+                style={{ touchAction: 'pan-y' }}
+                className="bg-rose-950/70 border border-rose-700/60 rounded-lg px-2.5 py-1.5 text-rose-200 break-words [overflow-wrap:anywhere] max-h-40 overflow-y-auto"
+              >
+                {voiceError}
+              </div>
+            )
           )}
 
           {voiceNotice && (
@@ -1100,7 +1356,11 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
           {lastReply && (
             <div className="bg-indigo-950/50 rounded-lg px-2.5 py-2 border border-indigo-500/30 space-y-2">
-              <div className="text-slate-100 leading-relaxed max-h-40 overflow-y-auto whitespace-pre-wrap">
+              <div
+                data-no-drag="true"
+                style={{ touchAction: 'pan-y' }}
+                className="text-slate-100 leading-relaxed max-h-40 overflow-y-auto whitespace-pre-wrap select-text"
+              >
                 {lastReply}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-500/20">
@@ -1184,8 +1444,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
       {/* Microphone Control Stack directly above the floating "कानुनी सहायक" button */}
       <div
-        onPointerDown={e => e.stopPropagation()}
-        onPointerUp={e => e.stopPropagation()}
+        onPointerDown={e => beginDragFromPointerDown(e, 'hud')}
+        style={{ touchAction: 'none' }}
         className="flex items-center gap-1.5"
       >
         {isSpeaking && (
@@ -1235,10 +1495,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
       {/* Main Draggable Floating Button ("कानुनी सहायक") */}
       <div
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
+        data-launcher-pill="true"
+        onPointerDown={e => beginDragFromPointerDown(e, 'launcher')}
         style={{ touchAction: 'none' }}
         className={`group flex items-center gap-2 px-3.5 py-2.5 rounded-2xl shadow-2xl border transition-all duration-150 ${
           isDragging ? 'cursor-grabbing scale-[1.03]' : 'cursor-grab hover:scale-[1.02]'
