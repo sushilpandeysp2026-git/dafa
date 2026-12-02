@@ -19,12 +19,47 @@ import {
   Check,
   BookOpen,
   CheckCircle2,
-  LogIn,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  Square,
+  Loader2,
+  Smartphone,
 } from 'lucide-react';
 import { marked } from 'marked';
-import type { ChatTaskMode, GroundingSource, LegalChatMessage } from '../types';
+import type {
+  ChatTaskMode,
+  DocumentSummary,
+  GroundingSource,
+  LegalChatMessage,
+  LegalRow,
+  StoredDafaSummaryRecord,
+  StoredPdfSummaryRecord,
+} from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import {
+  useVoiceLanguagePreference,
+  useVoiceReplyPreference,
+} from '../utils/voicePreferences';
+import {
+  pickSupportedRecorderMime,
+  playTtsWavBase64,
+  speakWithBrowserFallback,
+  stopAllVoicePlayback,
+  stripMarkdownForSpeech,
+  unlockVoiceAudioPlayback,
+} from '../utils/voiceAudioPlayer';
+import {
+  answerLocalLegalQuestion,
+  isBrowserSpeechRecognitionSupported,
+  startBrowserSpeechRecognition,
+  type BrowserSpeechSession,
+} from '../utils/localVoiceAssistant';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
 
@@ -43,6 +78,11 @@ interface LegalChatbotDrawerProps {
   onClearContext?: () => void;
   onClose: () => void;
   voiceTurnSeed?: { id: string; userPrompt?: string; assistantReply?: string } | null;
+  isAdminOrOwner?: boolean;
+  allRows?: LegalRow[];
+  documents?: DocumentSummary[];
+  cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
+  cachedPdfSummaries?: StoredPdfSummaryRecord[];
 }
 
 const TASK_MODE_OPTIONS: {
@@ -113,13 +153,29 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   onClearContext,
   onClose,
   voiceTurnSeed = null,
+  isAdminOrOwner = false,
+  allRows = [],
+  documents = [],
+  cachedDafaMap,
+  cachedPdfSummaries = [],
 }) => {
   const {
     currentUser,
-    isSignedIn,
+    hasPersonalKey,
+    userApiKey,
+    keyHint,
+    keyStatus,
     verifiedMeta,
-    signInWithGoogle,
+    savePersonalApiKey,
+    clearPersonalApiKey,
   } = useUserGeminiKeySession();
+  const canUseGeminiAi = Boolean(isAdminOrOwner || hasPersonalKey);
+
+  const [showKeyPanel, setShowKeyPanel] = useState<boolean>(() => !isAdminOrOwner && !hasPersonalKey);
+  const [apiKeyInput, setApiKeyInput] = useState<string>('');
+  const [showApiKeyText, setShowApiKeyText] = useState<boolean>(false);
+  const [apiKeyFeedback, setApiKeyFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const [activeTab, setActiveTab] = useState<'chat' | 'search'>(initialTab);
   const [taskMode, setTaskMode] = useState<ChatTaskMode>('general');
   const [enableSearchInChat, setEnableSearchInChat] = useState<boolean>(false);
@@ -127,15 +183,23 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     {
       id: 'welcome',
       role: 'model',
-      text: 'नमस्ते! म **नेपाली कानुनी दस्तावेज सहायक** हुँ। तपाईं मलाई संविधान, मुलुकी संहिता, जग्गा नापजाँच ऐन, मालपोत, भूउपयोग वा भूमि आयोग सम्बन्धी कुनै पनि कानुनी प्रश्न सोध्न सक्नुहुन्छ।\n\nताजा संशोधन र राजपत्र जानकारीका लागि **Google Search सहित** मोड खुला राख्नुहोस् वा माथिको **ताजा कानुनी खोज** ट्याब प्रयोग गर्नुहोस्।',
+      text: 'नमस्ते! म **नेपाली कानुनी दस्तावेज सहायक** हुँ। तपाईं मलाई संविधान, मुलुकी संहिता, जग्गा नापजाँच ऐन, मालपोत, भूउपयोग वा भूमि आयोग सम्बन्धी कुनै पनि कानुनी प्रश्न लेखेर वा माइक थिचेर बोल्दै सोध्न सक्नुहुन्छ — आवाजमै जवाफ सुन्न सकिन्छ।',
       createdAt: new Date().toISOString(),
-      modelUsed: 'gemini-4-hydrogen',
+      modelUsed: canUseGeminiAi ? 'gemini-4-hydrogen' : 'मोबाइल-खोज (API Key बिना)',
     },
   ]);
   const [chatInput, setChatInput] = useState<string>('');
   const [chatLoading, setChatLoading] = useState<boolean>(false);
   const [chatError, setChatError] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string>('');
+
+  const [preferredVoiceLang] = useVoiceLanguagePreference();
+  const [voiceReplyEnabled, setVoiceReplyEnabled] = useVoiceReplyPreference();
+  const [speakingMessageId, setSpeakingMessageId] = useState<string>('');
+  const [ttsLoadingId, setTtsLoadingId] = useState<string>('');
+  const [audioCacheById, setAudioCacheById] = useState<Record<string, string>>({});
+  const [isMicRecording, setIsMicRecording] = useState<boolean>(false);
+  const [isMicTranscribing, setIsMicTranscribing] = useState<boolean>(false);
 
   // Standalone Google Search Grounding tab state
   const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery);
@@ -152,9 +216,31 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const lastSeedIdRef = useRef<string>('');
+  const micRecorderRef = useRef<MediaRecorder | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micChunksRef = useRef<Blob[]>([]);
+  const speechSessionRef = useRef<BrowserSpeechSession | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      stopAllVoicePlayback();
+      setSpeakingMessageId('');
+      speechSessionRef.current?.abort();
+      speechSessionRef.current = null;
+      if (micRecorderRef.current && micRecorderRef.current.state !== 'inactive') {
+        try {
+          micRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (micStreamRef.current) {
+        micStreamRef.current.getTracks().forEach(t => t.stop());
+        micStreamRef.current = null;
+      }
+      setIsMicRecording(false);
+      return;
+    }
     setActiveTab(initialTab);
     if (initialSearchQuery) {
       setSearchQuery(initialSearchQuery);
@@ -196,14 +282,102 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
   if (!isOpen) return null;
 
+  const detectReplyLang = (txt: string): 'ne' | 'en' => {
+    const devMatches = (txt || '').match(/[\u0900-\u097F]/g) || [];
+    return devMatches.length >= 4 ? 'ne' : 'en';
+  };
+
+  const stopSpeaking = () => {
+    stopAllVoicePlayback();
+    setSpeakingMessageId('');
+  };
+
+  const speakAssistantText = async (msgId: string, rawText: string) => {
+    const cleanText = stripMarkdownForSpeech(rawText).slice(0, 1400);
+    if (!cleanText) return;
+
+    if (speakingMessageId === msgId) {
+      stopSpeaking();
+      return;
+    }
+
+    stopSpeaking();
+    const lang = detectReplyLang(cleanText);
+
+    // Zero-API-key mobile mode: speak directly with device SpeechSynthesis
+    if (!canUseGeminiAi) {
+      speakWithBrowserFallback(cleanText, lang, {
+        onStart: () => setSpeakingMessageId(msgId),
+        onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+        onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+      });
+      return;
+    }
+
+    const cached = audioCacheById[msgId];
+    if (cached) {
+      const outcome = await playTtsWavBase64(cached, {
+        onStart: () => setSpeakingMessageId(msgId),
+        onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+        onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+      });
+      if (outcome !== 'played') {
+        speakWithBrowserFallback(cleanText, lang, {
+          onStart: () => setSpeakingMessageId(msgId),
+          onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+          onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+        });
+      }
+      return;
+    }
+
+    setTtsLoadingId(msgId);
+    try {
+      const ttsResp = await safeFetchJson('/api/gemini/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: cleanText,
+          language: lang,
+          voiceName: lang === 'en' ? 'Zephyr' : 'Kore',
+          preferredVertexai: verifiedMeta.vertexai,
+          ...(userApiKey ? { userApiKey } : {}),
+        }),
+      });
+
+      if (ttsResp.ok && ttsResp.data?.success && ttsResp.data?.audioBase64) {
+        const b64 = String(ttsResp.data.audioBase64);
+        setAudioCacheById(prev => ({ ...prev, [msgId]: b64 }));
+        setTtsLoadingId('');
+        const outcome = await playTtsWavBase64(b64, {
+          onStart: () => setSpeakingMessageId(msgId),
+          onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+          onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+        });
+        if (outcome === 'played') return;
+      }
+
+      setTtsLoadingId('');
+      speakWithBrowserFallback(cleanText, lang, {
+        onStart: () => setSpeakingMessageId(msgId),
+        onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+        onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+      });
+    } catch {
+      setTtsLoadingId('');
+      speakWithBrowserFallback(cleanText, lang, {
+        onStart: () => setSpeakingMessageId(msgId),
+        onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+        onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+      });
+    }
+  };
+
   const handleSendMessage = async (overrideText?: string) => {
     const text = (overrideText ?? chatInput).trim();
     if (!text || chatLoading) return;
 
-    if (!isSignedIn) {
-      setChatError('PDF सँग च्याट गर्न र कानुनी खोज गर्न कृपया पहिले Google बाट Sign-In गर्नुहोस्।');
-      return;
-    }
+    unlockVoiceAudioPlayback();
 
     setChatError('');
     if (!overrideText) setChatInput('');
@@ -223,7 +397,39 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     setMessages(prev => [...prev, userMsg]);
     setChatLoading(true);
 
+    const runLocalAnswer = async (usedFallbackNote = false) => {
+      const localRes = await answerLocalLegalQuestion({
+        question: text,
+        kb: {
+          allRows,
+          documents,
+          cachedDafaMap: cachedDafaMap || new Map(),
+          cachedPdfSummaries,
+          activeContext: activeContext || undefined,
+        },
+      });
+      const botId = `model_${Date.now()}`;
+      const botMsg: LegalChatMessage = {
+        id: botId,
+        role: 'model',
+        text: localRes.reply,
+        createdAt: new Date().toISOString(),
+        taskMode,
+        modelUsed: 'मोबाइल-खोज (API Key बिना)',
+        usedFallback: usedFallbackNote,
+      };
+      setMessages(prev => [...prev, botMsg]);
+      if (voiceReplyEnabled) {
+        void speakAssistantText(botId, localRes.reply);
+      }
+    };
+
     try {
+      if (!canUseGeminiAi) {
+        await runLocalAnswer(false);
+        return;
+      }
+
       const { ok, data } = await safeFetchJson('/api/gemini/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -235,16 +441,18 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           activeContext: activeContext || undefined,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
+          ...(userApiKey ? { userApiKey } : {}),
         }),
       });
 
       if (!ok || !data?.success || !data?.reply) {
-        setChatError(data?.error || 'च्याट जवाफ प्राप्त गर्न सकिएन।');
+        await runLocalAnswer(true);
         return;
       }
 
+      const botId = `model_${Date.now()}`;
       const botMsg: LegalChatMessage = {
-        id: `model_${Date.now()}`,
+        id: botId,
         role: 'model',
         text: data.reply,
         createdAt: new Date().toISOString(),
@@ -256,10 +464,142 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         searchQueries: Array.isArray(data.searchQueries) ? data.searchQueries : [],
       };
       setMessages(prev => [...prev, botMsg]);
-    } catch (err: any) {
-      setChatError(err?.message || 'सर्भरसँग सम्पर्क हुन सकेन।');
+
+      if (voiceReplyEnabled) {
+        void speakAssistantText(botId, data.reply);
+      }
+    } catch {
+      await runLocalAnswer(true);
     } finally {
       setChatLoading(false);
+    }
+  };
+
+  const handleToggleMicInput = async () => {
+    unlockVoiceAudioPlayback();
+    stopSpeaking();
+
+    if (isMicRecording) {
+      if (speechSessionRef.current) {
+        speechSessionRef.current.stop();
+        speechSessionRef.current = null;
+        setIsMicRecording(false);
+        return;
+      }
+      if (micRecorderRef.current && micRecorderRef.current.state !== 'inactive') {
+        micRecorderRef.current.stop();
+      }
+      setIsMicRecording(false);
+      return;
+    }
+
+    if (isMicTranscribing || chatLoading) return;
+
+    // Zero-API-Key Mode: use browser-native SpeechRecognition directly on user's mobile!
+    if (!canUseGeminiAi) {
+      if (!isBrowserSpeechRecognitionSupported()) {
+        setChatError(
+          'यो ब्राउजरमा सिधा आवाज पहिचान समर्थित छैन। कृपया तल प्रश्न टाइप गरी पठाउनुहोस् — उत्तर आवाजमै सुनाइनेछ।'
+        );
+        return;
+      }
+      setChatError('');
+      setIsMicRecording(true);
+      speechSessionRef.current = startBrowserSpeechRecognition({
+        preferredLang: preferredVoiceLang,
+        onInterim: preview => {
+          setChatInput(preview);
+        },
+        onFinal: transcript => {
+          speechSessionRef.current = null;
+          setIsMicRecording(false);
+          setChatInput('');
+          void handleSendMessage(transcript);
+        },
+        onError: errMsg => {
+          speechSessionRef.current = null;
+          setIsMicRecording(false);
+          setChatError(errMsg);
+        },
+      });
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setChatError('यस ब्राउजरमा माइक्रोफोन समर्थित छैन।');
+      return;
+    }
+
+    try {
+      setChatError('');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      micStreamRef.current = stream;
+      const supportedMime = pickSupportedRecorderMime();
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+      const effectiveMime = recorder.mimeType || supportedMime || 'audio/webm';
+      micRecorderRef.current = recorder;
+      micChunksRef.current = [];
+
+      recorder.ondataavailable = ev => {
+        if (ev.data && ev.data.size > 0) micChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        setIsMicRecording(false);
+        if (micStreamRef.current) {
+          micStreamRef.current.getTracks().forEach(t => t.stop());
+          micStreamRef.current = null;
+        }
+        const blob = new Blob(micChunksRef.current, { type: effectiveMime });
+        if (blob.size < 600) {
+          setChatError('आवाज धेरै छोटो भयो। पुनः माइक थिचेर स्पष्ट बोल्नुहोस्।');
+          return;
+        }
+        setIsMicTranscribing(true);
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          try {
+            const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+            const base64 = rawDataUrl.includes(',')
+              ? rawDataUrl.slice(rawDataUrl.indexOf(',') + 1).trim()
+              : rawDataUrl.trim();
+            const cleanMime = String(effectiveMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+            const trResp = await safeFetchJson('/api/gemini/transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audioBase64: base64,
+                mimeType: cleanMime,
+                preferredLanguage: preferredVoiceLang,
+                preferredModel: verifiedMeta.model,
+                preferredVertexai: verifiedMeta.vertexai,
+                ...(userApiKey ? { userApiKey } : {}),
+              }),
+            });
+            if (!trResp.ok || !trResp.data?.success || !trResp.data?.text) {
+              setChatError(trResp.data?.error || 'आवाज बुझ्न सकिएन।');
+              return;
+            }
+            const spokenQuestion = String(trResp.data.text).trim();
+            setIsMicTranscribing(false);
+            await handleSendMessage(spokenQuestion);
+          } catch {
+            setChatError('अडियो ट्रान्सक्राइब गर्न त्रुटि भयो।');
+          } finally {
+            setIsMicTranscribing(false);
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start(200);
+      setIsMicRecording(true);
+    } catch {
+      setChatError('माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
     }
   };
 
@@ -271,7 +611,9 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         role: 'model',
         text: 'नयाँ कानुनी संवाद सुरु भयो। कृपया आफ्नो प्रश्न सोध्नुहोस्।',
         createdAt: new Date().toISOString(),
-        modelUsed: TASK_MODE_OPTIONS.find(m => m.id === taskMode)?.modelName || 'gemini-4-hydrogen',
+        modelUsed: canUseGeminiAi
+          ? TASK_MODE_OPTIONS.find(m => m.id === taskMode)?.modelName || 'gemini-4-hydrogen'
+          : 'मोबाइल-खोज (API Key बिना)',
       },
     ]);
   };
@@ -281,14 +623,31 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     if (!q || searchLoading) return;
     if (overrideQuery) setSearchQuery(overrideQuery);
 
-    if (!isSignedIn) {
-      setSearchError('बाह्य इन्टरनेट खोज चलाउन पहिले Google बाट Sign-In गर्नुहोस्।');
-      return;
-    }
-
     setSearchError('');
     setSearchLoading(true);
     try {
+      if (!canUseGeminiAi) {
+        const localRes = await answerLocalLegalQuestion({
+          question: q,
+          kb: {
+            allRows,
+            documents,
+            cachedDafaMap: cachedDafaMap || new Map(),
+            cachedPdfSummaries,
+            activeContext: activeContext || undefined,
+          },
+        });
+        setSearchResult({
+          query: q,
+          answer: `${localRes.reply}\n\n*(नोट: बाह्य लाइभ Google Search वेब खोज Admin/Owner वा व्यक्तिगत Gemini Key बाट मात्र चल्छ; हाल पोर्टलको स्थानीय कानुनी डेटाबेसबाट खोज परिणाम देखाइएको छ।)*`,
+          modelUsed: 'स्थानीय-खोज (API Key बिना)',
+          usedFallback: false,
+          groundingSources: [],
+          searchQueries: [],
+        });
+        return;
+      }
+
       const { ok, data } = await safeFetchJson('/api/gemini/search-grounding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -297,6 +656,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           contextTitle: activeContext?.pdfName,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
+          ...(userApiKey ? { userApiKey } : {}),
         }),
       });
       if (!ok || !data?.success || !data?.answer) {
@@ -412,30 +772,142 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           )}
         </div>
 
-        {/* Signed-in User Account Gemini Status Bar */}
-        <div className="px-4 sm:px-5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          {!isSignedIn ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-              <span className="text-slate-700 font-medium">
-                PDF सँग च्याट र खोज्न Google बाट Sign-In गर्नुहोस्।
-              </span>
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Google बाट Sign-In गर्नुहोस्</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2 w-full">
+        {/* Voice & Search Mode Status Bar + Personal Gemini Key Shortcut */}
+        <div className="px-4 sm:px-5 py-2 bg-slate-50 border-b border-slate-200 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {canUseGeminiAi ? (
               <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold truncate">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
-                  {currentUser?.email ? `${currentUser.email} · ` : ''}Google खाता · AI च्याट सक्रिय
+                  {currentUser?.email ? `${currentUser.email} · ` : ''}
+                  {isAdminOrOwner
+                    ? 'Admin/Owner Gemini AI मोड सक्रिय'
+                    : `तपाईंको व्यक्तिगत Gemini Key सक्रिय (${keyHint || 'सक्रिय'}) — Voice र Chat यही Key बाट चल्छ`}
                 </span>
               </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-emerald-800 font-bold truncate">
+                <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate">
+                  निःशुल्क मोबाइल आवाज मोड सक्रिय (API Key बिना सिधै बोल्नुहोस् र सुन्नुहोस्)
+                </span>
+              </span>
+            )}
+
+            {!isAdminOrOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  setApiKeyFeedback(null);
+                  setShowKeyPanel(v => !v);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[11px] cursor-pointer shrink-0"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                <span>
+                  {hasPersonalKey
+                    ? showKeyPanel
+                      ? 'Key लुकाउनुहोस्'
+                      : 'मेरो Gemini Key व्यवस्थापन'
+                    : showKeyPanel
+                    ? 'लुकाउनुहोस्'
+                    : 'आफ्नै Gemini Key राख्नुहोस्'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {!isAdminOrOwner && showKeyPanel && (
+            <div className="rounded-xl bg-white border border-indigo-200 p-3 space-y-2.5 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-700 leading-relaxed">
+                  आफ्नै Gemini AI आवाज र च्याट चलाउन: <strong className="text-slate-900">लिङ्क खोल्नुहोस् → Create API Key गर्नुहोस् → Copy गरेर तल Paste गर्नुहोस्।</strong> (Key नराखेमा पनि निःशुल्क मोबाइल आवाज मोड स्वतः चल्नेछ।)
+                </p>
+                <a
+                  href="https://aistudio.google.com/api-keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shrink-0 w-fit"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>AI Studio बाट Key बनाउनुहोस्</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+
+              <form
+                onSubmit={async e => {
+                  e.preventDefault();
+                  setApiKeyFeedback(null);
+                  const res = await savePersonalApiKey(apiKeyInput);
+                  if (res.ok) {
+                    setApiKeyInput('');
+                    setApiKeyFeedback({ type: 'ok', text: res.message });
+                  } else {
+                    setApiKeyFeedback({ type: 'err', text: res.message });
+                  }
+                }}
+                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+              >
+                <div className="relative flex-1 flex items-center">
+                  <input
+                    type={showApiKeyText ? 'text' : 'password'}
+                    value={apiKeyInput}
+                    onChange={e => setApiKeyInput(e.target.value)}
+                    placeholder="Create & Copy गरेको Gemini API Key (AIza...) यहाँ Paste गर्नुहोस्"
+                    className="w-full px-3 py-1.5 pr-9 rounded-lg border border-slate-300 bg-slate-50 text-slate-900 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKeyText(v => !v)}
+                    className="absolute right-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label={showApiKeyText ? 'Key लुकाउनुहोस्' : 'Key देखाउनुहोस्'}
+                  >
+                    {showApiKeyText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="submit"
+                    disabled={keyStatus === 'checking' || !apiKeyInput.trim()}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 text-white font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    {keyStatus === 'checking' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>सेभ र सक्रिय गर्नुहोस्</span>
+                  </button>
+
+                  {hasPersonalKey && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await clearPersonalApiKey();
+                        setApiKeyInput('');
+                        setApiKeyFeedback({
+                          type: 'ok',
+                          text: 'व्यक्तिगत Gemini Key हटाइयो। अब निःशुल्क मोबाइल आवाज मोड सक्रिय छ।',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold text-xs cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>हटाउनुहोस्</span>
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {apiKeyFeedback && (
+                <div
+                  className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border ${
+                    apiKeyFeedback.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {apiKeyFeedback.text}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -470,7 +942,34 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                 })}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockVoiceAudioPlayback();
+                    const next = !voiceReplyEnabled;
+                    setVoiceReplyEnabled(next);
+                    if (!next) stopSpeaking();
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
+                    voiceReplyEnabled
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                  title={
+                    voiceReplyEnabled
+                      ? 'Gemini ले जवाफ स्वतः आवाजमा सुनाउनेछ (बन्द गर्न क्लिक गर्नुहोस्)'
+                      : 'आवाजमा जवाफ बन्द छ (चालु गर्न क्लिक गर्नुहोस्)'
+                  }
+                >
+                  {voiceReplyEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  )}
+                  <span>{voiceReplyEnabled ? 'आवाजमा जवाफ ON' : 'आवाजमा जवाफ OFF'}</span>
+                </button>
+
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold cursor-pointer">
                   <input
                     type="checkbox"
@@ -551,7 +1050,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                             </div>
                           )}
 
-                          {/* Model metadata & copy button */}
+                          {/* Model metadata, Listen & Copy buttons */}
                           <div className="pt-1 flex items-center justify-between gap-2 text-[10px] text-slate-400">
                             <div className="flex items-center gap-1.5 flex-wrap font-mono">
                               {msg.modelUsed && (
@@ -565,23 +1064,57 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                                 </span>
                               )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyText(msg.id, msg.text)}
-                              className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 cursor-pointer"
-                            >
-                              {copiedId === msg.id ? (
-                                <>
-                                  <Check className="w-3 h-3 text-emerald-600" />
-                                  <span className="text-emerald-700">कपी भयो</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3" />
-                                  <span>कपी</span>
-                                </>
-                              )}
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  unlockVoiceAudioPlayback();
+                                  void speakAssistantText(msg.id, msg.text);
+                                }}
+                                disabled={ttsLoadingId === msg.id}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold cursor-pointer transition-colors ${
+                                  speakingMessageId === msg.id
+                                    ? 'bg-rose-100 text-rose-700 hover:bg-rose-200'
+                                    : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                                }`}
+                                title="Gemini को आवाजमा सुन्नुहोस्"
+                              >
+                                {ttsLoadingId === msg.id ? (
+                                  <>
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <span>तयार हुँदैछ...</span>
+                                  </>
+                                ) : speakingMessageId === msg.id ? (
+                                  <>
+                                    <Square className="w-3 h-3 fill-current" />
+                                    <span>रोक्नुहोस्</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Volume2 className="w-3 h-3" />
+                                    <span>सुन्नुहोस्</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(msg.id, msg.text)}
+                                className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                              >
+                                {copiedId === msg.id ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    <span className="text-emerald-700">कपी भयो</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>कपी</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </>
                       )}
@@ -644,6 +1177,34 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
               }}
               className="p-3 sm:p-4 bg-white border-t border-slate-200 flex items-end gap-2"
             >
+              <button
+                type="button"
+                onClick={() => void handleToggleMicInput()}
+                disabled={chatLoading || isMicTranscribing}
+                className={`p-3 rounded-xl border font-bold inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  isMicRecording
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-600 animate-pulse'
+                    : isMicTranscribing
+                    ? 'bg-amber-500 text-white border-amber-500'
+                    : 'bg-slate-100 hover:bg-indigo-50 text-indigo-700 border-slate-300'
+                }`}
+                title={
+                  isMicRecording
+                    ? 'रेकर्डिङ रोकी पठाउनुहोस्'
+                    : isMicTranscribing
+                    ? 'आवाज लेखिँदैछ...'
+                    : 'बोलेर प्रश्न सोध्नुहोस् (Gemini ले आवाजमै जवाफ दिन्छ)'
+                }
+                aria-label="माइक्रोफोनबाट बोल्नुहोस्"
+              >
+                {isMicTranscribing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isMicRecording ? (
+                  <MicOff className="w-4 h-4" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
+              </button>
               <textarea
                 value={chatInput}
                 onChange={e => setChatInput(e.target.value)}
@@ -654,12 +1215,16 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   }
                 }}
                 rows={2}
-                placeholder="नेपालको कानुन, धारा, दफा वा जग्गा प्रशासन सम्बन्धी प्रश्न सोध्नुहोस्..."
+                placeholder={
+                  isMicRecording
+                    ? 'सुन्दैछ... बोलेर सकिएपछि फेरि माइक थिच्नुहोस्'
+                    : 'नेपालको कानुन, धारा, दफा वा जग्गा प्रशासन सम्बन्धी प्रश्न सोध्नुहोस्...'
+                }
                 className="flex-1 resize-none rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-slate-50"
               />
               <button
                 type="submit"
-                disabled={chatLoading || !chatInput.trim()}
+                disabled={chatLoading || isMicTranscribing || !chatInput.trim()}
                 className="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-300 text-white font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Send className="w-4 h-4" />
@@ -751,7 +1316,37 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   <div className="font-bold text-slate-900 text-xs sm:text-sm">
                     खोज नतिजा: {searchResult.query}
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                  <div className="flex items-center gap-2 text-[10px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        unlockVoiceAudioPlayback();
+                        void speakAssistantText(`search_${searchResult.query}`, searchResult.answer);
+                      }}
+                      disabled={ttsLoadingId === `search_${searchResult.query}`}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-sans font-bold text-[11px] cursor-pointer ${
+                        speakingMessageId === `search_${searchResult.query}`
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                      }`}
+                    >
+                      {ttsLoadingId === `search_${searchResult.query}` ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>तयार हुँदैछ...</span>
+                        </>
+                      ) : speakingMessageId === `search_${searchResult.query}` ? (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>रोक्नुहोस्</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3 h-3" />
+                          <span>सुन्नुहोस्</span>
+                        </>
+                      )}
+                    </button>
                     <span className="px-2 py-0.5 rounded bg-slate-900 text-white">
                       {searchResult.modelUsed}
                     </span>

@@ -260,27 +260,36 @@ async function resolveUserGeminiCredentials(
 
   const authHeader = req.headers.authorization;
   if (authHeader) {
+    let caller: Awaited<ReturnType<typeof verifyFirebaseTokenAndResolveRole>> | null = null;
     try {
-      const caller = await verifyFirebaseTokenAndResolveRole(authHeader);
-      if (caller?.uid) {
-        const saved = await getUserSavedGeminiKeySecret(caller.uid, caller.email);
-        if (saved?.apiKey) {
-          return {
-            userApiKey: saved.apiKey,
-            preferredModel: bodyModel || saved.preferredModel,
-            preferredVertexai:
-              bodyVertex !== undefined ? bodyVertex : saved.preferredVertexai,
-            allowServerKey: true,
-          };
-        }
+      caller = await verifyFirebaseTokenAndResolveRole(authHeader);
+    } catch {
+      caller = null;
+    }
+
+    if (caller?.uid) {
+      const isPrivileged = Boolean(caller.isAdminOrOwner);
+      const saved = await getUserSavedGeminiKeySecret(caller.uid, caller.email);
+      if (saved?.apiKey) {
         return {
-          preferredModel: bodyModel,
-          preferredVertexai: bodyVertex,
-          allowServerKey: true,
+          userApiKey: saved.apiKey,
+          preferredModel: bodyModel || saved.preferredModel,
+          preferredVertexai:
+            bodyVertex !== undefined ? bodyVertex : saved.preferredVertexai,
+          allowServerKey: isPrivileged,
         };
       }
-    } catch {
-      // ignore invalid auth token; downstream service error handles unauthorized access
+      if (!isPrivileged) {
+        throw new GeminiServiceError(
+          403,
+          'Owner को सर्भर Gemini Key सामान्य प्रयोगकर्ताका लागि प्रयोग हुँदैन। Google Sign-In बाट प्रयोगकर्ताको व्यक्तिगत Gemini API Key स्वतः प्राप्त गर्न नसकिने भएकाले AI जवाफ केवल अधिकृत (Owner/Admin) खाताबाट मात्र उपलब्ध छ।'
+        );
+      }
+      return {
+        preferredModel: bodyModel,
+        preferredVertexai: bodyVertex,
+        allowServerKey: true,
+      };
     }
   }
 

@@ -5,6 +5,7 @@ import { safeFetchJson } from './safeFetchJson';
 
 export const OPEN_ACCOUNT_GEMINI_KEY_MODAL_EVENT = 'nepal_legal_open_account_gemini_key_modal_v1';
 const KEY_SYNC_EVENT = 'nepal_legal_user_gemini_key_synced_v2';
+const GUEST_KEY_STORAGE_KEY = 'nepal_legal_guest_gemini_key_v1';
 
 export type KeyStatus = 'idle' | 'checking' | 'valid' | 'invalid';
 
@@ -13,26 +14,85 @@ export interface VerifiedKeyMeta {
   vertexai?: boolean;
 }
 
+interface StoredGuestKey {
+  apiKey: string;
+  keyHint: string;
+  model?: string;
+  vertexai?: boolean;
+}
+
+function buildMaskedKeyHint(rawKey: string): string {
+  const clean = (rawKey || '').trim();
+  if (clean.length <= 10) return '••••';
+  return `${clean.slice(0, 6)}••••${clean.slice(-4)}`;
+}
+
+function readStoredGuestKey(): StoredGuestKey | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(GUEST_KEY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.apiKey === 'string' && parsed.apiKey.trim().length >= 15) {
+      return {
+        apiKey: parsed.apiKey.trim(),
+        keyHint: String(parsed.keyHint || buildMaskedKeyHint(parsed.apiKey)),
+        model: parsed.model ? String(parsed.model) : undefined,
+        vertexai: typeof parsed.vertexai === 'boolean' ? parsed.vertexai : undefined,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeStoredGuestKey(entry: StoredGuestKey): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GUEST_KEY_STORAGE_KEY, JSON.stringify(entry));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearStoredGuestKey(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(GUEST_KEY_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface AccountKeySnapshot {
   currentUser: User | null;
   isSignedIn: boolean;
   isLoadingAccountKey: boolean;
   hasAccountKey: boolean;
+  hasGuestKey: boolean;
+  guestApiKey: string;
   keyHint: string;
   keyStatus: KeyStatus;
   keyMessage: string;
   verifiedMeta: VerifiedKeyMeta;
 }
 
+const initialGuest = readStoredGuestKey();
+
 let sharedSnapshot: AccountKeySnapshot = {
   currentUser: typeof window !== 'undefined' ? auth.currentUser : null,
   isSignedIn: typeof window !== 'undefined' ? Boolean(auth.currentUser) : false,
   isLoadingAccountKey: false,
   hasAccountKey: false,
-  keyHint: '',
-  keyStatus: 'idle',
-  keyMessage: '',
-  verifiedMeta: {},
+  hasGuestKey: Boolean(initialGuest),
+  guestApiKey: initialGuest?.apiKey || '',
+  keyHint: initialGuest?.keyHint || '',
+  keyStatus: initialGuest ? 'valid' : 'idle',
+  keyMessage: initialGuest ? 'तपाईंको व्यक्तिगत Key सक्रिय ✓' : '',
+  verifiedMeta: initialGuest
+    ? { model: initialGuest.model, vertexai: initialGuest.vertexai }
+    : {},
 };
 
 let authListenerAttached = false;
@@ -51,6 +111,8 @@ export async function refreshAccountGeminiKeyStatus(
   force = false
 ): Promise<AccountKeySnapshot> {
   const user = userOverride !== undefined ? userOverride : auth.currentUser;
+  const guest = readStoredGuestKey();
+
   if (!user) {
     lastLoadedUid = '';
     const signedOutSnap: AccountKeySnapshot = {
@@ -58,10 +120,12 @@ export async function refreshAccountGeminiKeyStatus(
       isSignedIn: false,
       isLoadingAccountKey: false,
       hasAccountKey: false,
-      keyHint: '',
-      keyStatus: 'idle',
-      keyMessage: '',
-      verifiedMeta: {},
+      hasGuestKey: Boolean(guest),
+      guestApiKey: guest?.apiKey || '',
+      keyHint: guest?.keyHint || '',
+      keyStatus: guest ? 'valid' : 'idle',
+      keyMessage: guest ? 'तपाईंको व्यक्तिगत Key सक्रिय ✓' : '',
+      verifiedMeta: guest ? { model: guest.model, vertexai: guest.vertexai } : {},
     };
     emitSnapshot(signedOutSnap);
     return signedOutSnap;
@@ -96,6 +160,8 @@ export async function refreshAccountGeminiKeyStatus(
         isSignedIn: true,
         isLoadingAccountKey: false,
         hasAccountKey: true,
+        hasGuestKey: Boolean(guest),
+        guestApiKey: guest?.apiKey || '',
         keyHint: String(data.keyHint || ''),
         keyStatus: 'valid',
         keyMessage: 'खातामा लिङ्क गरिएको ✓',
@@ -113,10 +179,12 @@ export async function refreshAccountGeminiKeyStatus(
       isSignedIn: true,
       isLoadingAccountKey: false,
       hasAccountKey: false,
-      keyHint: '',
-      keyStatus: 'idle',
-      keyMessage: '',
-      verifiedMeta: {},
+      hasGuestKey: Boolean(guest),
+      guestApiKey: guest?.apiKey || '',
+      keyHint: guest?.keyHint || '',
+      keyStatus: guest ? 'valid' : 'idle',
+      keyMessage: guest ? 'तपाईंको व्यक्तिगत Key सक्रिय ✓' : '',
+      verifiedMeta: guest ? { model: guest.model, vertexai: guest.vertexai } : {},
     };
     emitSnapshot(noKeySnap);
     return noKeySnap;
@@ -126,10 +194,12 @@ export async function refreshAccountGeminiKeyStatus(
       isSignedIn: true,
       isLoadingAccountKey: false,
       hasAccountKey: false,
-      keyHint: '',
-      keyStatus: 'idle',
-      keyMessage: '',
-      verifiedMeta: {},
+      hasGuestKey: Boolean(guest),
+      guestApiKey: guest?.apiKey || '',
+      keyHint: guest?.keyHint || '',
+      keyStatus: guest ? 'valid' : 'idle',
+      keyMessage: guest ? 'तपाईंको व्यक्तिगत Key सक्रिय ✓' : '',
+      verifiedMeta: guest ? { model: guest.model, vertexai: guest.vertexai } : {},
     };
     emitSnapshot(errSnap);
     return errSnap;
@@ -220,6 +290,7 @@ export function useUserGeminiKeySession() {
       if (ok && data?.hasKey) {
         lastLoadedUid = user.uid;
         emitSnapshot({
+          ...sharedSnapshot,
           currentUser: user,
           isSignedIn: true,
           isLoadingAccountKey: false,
@@ -256,9 +327,100 @@ export function useUserGeminiKeySession() {
     }
   }, []);
 
+  const savePersonalApiKey = useCallback(
+    async (rawApiKey: string): Promise<{ ok: boolean; message: string }> => {
+      const trimmed = rawApiKey.trim();
+      if (!trimmed || trimmed.length < 15) {
+        emitSnapshot({
+          ...sharedSnapshot,
+          keyStatus: 'invalid',
+          keyMessage: 'कृपया मान्य Gemini API Key (AIza...) Paste गर्नुहोस्।',
+        });
+        return { ok: false, message: 'कृपया मान्य Gemini API Key (AIza...) Paste गर्नुहोस्।' };
+      }
+
+      if (auth.currentUser) {
+        return saveAccountApiKey(trimmed);
+      }
+
+      emitSnapshot({
+        ...sharedSnapshot,
+        keyStatus: 'checking',
+        keyMessage: 'API Key जाँच गरिँदैछ...',
+      });
+
+      try {
+        const { ok, data } = await safeFetchJson('/api/gemini/validate-user-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apiKey: trimmed }),
+        });
+
+        if (ok && data?.valid) {
+          const hint = buildMaskedKeyHint(trimmed);
+          const entry: StoredGuestKey = {
+            apiKey: trimmed,
+            keyHint: hint,
+            model: data.model ? String(data.model) : undefined,
+            vertexai: typeof data.vertexai === 'boolean' ? data.vertexai : undefined,
+          };
+          writeStoredGuestKey(entry);
+          emitSnapshot({
+            ...sharedSnapshot,
+            hasGuestKey: true,
+            guestApiKey: trimmed,
+            keyHint: hint,
+            keyStatus: 'valid',
+            keyMessage: data.messageNe || 'तपाईंको व्यक्तिगत Gemini Key सक्रिय भयो ✓',
+            verifiedMeta: {
+              model: entry.model,
+              vertexai: entry.vertexai,
+            },
+          });
+          return {
+            ok: true,
+            message: 'तपाईंको व्यक्तिगत Gemini API Key सक्रिय भयो — अब Voice र Chat यही Key बाट चल्नेछ।',
+          };
+        }
+
+        const errMsg = data?.messageNe || data?.error || 'अमान्य Gemini API Key। कृपया सही Key Paste गर्नुहोस्।';
+        emitSnapshot({
+          ...sharedSnapshot,
+          keyStatus: 'invalid',
+          keyMessage: errMsg,
+        });
+        return { ok: false, message: errMsg };
+      } catch (err: any) {
+        const errMsg = err?.message || 'API Key परीक्षण गर्न नेटवर्क त्रुटि भयो।';
+        emitSnapshot({
+          ...sharedSnapshot,
+          keyStatus: 'invalid',
+          keyMessage: errMsg,
+        });
+        return { ok: false, message: errMsg };
+      }
+    },
+    [saveAccountApiKey]
+  );
+
   const clearAccountApiKey = useCallback(async (): Promise<void> => {
+    clearStoredGuestKey();
     const user = auth.currentUser;
-    if (!user) return;
+    if (!user) {
+      emitSnapshot({
+        currentUser: null,
+        isSignedIn: false,
+        isLoadingAccountKey: false,
+        hasAccountKey: false,
+        hasGuestKey: false,
+        guestApiKey: '',
+        keyHint: '',
+        keyStatus: 'idle',
+        keyMessage: '',
+        verifiedMeta: {},
+      });
+      return;
+    }
     try {
       const token = await user.getIdToken();
       await safeFetchJson('/api/user-gemini-key', {
@@ -273,6 +435,8 @@ export function useUserGeminiKeySession() {
       isSignedIn: true,
       isLoadingAccountKey: false,
       hasAccountKey: false,
+      hasGuestKey: false,
+      guestApiKey: '',
       keyHint: '',
       keyStatus: 'idle',
       keyMessage: '',
@@ -280,24 +444,29 @@ export function useUserGeminiKeySession() {
     });
   }, []);
 
-  const isKeyValid = state.isSignedIn;
+  const hasPersonalKey = Boolean(state.hasAccountKey || state.hasGuestKey);
+  const isKeyValid = state.isSignedIn || state.hasGuestKey;
 
   return {
     currentUser: state.currentUser,
     isSignedIn: state.isSignedIn,
     isLoadingAccountKey: state.isLoadingAccountKey,
     hasAccountKey: state.hasAccountKey,
+    hasGuestKey: state.hasGuestKey,
+    hasPersonalKey,
     keyHint: state.keyHint,
-    // Raw key is never exposed client-side once linked; server resolves it from Bearer token.
-    userApiKey: '',
-    keyStatus: state.isSignedIn ? 'valid' : state.keyStatus,
-    keyMessage: state.isSignedIn ? 'Google खाता प्रमाणित ✓' : state.keyMessage,
+    // Returns guest browser key when set; empty when server resolves encrypted Turso key via Bearer token.
+    userApiKey: !state.hasAccountKey && state.hasGuestKey ? state.guestApiKey : '',
+    keyStatus: hasPersonalKey ? 'valid' : state.keyStatus,
+    keyMessage: state.keyMessage || (state.isSignedIn ? 'Google खाता प्रमाणित ✓' : ''),
     verifiedMeta: state.verifiedMeta,
     isKeyValid,
     signInWithGoogle,
     openKeySetupModal: openAccountGeminiKeyModal,
     saveAccountApiKey,
+    savePersonalApiKey,
     clearAccountApiKey,
+    clearPersonalApiKey: clearAccountApiKey,
     refreshAccountKeyStatus: () => refreshAccountGeminiKeyStatus(auth.currentUser, true),
   };
 }

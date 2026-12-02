@@ -2338,7 +2338,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Multi-turn Gemini Legal Chatbot & Google Search Grounding Drawer */}
+      {/* Multi-turn Legal Chatbot & Local/Google Search Drawer */}
       {(chatOpen || chatHasOpened) && (
         <Suspense fallback={null}>
           <LegalChatbotDrawer
@@ -2349,6 +2349,11 @@ export default function App() {
             onClearContext={() => setChatContext(null)}
             onClose={() => setChatOpen(false)}
             voiceTurnSeed={voiceTurnSeed}
+            isAdminOrOwner={isAdminOrOwner}
+            allRows={allRows}
+            documents={documents}
+            cachedDafaMap={cachedDafaMap}
+            cachedPdfSummaries={cachedPdfSummaries}
           />
         </Suspense>
       )}
@@ -2367,6 +2372,11 @@ export default function App() {
           setChatOpen(true);
         }}
         isOpen={chatOpen}
+        isAdminOrOwner={isAdminOrOwner}
+        allRows={allRows}
+        documents={documents}
+        cachedDafaMap={cachedDafaMap}
+        cachedPdfSummaries={cachedPdfSummaries}
         onExecuteVoiceAction={handleExecuteVoiceAction}
         getActiveContext={getVoiceActiveContext}
       />

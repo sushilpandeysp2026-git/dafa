@@ -62,3 +62,63 @@ export function useVoiceLanguagePreference(): [VoiceLanguagePref, (lang: VoiceLa
 
   return [voiceLang, updateVoiceLang];
 }
+
+export const VOICE_REPLY_STORAGE_KEY = 'nepal_legal_voice_reply_enabled_v1';
+const VOICE_REPLY_EVENT = 'nepal_legal_voice_reply_changed_v1';
+
+export function getStoredVoiceReplyEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(VOICE_REPLY_STORAGE_KEY);
+    if (raw === '0' || raw === 'false') return false;
+    if (raw === '1' || raw === 'true') return true;
+  } catch {
+    // ignore storage failures
+  }
+  return true;
+}
+
+export function setStoredVoiceReplyEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(VOICE_REPLY_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage failures
+  }
+  try {
+    window.dispatchEvent(new CustomEvent<boolean>(VOICE_REPLY_EVENT, { detail: enabled }));
+  } catch {
+    // ignore event dispatch errors
+  }
+}
+
+export function useVoiceReplyPreference(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabledState] = useState<boolean>(() => getStoredVoiceReplyEnabled());
+
+  useEffect(() => {
+    const onCustomEvent = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail;
+      if (typeof detail === 'boolean') {
+        setEnabledState(detail);
+      } else {
+        setEnabledState(getStoredVoiceReplyEnabled());
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === VOICE_REPLY_STORAGE_KEY) {
+        setEnabledState(getStoredVoiceReplyEnabled());
+      }
+    };
+    window.addEventListener(VOICE_REPLY_EVENT, onCustomEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(VOICE_REPLY_EVENT, onCustomEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const updateEnabled = (next: boolean) => {
+    setEnabledState(next);
+    setStoredVoiceReplyEnabled(next);
+  };
+
+  return [enabled, updateEnabled];
+}

@@ -125,7 +125,9 @@ async function runVoiceWithUserKey<T>(
   let bestErr: any = null;
 
   if (hasUserKey) {
-    const endpoints = getEndpointOrderForUserKey(userKey, options.preferredVertexai);
+    const endpoints = options.modelHint === 'gemini-3.8-flash-lite-tts' && typeof options.preferredVertexai === 'boolean'
+      ? [options.preferredVertexai, !options.preferredVertexai]
+      : getEndpointOrderForUserKey(userKey, options.preferredVertexai);
     for (const vertexai of endpoints) {
       const ai = createUserGeminiClient(userKey, options.timeoutMs ?? 24_000, vertexai);
       try {
@@ -290,6 +292,44 @@ Rules:
   return { transcript: cleaned, language };
 }
 
+function ensureWavAudioBase64(rawBase64: string, mimeType?: string): string {
+  const bytes = Buffer.from(rawBase64, 'base64');
+  // Check for 'RIFF' header (complete WAV file returned by unary generateContent)
+  if (
+    bytes.length >= 44 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46
+  ) {
+    return rawBase64;
+  }
+
+  // Raw PCM fallback (audio/L16 or audio/pcm, 24kHz mono 16-bit LE) -> wrap with 44-byte RIFF/WAV header
+  const rateMatch = String(mimeType || '').match(/rate=(\d+)/i);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(48000, parseInt(rateMatch[1], 10))) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const dataSize = bytes.length;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+  return Buffer.concat([header, bytes]).toString('base64');
+}
+
 export async function generateSpeechTtsWithGemini(
   text: string,
   options?: {
@@ -302,7 +342,8 @@ export async function generateSpeechTtsWithGemini(
   }
 ): Promise<string> {
   const safeText = String(text || '')
-    .replace(/[*_`#>-]/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[*_`#>~]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 1800);
@@ -312,7 +353,7 @@ export async function generateSpeechTtsWithGemini(
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceName = options?.voiceName || 'Zephyr';
+  const voiceName = options?.voiceName || (detectedLang === 'en' ? 'Zephyr' : 'Kore');
   const style =
     options?.style ||
     (detectedLang === 'ne'
@@ -325,37 +366,58 @@ export async function generateSpeechTtsWithGemini(
       preferredVertexai: options?.preferredVertexai,
       allowServerKey: options?.allowServerKey,
       modelHint: 'gemini-3.8-flash-lite-tts',
-      timeoutMs: 22_000,
+      timeoutMs: 24_000,
     },
     async ai => {
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
+      const ttsAttempts: { model: string; useSpeechMetadata: boolean }[] = [
+        { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
+        { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
+        { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
+      ];
+
+      let lastErr: any = null;
+      for (const attempt of ttsAttempts) {
+        try {
+          const response = await ai.models.generateContent({
+            model: attempt.model,
+            contents: [
               {
-                text: safeText,
-                speechMetadata: { style },
+                role: 'user',
+                parts: [
+                  attempt.useSpeechMetadata
+                    ? {
+                        text: safeText,
+                        speechMetadata: { style },
+                      }
+                    : {
+                        text: style ? `[Style: ${style}] ${safeText}` : safeText,
+                      },
+                ],
               },
             ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName },
+                },
+              },
             },
-          },
-        },
-      });
+          });
 
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
-        throw new GeminiServiceError(502, 'TTS generation returned no audio data.');
+          const parts = response.candidates?.[0]?.content?.parts || [];
+          const audioPart = parts.find((p: any) => Boolean(p?.inlineData?.data));
+          const base64Audio = audioPart?.inlineData?.data;
+          if (base64Audio) {
+            return ensureWavAudioBase64(base64Audio, audioPart?.inlineData?.mimeType);
+          }
+        } catch (err: any) {
+          lastErr = err;
+        }
       }
-      return base64Audio;
+
+      if (lastErr) throw lastErr;
+      throw new GeminiServiceError(502, 'TTS generation returned no audio data.');
     }
   );
 }
@@ -642,8 +704,22 @@ Language Rule:
     }
   }
 
+  const finalLang: 'ne' | 'en' = parsed.params?.language === 'en' ? 'en' : 'ne';
+  const fallbackReply =
+    finalLang === 'en'
+      ? 'Your request has been processed.'
+      : 'तपाईंको निर्देशन अनुसार काम गरिएको छ।';
+  const safeDisplayText = String(parsed.displayText || parsed.spokenReply || fallbackReply).trim();
+  const safeSpokenReply = String(parsed.spokenReply || parsed.displayText || fallbackReply).trim();
+
   return {
     ...parsed,
+    params: {
+      ...(parsed.params || { language: finalLang }),
+      language: finalLang,
+    },
+    spokenReply: safeSpokenReply,
+    displayText: safeDisplayText,
     matchedPdfPath,
     matchedPdfName,
     matchedPage,
