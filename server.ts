@@ -976,6 +976,11 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 app.use(express.static(path.resolve(__dirname, 'public')));
 
+// Never serve SPA index.html (200 text/html) for missing /pdfs/* asset requests
+app.use('/pdfs', (_req, res) => {
+  res.status(404).type('text/plain').send('PDF file not found');
+});
+
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(path.resolve(__dirname, 'dist')));
   app.get('*', (req, res) => {

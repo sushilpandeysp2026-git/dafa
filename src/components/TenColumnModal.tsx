@@ -340,7 +340,14 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                 </div>
                 {onOpenPdfViewer && (
                   <button
-                    onClick={() => onOpenPdfViewer(row.pdf_path, row.title_page || row.anusuchi_print_page || '1', row.title_name || row.anusuchi_title)}
+                    onClick={() =>
+                      onOpenPdfViewer(
+                        row.pdf_path,
+                        row.title_page || row.anusuchi_print_page || '1',
+                        [displaySectionId, displayTitleName].filter(Boolean).join(' ') ||
+                          [displayAnusuchiId, displayAnusuchiTitle].filter(Boolean).join(' ')
+                      )
+                    }
                     className="text-xs text-rose-700 hover:text-rose-900 hover:underline flex items-center gap-1 font-semibold cursor-pointer"
                   >
                     <span>मूल PDF खोल्नुहोस्</span>
@@ -383,7 +390,13 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                 </span>
                 {displayTitlePage && onOpenPdfViewer && (
                   <button
-                    onClick={() => onOpenPdfViewer(row.pdf_path, displayTitlePage, displayTitleName)}
+                    onClick={() =>
+                      onOpenPdfViewer(
+                        row.pdf_path,
+                        displayTitlePage,
+                        [displaySectionId, displayTitleName].filter(Boolean).join(' ') || displayTitleName
+                      )
+                    }
                     className="text-xs text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
                   >
                     <span>PDF मा हेर्नुहोस्</span>
@@ -475,7 +488,13 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                 </span>
                 {row.anusuchi_print_page && onOpenPdfViewer && (
                   <button
-                    onClick={() => onOpenPdfViewer(row.pdf_path, row.anusuchi_print_page, row.anusuchi_title || row.anusuchi_id)}
+                    onClick={() =>
+                      onOpenPdfViewer(
+                        row.pdf_path,
+                        row.anusuchi_print_page,
+                        [displayAnusuchiId, displayAnusuchiTitle].filter(Boolean).join(' ') || row.anusuchi_id
+                      )
+                    }
                     className="text-xs text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
                   >
                     <span>अनुसूची पृष्ठ हेर्नुहोस्</span>

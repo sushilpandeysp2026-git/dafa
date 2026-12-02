@@ -19,6 +19,7 @@ import type {
   ApprovedRepoDocumentEntry,
   ExternalAiModalTarget,
   LegalRow,
+  StoredDafaSummaryRecord,
 } from '../types';
 import { FontSizeScope } from '../context/FontSizeContext';
 import { FontSizeControls } from './FontSizeControls';
@@ -32,7 +33,12 @@ interface ExternalAiPromptModalProps {
   onClose: () => void;
   target: ExternalAiModalTarget | null;
   currentUser: User | null;
-  onRowsSaved: (pdfPath: string, rows: LegalRow[], updatedEntry?: ApprovedRepoDocumentEntry) => void;
+  onRowsSaved: (
+    pdfPath: string,
+    rows: LegalRow[],
+    updatedEntry?: ApprovedRepoDocumentEntry,
+    savedDafas?: StoredDafaSummaryRecord[]
+  ) => void;
 }
 
 function stripJsonCodeFences(raw: string): string {
@@ -53,6 +59,9 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'prompt' | 'import_json'>('prompt');
   const [preset, setPreset] = useState<PromptPreset>('ten_col');
+  const [includeSubclauseSummaryInJson, setIncludeSubclauseSummaryInJson] = useState<boolean>(true);
+  const [showAutoPromptInImportTab, setShowAutoPromptInImportTab] = useState<boolean>(false);
+  const [copiedImportPrompt, setCopiedImportPrompt] = useState<boolean>(false);
   const [extraNote, setExtraNote] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -61,15 +70,27 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
   const [savingRows, setSavingRows] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const generatedPrompt = useMemo(() => {
-    if (!target) return '';
-    const docLabel = target.pdfName || 'नेपाली कानुनी PDF दस्तावेज';
-    const folderLine = target.folderName ? `लक्षित फोल्डर: ${target.folderName}` : '';
-    const sourceLine = target.sourceUrl ? `स्रोत लिंक: ${target.sourceUrl}` : '';
-    const extraLine = extraNote.trim() ? `\nविशेष निर्देशन: ${extraNote.trim()}` : '';
+  const buildJsonWithSubclausePrompt = (
+    docLabel: string,
+    folderLine: string,
+    sourceLine: string,
+    extraLine: string,
+    withSummaries: boolean
+  ) => {
+    const summaryFields = withSummaries
+      ? `,
+    "summary_ne": "यस दफा/धाराको मूल व्यवस्था र यसमा रहेका सबै उपदफा (१), (२), (३)... तथा खण्ड (क), (ख)... र परन्तुकको सरल नेपाली सारांश (प्रत्येक उपदफा \\n• उपदफा (१): ... ढाँचामा)",
+    "key_obligations": ["मुख्य दायित्व, समयसीमा वा दण्ड/सजाय"]`
+      : '';
+    const summaryRules = withSummaries
+      ? `
+४. प्रत्येक object को "summary_ne" मा दफाको मूल व्यवस्थासँगै तिनका **सबै उपदफा (१), (२), (३)...**, **खण्ड (क), (ख)...** र **परन्तुक** को सरल नेपाली सारांश अनिवार्य समावेश गर्नुहोस्।
+५. "key_obligations" मा मुख्य कर्तव्य, हदम्याद वा दण्ड/सजाय बुँदागत राख्नुहोस्।
+६. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।`
+      : `
+४. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।`;
 
-    if (preset === 'ten_col') {
-      return `मलाई “${docLabel}” PDF दस्तावेजबाट सम्पूर्ण धारा/दफा/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
+    return `मलाई “${docLabel}” PDF दस्तावेजबाट सम्पूर्ण धारा/दफा/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
 
 ${folderLine}
 ${sourceLine}
@@ -85,15 +106,40 @@ ${sourceLine}
     "anusuchi_id": "अनुसूची भए मात्र जस्तै: अनुसूची-१, नत्र खाली \"\"",
     "anusuchi_title": "अनुसूचीको शीर्षक (नभए खाली \"\")",
     "anusuchi_print_page": "अनुसूची पृष्ठ संख्या (नभए खाली \"\")",
-    "type": "दफा वा धारा वा नियम वा निर्देशिका वा अनुसूची वा संशोधन"
+    "type": "दफा वा धारा वा नियम वा निर्देशिका वा अनुसूची वा संशोधन"${summaryFields}
   }
 ]
 
 नियमहरू:
 १. सबै शीर्षक र अंक सम्भव भएसम्म नेपाली देवनागरीमा (०-९) राख्नुहोस्।
 २. हरेक अनुसूचीलाई छुट्टै object बनाउनुहोस् र type मा "अनुसूची" लेख्नुहोस्।
-३. बीचमा कुनै पनि दफा नछोडी सम्पूर्ण सूची पूरा दिनुहोस्।
-४. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।${extraLine}`;
+३. बीचमा कुनै पनि दफा नछोडी सम्पूर्ण सूची पूरा दिनुहोस्।${summaryRules}${extraLine}`;
+  };
+
+  const autoJsonImportPrompt = useMemo(() => {
+    if (!target) return '';
+    const docLabel = target.pdfName || 'नेपाली कानुनी PDF दस्तावेज';
+    const folderLine = target.folderName ? `लक्षित फोल्डर: ${target.folderName}` : '';
+    const sourceLine = target.sourceUrl ? `स्रोत लिंक: ${target.sourceUrl}` : '';
+    const extraLine = extraNote.trim() ? `\nविशेष निर्देशन: ${extraNote.trim()}` : '';
+    return buildJsonWithSubclausePrompt(docLabel, folderLine, sourceLine, extraLine, true);
+  }, [target, extraNote]);
+
+  const generatedPrompt = useMemo(() => {
+    if (!target) return '';
+    const docLabel = target.pdfName || 'नेपाली कानुनी PDF दस्तावेज';
+    const folderLine = target.folderName ? `लक्षित फोल्डर: ${target.folderName}` : '';
+    const sourceLine = target.sourceUrl ? `स्रोत लिंक: ${target.sourceUrl}` : '';
+    const extraLine = extraNote.trim() ? `\nविशेष निर्देशन: ${extraNote.trim()}` : '';
+
+    if (preset === 'ten_col') {
+      return buildJsonWithSubclausePrompt(
+        docLabel,
+        folderLine,
+        sourceLine,
+        extraLine,
+        includeSubclauseSummaryInJson
+      );
     }
 
     if (preset === 'amendment_diff') {
@@ -111,25 +157,25 @@ ${sourceLine}
     }
 
     if (preset === 'subclause_summary') {
-      return `मलाई “${docLabel}” कानुनी दस्तावेजको प्रत्येक दफा/धारा/नियम सहित तिनका **सबै उपदफा (१), (२), (३)...**, **खण्ड (क), (ख), (ग)...**, **परन्तुक (Proviso)** तथा **हदम्याद र दण्ड/सजाय** को विस्तृत नेपाली सारांश तयार पारिदिनुहोस्।
+      return `मलाई “${docLabel}” कानुनी दस्तावेजको **प्रत्येक दफा/धारा/नियम र तिनका सबै उपदफा (१), (२), (३)... दुवैको** विस्तृत नेपाली सारांश (खण्ड (क), (ख), (ग)..., परन्तुक तथा हदम्याद र दण्ड/सजाय सहित) तयार पारिदिनुहोस्।
 
 ${folderLine}
 ${sourceLine}
 
 प्रस्तुति ढाँचा (प्रत्येक दफा/धाराको लागि अनिवार्य रूपमा यो ढाँचा पालना गर्नुहोस्):
 - **दफा/धारा नं. र शीर्षक [पृष्ठ नं.]**:
-  - **मूल व्यवस्था:** (संक्षिप्त सार)
+  - **दफाको मूल व्यवस्था:** (मुख्य सारांश)
   - **उपदफा (१):** ...
   - **उपदफा (२):** ... (दस्तावेजमा भएका सबै उपदफा र खण्ड (क), (ख)... क्रमशः नछुटाई लेख्नुहोस्)
   - **परन्तुक / स्पष्टीकरण:** (भएमा अनिवार्य उल्लेख गर्नुहोस्)
   - **हदम्याद / दण्ड / शुल्क र जिम्मेवार निकाय:** (भएमा स्पष्ट खुलाउनुहोस्)
 
 नियम:
-१. कुनै पनि उपदफा वा खण्ड नछोड्नुहोस्; सम्पूर्ण कागजातको सुरुदेखि अन्त्यसम्मका प्रावधानहरू समेट्नुहोस्।
+१. दफा र उपदफा दुवैको स्पष्ट सारांश दिनुहोस्; कुनै पनि उपदफा वा खण्ड नछोड्नुहोस्।
 २. सबै दफा, उपदफा र पृष्ठ संख्या नेपाली देवनागरी (०-९) र सरल नेपाली कानुनी भाषामा लेख्नुहोस्।${extraLine}`;
     }
 
-    return `“${docLabel}” कानुनी दस्तावेजको विस्तृत र सरल नेपाली सारांश तयार पार्नुहोस्।
+    return `“${docLabel}” कानुनी दस्तावेजको दफा र उपदफा दुवै समेटिएको विस्तृत र सरल नेपाली सारांश तयार पार्नुहोस्।
 
 ${folderLine}
 ${sourceLine}
@@ -137,18 +183,20 @@ ${sourceLine}
 निम्न खण्डहरू समावेश गर्नुहोस्:
 १. दस्तावेजको मूल उद्देश्य र लागू हुने क्षेत्र
 २. मुख्य बुँदाहरू (८ देखि १२ बुँदामा)
-३. महत्वपूर्ण दफा/धारा/नियम र तिनका उपदफा (१), (२)... सहितको व्याख्या
+३. प्रत्येक महत्वपूर्ण दफा/धारा/नियम र तिनका सबै उपदफा (१), (२), (३)... सहितको व्याख्या
 ४. कार्यालय प्रमुख, कर्मचारी वा नागरिकले पालना गर्नुपर्ने समयसीमा र अनिवार्य कर्तव्यहरू
 ५. अनुसूचीहरूको संक्षिप्त विवरण${extraLine}`;
-  }, [target, preset, extraNote]);
+  }, [target, preset, extraNote, includeSubclauseSummaryInJson]);
 
   const parsedJsonPreview = useMemo(() => {
     const clean = stripJsonCodeFences(jsonInput);
-    if (!clean) return { valid: false, rows: [] as Array<Partial<LegalRow>>, error: '' };
+    if (!clean) return { valid: false, rows: [] as Array<Partial<LegalRow>>, summaryCount: 0, error: '' };
     try {
       const parsed = JSON.parse(clean);
       const arr = Array.isArray(parsed)
         ? parsed
+        : Array.isArray(parsed?.legalRows)
+        ? parsed.legalRows
         : Array.isArray(parsed?.rows)
         ? parsed.rows
         : null;
@@ -156,14 +204,20 @@ ${sourceLine}
         return {
           valid: false,
           rows: [],
+          summaryCount: 0,
           error: 'JSON Array भित्र कम्तीमा १ दफा वा अनुसूची रेकर्ड हुनुपर्छ।',
         };
       }
-      return { valid: true, rows: arr as Array<Partial<LegalRow>>, error: '' };
+      const summaryCount = arr.filter(
+        (r: any) =>
+          String(r?.summary_ne || r?.summaryNepali || r?.summary || '').trim().length >= 8
+      ).length;
+      return { valid: true, rows: arr as Array<Partial<LegalRow>>, summaryCount, error: '' };
     } catch {
       return {
         valid: false,
         rows: [],
+        summaryCount: 0,
         error: 'अमान्य JSON ढाँचा। बाह्य AI ले दिएको पूरा [...] JSON Array पेस्ट गर्नुहोस्।',
       };
     }
@@ -230,7 +284,8 @@ ${sourceLine}
       onRowsSaved(
         target.pdfPath,
         data.pdfRows as LegalRow[],
-        data.updatedEntry as ApprovedRepoDocumentEntry | undefined
+        data.updatedEntry as ApprovedRepoDocumentEntry | undefined,
+        Array.isArray(data.savedDafas) ? (data.savedDafas as StoredDafaSummaryRecord[]) : undefined
       );
       setSaveMessage({
         type: 'ok',
@@ -332,10 +387,10 @@ ${sourceLine}
                 >
                   <div className="font-bold text-xs flex items-center gap-1.5">
                     <FileJson className="w-4 h-4 text-indigo-600" />
-                    <span>१०-स्तम्भ JSON निकाल्न</span>
+                    <span>JSON + दफा/उपदफा सारांश</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    मास्टर तालिका र फोल्डरमा सिधै Import गर्न मिल्ने JSON
+                    १०-स्तम्भ तालिका र दफा+उपदफा सारांश एउटै JSON मा Import गर्न
                   </div>
                 </button>
 
@@ -350,7 +405,7 @@ ${sourceLine}
                 >
                   <div className="font-bold text-xs flex items-center gap-1.5">
                     <ListTree className="w-4 h-4 text-rose-600" />
-                    <span>उपदफा सहितको सारांश</span>
+                    <span>दफा र उपदफा दुवैको सारांश</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     प्रत्येक दफा, उपदफा (१)(२)(३), खण्ड (क)(ख) र परन्तुकको विवरण
@@ -386,13 +441,27 @@ ${sourceLine}
                 >
                   <div className="font-bold text-xs flex items-center gap-1.5">
                     <FileText className="w-4 h-4 text-emerald-600" />
-                    <span>नेपाली सारांश तयार गर्न</span>
+                    <span>पूर्ण कागजात नेपाली सारांश</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    सरल नेपाली भाषामा मुख्य व्यवस्था र दायित्व निकाल्न
+                    सरल नेपालीमा मुख्य व्यवस्था, दफा/उपदफा र दायित्व निकाल्न
                   </div>
                 </button>
               </div>
+
+              {preset === 'ten_col' && (
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-900 bg-indigo-50/70 border border-indigo-200 rounded-lg px-3 py-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeSubclauseSummaryInJson}
+                    onChange={e => setIncludeSubclauseSummaryInJson(e.target.checked)}
+                    className="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>
+                    JSON भित्र प्रत्येक दफा र उपदफा (१), (२)... दुवैको नेपाली सारांश (summary_ne) पनि स्वतः निकाल्ने
+                  </span>
+                </label>
+              )}
 
               {/* Custom Admin Instruction */}
               <div>
@@ -502,12 +571,59 @@ ${sourceLine}
                 </div>
               )}
 
+              {/* Auto-created JSON + उपदफा सारांश Prompt directly inside JSON Import tab */}
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>स्वतः तयार Prompt (दफा र उपदफा दुवैको सारांश सहितको JSON बनाउन):</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowAutoPromptInImportTab(v => !v)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      {showAutoPromptInImportTab ? 'Prompt लुकाउनुहोस्' : 'Prompt हेर्नुहोस्'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(autoJsonImportPrompt);
+                          setCopiedImportPrompt(true);
+                          setTimeout(() => setCopiedImportPrompt(false), 2000);
+                        } catch {
+                          // ignore clipboard failure
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        copiedImportPrompt
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                      }`}
+                    >
+                      {copiedImportPrompt ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedImportPrompt ? 'Prompt कपी भयो ✓' : 'Prompt कपी गर्नुहोस्'}</span>
+                    </button>
+                  </div>
+                </div>
+                {showAutoPromptInImportTab && (
+                  <textarea
+                    readOnly
+                    value={autoJsonImportPrompt}
+                    rows={7}
+                    className="w-full p-2.5 rounded-lg border border-indigo-200 bg-white text-[11px] font-mono text-slate-800 leading-relaxed focus:outline-none"
+                  />
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="font-bold text-slate-800">
                   लक्षित PDF:{' '}
                   <span className="text-indigo-700">{target.pdfPath || target.pdfName}</span>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="radio"
@@ -526,6 +642,29 @@ ${sourceLine}
                     />
                     <span>थप गर्नुहोस् (Append)</span>
                   </label>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">
+                    <Upload className="w-3 h-3" />
+                    <span>.json फाइल छान्नुहोस्</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = ev => {
+                          const content = typeof ev.target?.result === 'string' ? ev.target.result : '';
+                          if (content.trim()) {
+                            setJsonInput(content);
+                            setSaveMessage(null);
+                          }
+                        };
+                        reader.readAsText(file, 'utf-8');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -535,8 +674,8 @@ ${sourceLine}
                   setJsonInput(e.target.value);
                   setSaveMessage(null);
                 }}
-                rows={11}
-                placeholder={`यहाँ बाह्य AI ले दिएको JSON Array पेस्ट गर्नुहोस्, जस्तै:\n[\n  {\n    "section_id": "१.",\n    "title_name": "संक्षिप्त नाम र प्रारम्भ",\n    "title_page": "१",\n    "anusuchi_id": "",\n    "anusuchi_title": "",\n    "anusuchi_print_page": "",\n    "type": "दफा"\n  }\n]`}
+                rows={10}
+                placeholder={`यहाँ बाह्य AI ले दिएको JSON Array पेस्ट गर्नुहोस्, जस्तै:\n[\n  {\n    "section_id": "१.",\n    "title_name": "संक्षिप्त नाम र प्रारम्भ",\n    "title_page": "१",\n    "anusuchi_id": "",\n    "anusuchi_title": "",\n    "anusuchi_print_page": "",\n    "type": "दफा",\n    "summary_ne": "मूल सार र उपदफा (१), (२)... सहितको सारांश"\n  }\n]`}
                 className="w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono text-slate-900 focus:outline-none focus:border-emerald-500"
               />
 
@@ -554,7 +693,11 @@ ${sourceLine}
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                       <span>
                         मान्य JSON! कुल{' '}
-                        <strong>{toDevaDigits(parsedJsonPreview.rows.length)}</strong> दफा/अनुसूची पङ्क्ति पहिचान गरियो।
+                        <strong>{toDevaDigits(parsedJsonPreview.rows.length)}</strong> दफा/अनुसूची पङ्क्ति पहिचान गरियो
+                        {parsedJsonPreview.summaryCount > 0
+                          ? ` (${toDevaDigits(parsedJsonPreview.summaryCount)} दफा/उपदफा सारांश सहित)`
+                          : ''}
+                        ।
                       </span>
                     </>
                   ) : (

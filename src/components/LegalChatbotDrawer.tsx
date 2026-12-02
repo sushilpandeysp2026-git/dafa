@@ -245,7 +245,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     if (initialSearchQuery) {
       setSearchQuery(initialSearchQuery);
     }
-  }, [isOpen, initialTab, initialSearchQuery]);
+    if (!isAdminOrOwner && !hasPersonalKey) {
+      setShowKeyPanel(true);
+    }
+  }, [isOpen, initialTab, initialSearchQuery, isAdminOrOwner, hasPersonalKey]);
 
   useEffect(() => {
     if (!isOpen || !voiceTurnSeed || voiceTurnSeed.id === lastSeedIdRef.current) return;
@@ -819,21 +822,19 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
           {!isAdminOrOwner && showKeyPanel && (
             <div className="rounded-xl bg-white border border-indigo-200 p-3 space-y-2.5 shadow-2xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <p className="text-[11px] text-slate-700 leading-relaxed">
-                  आफ्नै Gemini AI आवाज र च्याट चलाउन: <strong className="text-slate-900">लिङ्क खोल्नुहोस् → Create API Key गर्नुहोस् → Copy गरेर तल Paste गर्नुहोस्।</strong> (Key नराखेमा पनि निःशुल्क मोबाइल आवाज मोड स्वतः चल्नेछ।)
-                </p>
+              <p className="text-[11px] text-slate-700 leading-relaxed">
+                आफ्नै Gemini Key बाट Voice Chat चलाउन{' '}
                 <a
                   href="https://aistudio.google.com/api-keys"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] shrink-0 w-fit"
+                  className="inline-flex items-center gap-0.5 text-indigo-700 hover:text-indigo-900 underline font-extrabold"
                 >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>AI Studio बाट Key बनाउनुहोस्</span>
+                  <span>यहाँ</span>
                   <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
+                </a>{' '}
+                गई Create Key गरेर Copy गरी तल Paste गर्नुहोस्। (Key नराखेमा निःशुल्क मोबाइल आवाज मोड स्वतः चल्नेछ।)
+              </p>
 
               <form
                 onSubmit={async e => {
@@ -854,7 +855,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                     type={showApiKeyText ? 'text' : 'password'}
                     value={apiKeyInput}
                     onChange={e => setApiKeyInput(e.target.value)}
-                    placeholder="Create & Copy गरेको Gemini API Key (AIza...) यहाँ Paste गर्नुहोस्"
+                    placeholder="Copy गरेको API Key (AIza...) यहाँ Paste गर्नुहोस्"
                     className="w-full px-3 py-1.5 pr-9 rounded-lg border border-slate-300 bg-slate-50 text-slate-900 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button

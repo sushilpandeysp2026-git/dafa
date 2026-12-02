@@ -1154,8 +1154,22 @@ export default function App() {
   }, []);
 
   const handleExternalAiRowsSaved = useCallback(
-    (pdfPath: string, pdfRows: LegalRow[], updatedEntry?: ApprovedRepoDocumentEntry) => {
+    (
+      pdfPath: string,
+      pdfRows: LegalRow[],
+      updatedEntry?: ApprovedRepoDocumentEntry,
+      savedDafas?: StoredDafaSummaryRecord[]
+    ) => {
       setCustomRows(prev => [...prev.filter(r => r.pdf_path !== pdfPath), ...pdfRows]);
+      if (savedDafas && savedDafas.length > 0) {
+        setRawFirestoreDafaSummaries(prev => {
+          const map = new Map<string, StoredDafaSummaryRecord>(prev.map(r => [r.docId, r]));
+          for (const rec of savedDafas) {
+            map.set(rec.docId, rec);
+          }
+          return Array.from(map.values());
+        });
+      }
       if (updatedEntry) {
         handleRepoDocAddedOrUpdated(updatedEntry);
       } else {

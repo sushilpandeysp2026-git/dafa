@@ -962,12 +962,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                   href="https://aistudio.google.com/api-keys"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-amber-300 hover:text-amber-200 underline font-bold inline-flex items-center gap-0.5"
+                  className="text-amber-300 hover:text-amber-200 underline font-extrabold inline-flex items-center gap-0.5"
                 >
-                  <span>AI Studio बाट Key बनाउनुहोस्</span>
+                  <span>यहाँ</span>
                   <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-                , Copy गरी तल Paste गर्नुहोस् (नराखेमा निःशुल्क मोबाइल आवाज चल्छ)।
+                </a>{' '}
+                गई Create Key गरेर Copy गरी तल Paste गर्नुहोस्। (नराखेमा निःशुल्क मोबाइल आवाज मोड चल्नेछ।)
               </div>
               <form
                 onSubmit={async e => {
@@ -987,7 +987,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                   type="password"
                   value={hudKeyInput}
                   onChange={e => setHudKeyInput(e.target.value)}
-                  placeholder="AIza... यहाँ Paste गर्नुहोस्"
+                  placeholder="Copy गरेको Key (AIza...) यहाँ Paste गर्नुहोस्"
                   className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
                 <button

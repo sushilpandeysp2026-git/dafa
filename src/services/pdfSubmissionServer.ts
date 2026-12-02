@@ -29,12 +29,19 @@ import {
   upsertSummariesAndMetadataToTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
 } from './tursoGitHubStore.ts';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds.ts';
+import {
+  sanitizeNepaliSummaryText,
+  sanitizeObligationsList,
+} from '../utils/summarySanitizer.ts';
 import type {
+  DafaSummaryItem,
   DocumentSummary,
   GitHubRepoPdfDiffItem,
   LegalRow,
   PdfSubmissionRecord,
   PdfSubmissionType,
+  StoredDafaSummaryRecord,
 } from '../types';
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
@@ -1882,10 +1889,19 @@ export async function saveCustomLegalRowsForPdf(params: {
   folderName: string;
   subfolderName?: string;
   mode: 'replace' | 'append';
-  rawRows: Array<Partial<LegalRow>>;
+  rawRows: Array<
+    Partial<LegalRow> & {
+      summary_ne?: string;
+      summaryNepali?: string;
+      summary?: string;
+      key_obligations?: string[];
+      keyObligations?: string[];
+    }
+  >;
 }): Promise<{
   savedCount: number;
   pdfRows: LegalRow[];
+  savedDafas: StoredDafaSummaryRecord[];
   updatedEntry?: ApprovedUploadDocumentEntry;
   messageNe: string;
 }> {
@@ -1911,6 +1927,7 @@ export async function saveCustomLegalRowsForPdf(params: {
     throw new Error('कम्तीमा १ मान्य दफा/अनुसूची पङ्क्ति आवश्यक छ।');
   }
 
+  const importedDafaDrafts: DafaSummaryItem[] = [];
   const sanitizedIncoming: LegalRow[] = params.rawRows.slice(0, 1500).map((r, idx) => {
     const anusuchiId = String(r.anusuchi_id || '').trim().slice(0, 120);
     const sectionId = String(r.section_id || '').trim().slice(0, 120);
@@ -1918,7 +1935,7 @@ export async function saveCustomLegalRowsForPdf(params: {
     const inferredType =
       typeRaw || (anusuchiId || /^अनुसूची/i.test(sectionId) ? 'अनुसूची' : 'दफा');
 
-    return {
+    const row: LegalRow = {
       folder_id: folderId,
       subfolder_id: String(r.subfolder_id || '').trim().slice(0, 30),
       folder_name: folderName,
@@ -1934,6 +1951,33 @@ export async function saveCustomLegalRowsForPdf(params: {
       type: inferredType,
       order_index: typeof r.order_index === 'number' ? r.order_index : idx + 1,
     };
+
+    const rawSummary = String(r.summary_ne || r.summaryNepali || r.summary || '').trim();
+    if (rawSummary.length >= 8) {
+      const cleanedSummary = sanitizeNepaliSummaryText(rawSummary) || rawSummary.slice(0, 5000);
+      const rawObs = Array.isArray(r.key_obligations)
+        ? r.key_obligations
+        : Array.isArray(r.keyObligations)
+        ? r.keyObligations
+        : [];
+      importedDafaDrafts.push({
+        docId: buildDafaSummaryDocId(row),
+        pdfPath,
+        pdfName,
+        folderId,
+        sectionId: row.section_id,
+        titleName: row.title_name || row.anusuchi_title,
+        titlePage: row.title_page || row.anusuchi_print_page,
+        recordType: inferredType,
+        anusuchiId: row.anusuchi_id,
+        anusuchiTitle: row.anusuchi_title,
+        summaryNepali: cleanedSummary.slice(0, 5000),
+        keyObligations: sanitizeObligationsList(rawObs.map(x => String(x || ''))),
+        modelUsed: 'external-ai-json',
+      });
+    }
+
+    return row;
   });
 
   const existingAll = await readCustomLegalRows();
@@ -1963,9 +2007,11 @@ export async function saveCustomLegalRowsForPdf(params: {
     await writeApprovedUploadsManifest(manifest);
   }
 
+  let savedDafas: StoredDafaSummaryRecord[] = [];
   if (isTursoConfigured()) {
-    await upsertSummariesAndMetadataToTursoAndGitHub({
+    const upsertRes = await upsertSummariesAndMetadataToTursoAndGitHub({
       actorUid: params.reviewer.uid,
+      dafaSummaries: importedDafaDrafts.length > 0 ? importedDafaDrafts : undefined,
       pdfMetadata: [
         updatedEntry
           ? { ...updatedEntry, updatedByUid: params.reviewer.uid }
@@ -1982,15 +2028,27 @@ export async function saveCustomLegalRowsForPdf(params: {
               updatedByUid: params.reviewer.uid,
             },
       ],
-      commitMessage: `Update PDF row counts metadata for ${pdfName}`,
+      commitMessage:
+        importedDafaDrafts.length > 0
+          ? `Update PDF rows & ${importedDafaDrafts.length} dafa+updafa summaries for ${pdfName}`
+          : `Update PDF row counts metadata for ${pdfName}`,
     }).catch(() => null);
+    if (upsertRes?.savedDafas) {
+      savedDafas = upsertRes.savedDafas;
+    }
   }
+
+  const summarySuffix =
+    savedDafas.length > 0
+      ? ` र ${savedDafas.length} दफा/उपदफा सारांश`
+      : '';
 
   return {
     savedCount: sanitizedIncoming.length,
     pdfRows: currentPdfRows,
+    savedDafas,
     updatedEntry,
-    messageNe: `“${pdfName}” का लागि ${sanitizedIncoming.length} दफा/अनुसूची रेकर्ड पोर्टलमा सेभ गरियो!`,
+    messageNe: `“${pdfName}” का लागि ${sanitizedIncoming.length} दफा/अनुसूची रेकर्ड${summarySuffix} पोर्टलमा सेभ गरियो!`,
   };
 }
 

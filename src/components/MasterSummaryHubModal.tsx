@@ -120,6 +120,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   const [importFolder, setImportFolder] = useState<string>('');
   const [importDocPath, setImportDocPath] = useState<string>('');
   const [importPromptTarget, setImportPromptTarget] = useState<'both' | 'pdf' | 'dafas'>('both');
+  const [importIncludeSubclauses, setImportIncludeSubclauses] = useState<boolean>(true);
   const [importSkipCachedDafas, setImportSkipCachedDafas] = useState<boolean>(true);
 
   const [scopeMode, setScopeMode] = useState<'all' | 'folder' | 'doc'>('all');
@@ -675,7 +676,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         {
           reference: 'दफा १',
           title: 'संक्षिप्त नाम र प्रारम्भ',
-          summary: '१–२ वाक्यको स्पष्ट व्याख्या।',
+          summary: importIncludeSubclauses
+            ? 'मूल व्यवस्था १ वाक्य + उपदफा (१), (२)... र खण्ड (क), (ख)... को क्रमबद्ध नेपाली विवरण।'
+            : '१–२ वाक्यको स्पष्ट व्याख्या।',
           page: '१',
         },
       ],
@@ -687,6 +690,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       modelUsed: 'external-ai',
     };
 
+    const sampleDafaSummaryText = importIncludeSubclauses
+      ? 'मूल व्यवस्थाको १–२ वाक्यको सार...\n• उपदफा (१): पहिलो उपदफाको स्पष्ट प्रावधान...\n• उपदफा (२): दोस्रो उपदफा, खण्ड (क), (ख)... र परन्तुकको विवरण...'
+      : 'यस प्रावधानको २–३ वाक्यको स्पष्ट, आधिकारिक र शुद्ध नेपाली युनिकोड सारांश...';
+
     const dafaSample = isNewPdfExtraction
       ? [
           {
@@ -697,7 +704,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             recordType: 'दफा',
             anusuchiId: '',
             anusuchiTitle: '',
-            summaryNepali: 'यस प्रावधानको २–३ वाक्यको स्पष्ट, आधिकारिक र शुद्ध नेपाली युनिकोड सारांश...',
+            summaryNepali: sampleDafaSummaryText,
             keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
           },
           {
@@ -708,14 +715,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             recordType: 'दफा',
             anusuchiId: '',
             anusuchiTitle: '',
-            summaryNepali: 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा...',
+            summaryNepali: importIncludeSubclauses
+              ? 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा:\n• खण्ड (क): ...\n• खण्ड (ख): ...'
+              : 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा...',
             keyObligations: ['परिभाषित प्रमुख शब्दहरू'],
           },
         ]
       : targetDafaPayload.slice(0, 1).map(d => ({
           docId: d.docId,
           sectionId: d.sectionId || d.anusuchiId,
-          summaryNepali: 'यस प्रावधानको २–३ वाक्यको स्पष्ट, तटस्थ र शुद्ध नेपाली युनिकोड सारांश...',
+          summaryNepali: sampleDafaSummaryText,
           keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
         }));
 
@@ -792,6 +801,11 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       isNewPdfExtraction
         ? `६. डाउनलोड गर्न मिल्ने .json फाइल: तयार भएको सम्पूर्ण वैध UTF-8 (ensure_ascii=False) JSON डाटालाई "${suggestedImportJsonFilename}" नामको सिधै डाउनलोड गर्न मिल्ने .json फाइल (वा एउटै पूर्ण \`\`\`json कोड ब्लकमा) दिनुहोस्।`
         : '६. टोकन बचत ढाँचा: "dafaSummaries" का प्रत्येक रेकर्डमा तलको नमूना अनुसार केवल "docId", "sectionId", "summaryNepali" र "keyObligations" मात्र राख्नुहोस् (प्रत्येक वस्तुमा लामो pdfPath/titleName दोहोर्‍याउनु पर्दैन — पोर्टलले docId बाट स्वतः मिलाउँछ)।',
+      ...(importIncludeSubclauses
+        ? [
+            '७. दफा र उपदफा दुवैको अनिवार्य सारांश: प्रत्येक दफा/धाराको "summaryNepali" र PDF सारांशको "importantSections[].summary" भित्र मूल व्यवस्थासँगै त्यस दफामा रहेका सबै उपदफा (१), (२), (३)..., खण्ड (क), (ख)... तथा परन्तुक (Proviso) लाई छुट्टाछुट्टै लाइनमा (\\n• उपदफा (१): ..., \\n• उपदफा (२): ...) स्पष्ट खुलाएर लेख्नुहोस्। कुनै पनि उपदफा नछोड्नुहोस्।',
+          ]
+        : []),
     ];
 
     if (includeDafas) {
@@ -828,6 +842,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     activeImportFolder,
     importIncludePdfInPrompt,
     importIncludeDafasInPrompt,
+    importIncludeSubclauses,
     importDocPdfId,
     importTargetDafas,
     importTargetBreakdownLabel,
@@ -2228,9 +2243,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     <span className="font-bold text-slate-700">लक्ष्य:</span>
                     {(
                       [
-                        { id: 'both', label: 'PDF + दफा दुवै' },
+                        { id: 'both', label: 'PDF + दफा र उपदफा दुवै' },
                         { id: 'pdf', label: 'PDF सारांश मात्र' },
-                        { id: 'dafas', label: 'दफाहरू मात्र' },
+                        { id: 'dafas', label: 'दफा र उपदफा मात्र' },
                       ] as const
                     ).map(opt => (
                       <button
@@ -2248,17 +2263,29 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     ))}
                   </div>
 
-                  <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={importSkipCachedDafas}
-                      onChange={e => {
-                        setImportSkipCachedDafas(e.target.checked);
-                      }}
-                      className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
-                    />
-                    <span>पहिले नै तयार/सेभ भएका सारांश छोड्नुहोस् (कडाइका साथ लागू)</span>
-                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-purple-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={importIncludeSubclauses}
+                        onChange={e => setImportIncludeSubclauses(e.target.checked)}
+                        className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
+                      />
+                      <span>उपदफा (१)(२)... सहित दुवैको सारांश</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={importSkipCachedDafas}
+                        onChange={e => {
+                          setImportSkipCachedDafas(e.target.checked);
+                        }}
+                        className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                      />
+                      <span>पहिले नै तयार/सेभ भएका सारांश छोड्नुहोस् (कडाइका साथ लागू)</span>
+                    </label>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 pt-1.5 border-t border-purple-200/70">

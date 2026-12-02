@@ -406,7 +406,14 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
               <div className="flex items-start gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
                 <button
-                  onClick={() => onOpenPdf(r.pdf_path, r.title_page || r.anusuchi_print_page || '1', r.title_name || r.anusuchi_title)}
+                  onClick={() =>
+                    onOpenPdf(
+                      r.pdf_path,
+                      r.title_page || r.anusuchi_print_page || '1',
+                      [displaySectionId, displayTitleName].filter(Boolean).join(' ') ||
+                        [displayAnusuchiId, r.anusuchi_title].filter(Boolean).join(' ')
+                    )
+                  }
                   className="text-left font-semibold text-slate-900 hover:text-red-700 hover:underline leading-snug cursor-pointer transition-colors"
                   title="क्लिक गरी मूल PDF हेर्नुहोस्"
                 >
@@ -529,7 +536,13 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
             const physNum = toPhysicalPdfPage(r.pdf_path, rawNum);
             return (
               <button
-                onClick={() => onOpenPdf(r.pdf_path, displayTitlePage, displayTitleName)}
+                onClick={() =>
+                  onOpenPdf(
+                    r.pdf_path,
+                    displayTitlePage,
+                    [displaySectionId, displayTitleName].filter(Boolean).join(' ') || displayTitleName
+                  )
+                }
                 className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 transition-colors cursor-pointer text-[11px] whitespace-nowrap"
                 title={
                   physNum !== rawNum
@@ -571,7 +584,13 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
             const physNum = toPhysicalPdfPage(r.pdf_path, rawNum);
             return (
               <button
-                onClick={() => onOpenPdf(r.pdf_path, r.anusuchi_print_page, r.anusuchi_title || displayAnusuchiId)}
+                onClick={() =>
+                  onOpenPdf(
+                    r.pdf_path,
+                    r.anusuchi_print_page,
+                    [displayAnusuchiId, r.anusuchi_title].filter(Boolean).join(' ') || displayAnusuchiId
+                  )
+                }
                 className="px-1.5 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-900 transition-colors cursor-pointer text-[11px] whitespace-nowrap"
                 title={
                   physNum !== rawNum
@@ -621,7 +640,14 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
               )}
             </button>
             <button
-              onClick={() => onOpenPdf(r.pdf_path, r.title_page || r.anusuchi_print_page || '1', r.title_name || r.anusuchi_title)}
+              onClick={() =>
+                onOpenPdf(
+                  r.pdf_path,
+                  r.title_page || r.anusuchi_print_page || '1',
+                  [displaySectionId, displayTitleName].filter(Boolean).join(' ') ||
+                    [displayAnusuchiId, r.anusuchi_title].filter(Boolean).join(' ')
+                )
+              }
               className="p-1 rounded bg-slate-100 hover:bg-red-100 text-red-700 transition-colors cursor-pointer"
               title="PDF खोल्नुहोस्"
             >

@@ -286,7 +286,9 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                 const rawPage = isAnu
                   ? row.anusuchi_print_page || secPage || '1'
                   : secPage || row.anusuchi_print_page || '1';
-                const highlightText = isAnu ? anuId || anuTitle : secId || secTitle;
+                const highlightText = isAnu
+                  ? [anuId, anuTitle].filter(Boolean).join(' ')
+                  : [secId, secTitle].filter(Boolean).join(' ');
                 const badgeText = isAnu
                   ? anuId || 'अनुसूची'
                   : `${row.type || 'दफा'} ${secId || ''}`.trim();

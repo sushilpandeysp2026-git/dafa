@@ -110,7 +110,24 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  const staticUrl = encodeStaticSegments(clean);
+  const resolveAliasPath = (p: string): string => {
+    let out = p;
+    if (out.includes('१२.८.')) {
+      return 'pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf';
+    }
+    if (out.includes('वन नियमावली')) {
+      return 'pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf';
+    }
+    out = out.replace(
+      /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी ऐन\//,
+      'pdfs/१. संबिधान र मुलुकी संहिता/'
+    );
+    out = out.replace(/अनसुूची-१\.pdf$/, 'अनुसूची-१.pdf');
+    return out;
+  };
+
+  const resolvedAlias = resolveAliasPath(clean);
+  const staticUrl = encodeStaticSegments(resolvedAlias);
   res.setHeader('Cache-Control', 'public, max-age=86400');
   return res.redirect(307, staticUrl);
 }

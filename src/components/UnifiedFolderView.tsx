@@ -1196,7 +1196,14 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       >
                         <div className="flex items-center justify-center gap-1">
                           <button
-                            onClick={() => onOpenPdf(row.pdf_path, row.anusuchi_print_page || row.title_page || '1', row.title_name || row.anusuchi_title)}
+                            onClick={() =>
+                              onOpenPdf(
+                                row.pdf_path,
+                                row.anusuchi_print_page || row.title_page || '1',
+                                [getDisplaySectionId(row), getDisplaySectionTitle(row)].filter(Boolean).join(' ') ||
+                                  [formatAnusuchiIdOnly(row.anusuchi_id), row.anusuchi_title].filter(Boolean).join(' ')
+                              )
+                            }
                             className="p-1 rounded hover:bg-slate-200 text-slate-600 hover:text-indigo-700 transition-colors"
                             title="यस पेजको PDF हेर्नुहोस्"
                           >

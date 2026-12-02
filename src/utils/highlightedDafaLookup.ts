@@ -24,12 +24,25 @@ function devaToAsciiDigits(s: string): string {
   return (s || '').replace(/[०-९]/g, d => String('०१२३४५६७८९'.indexOf(d)));
 }
 
+function stripZeroWidth(s: string): string {
+  return (s || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+}
+
 function normalizeStr(s: string): string {
-  return devaToAsciiDigits((s || '').normalize('NFC'))
+  return devaToAsciiDigits(stripZeroWidth(s).normalize('NFC'))
     .replace(/[()[\]{}.,।:;ः'"`\-–—/]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+function softDevaStr(s: string): string {
+  return normalizeStr(s)
+    .replace(/ी/g, 'ि')
+    .replace(/ू/g, 'ु')
+    .replace(/[शष]/g, 'स')
+    .replace(/ँ/g, 'ं')
+    .replace(/व/g, 'ब');
 }
 
 const QUERY_STOP_WORDS = new Set([
@@ -197,35 +210,40 @@ export function findHighlightedDafaSummary(params: {
       score += 80;
     }
 
+    const rowTitleSoft = softDevaStr(displayTitle);
+    const queryTitleSoft = softDevaStr(parsedQuery.titleNorm);
+
     if (parsedQuery.titleNorm && rowTitleNorm) {
-      if (parsedQuery.titleNorm === rowTitleNorm) {
-        score += 90;
+      if (parsedQuery.titleNorm === rowTitleNorm || (queryTitleSoft && queryTitleSoft === rowTitleSoft)) {
+        score += 95;
       } else if (
-        parsedQuery.titleNorm.length >= 6 &&
+        parsedQuery.titleNorm.length >= 4 &&
         (rowTitleNorm.includes(parsedQuery.titleNorm) ||
-          parsedQuery.titleNorm.includes(rowTitleNorm))
+          parsedQuery.titleNorm.includes(rowTitleNorm) ||
+          (queryTitleSoft.length >= 4 &&
+            (rowTitleSoft.includes(queryTitleSoft) || queryTitleSoft.includes(rowTitleSoft))))
       ) {
-        score += 65;
+        score += 70;
       }
     }
 
     if (parsedQuery.tokens.length > 0 && rowTitleNorm) {
       let hits = 0;
       for (const tok of parsedQuery.tokens) {
-        if (rowTitleNorm.includes(tok)) hits++;
+        if (rowTitleNorm.includes(tok) || rowTitleSoft.includes(softDevaStr(tok))) hits++;
       }
       if (hits > 0) {
-        score += hits * 20;
+        score += hits * 24;
       }
     }
 
     if (parsedLine.tokens.length > 0 && rowTitleNorm) {
       let lineHits = 0;
       for (const tok of parsedLine.tokens) {
-        if (rowTitleNorm.includes(tok)) lineHits++;
+        if (rowTitleNorm.includes(tok) || rowTitleSoft.includes(softDevaStr(tok))) lineHits++;
       }
       if (lineHits > 0) {
-        score += lineHits * 12;
+        score += lineHits * 14;
       }
     }
 
@@ -243,7 +261,7 @@ export function findHighlightedDafaSummary(params: {
     }
   }
 
-  const minThreshold = requireExactPage ? 110 : 80;
+  const minThreshold = requireExactPage ? 85 : 65;
   if (!bestRow || bestScore < minThreshold) {
     return null;
   }

@@ -690,7 +690,9 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const hasCleanSummary = Boolean(cleanSumText);
                 const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
-                const highlightText = isAnu ? anuId || anuTitle : secId || secTitle;
+                const highlightText = isAnu
+                  ? [anuId, anuTitle].filter(Boolean).join(' ')
+                  : [secId, secTitle].filter(Boolean).join(' ');
 
                 return (
                   <div

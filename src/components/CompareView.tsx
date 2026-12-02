@@ -787,7 +787,8 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                     onOpenPdf(
                       leftDocPath,
                       String(leftPhysicalPage),
-                      getDisplaySectionId(leftRow) || getDisplaySectionTitle(leftRow)
+                      [getDisplaySectionId(leftRow), getDisplaySectionTitle(leftRow)].filter(Boolean).join(' ') ||
+                        [leftRow.anusuchi_id, leftRow.anusuchi_title].filter(Boolean).join(' ')
                     )
                   }
                   className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -1001,7 +1002,8 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                     onOpenPdf(
                       activeRightDocPath,
                       String(rightPhysicalPage),
-                      getDisplaySectionId(rightRow) || getDisplaySectionTitle(rightRow)
+                      [getDisplaySectionId(rightRow), getDisplaySectionTitle(rightRow)].filter(Boolean).join(' ') ||
+                        [rightRow.anusuchi_id, rightRow.anusuchi_title].filter(Boolean).join(' ')
                     )
                   }
                   className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
@@ -1240,7 +1242,10 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                 pdfPath={leftDocPath}
                 page={leftPhysicalPage}
                 title={leftDocInfo?.filename}
-                highlightText={getDisplaySectionId(leftRow) || getDisplaySectionTitle(leftRow)}
+                highlightText={
+                  [getDisplaySectionId(leftRow), getDisplaySectionTitle(leftRow)].filter(Boolean).join(' ') ||
+                  [leftRow.anusuchi_id, leftRow.anusuchi_title].filter(Boolean).join(' ')
+                }
                 onHighlightMatch={setCompareHighlightMatch}
               />
             ) : rightRow ? (
@@ -1248,7 +1253,10 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                 pdfPath={activeRightDocPath}
                 page={rightPhysicalPage}
                 title={rightDocInfo?.filename}
-                highlightText={getDisplaySectionId(rightRow) || getDisplaySectionTitle(rightRow)}
+                highlightText={
+                  [getDisplaySectionId(rightRow), getDisplaySectionTitle(rightRow)].filter(Boolean).join(' ') ||
+                  [rightRow.anusuchi_id, rightRow.anusuchi_title].filter(Boolean).join(' ')
+                }
                 onHighlightMatch={setCompareHighlightMatch}
               />
             ) : null}

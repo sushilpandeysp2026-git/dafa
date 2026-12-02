@@ -68,7 +68,7 @@ interface PdfSummaryModalProps {
   onSummarySaved?: (record: StoredPdfSummaryRecord) => void;
   onSummariesSaved?: (records: StoredPdfSummaryRecord[]) => void;
   onSummaryDeleted?: (docId: string) => void;
-  onOpenPdf: (path: string, page: string) => void;
+  onOpenPdf: (path: string, page: string, highlightText?: string) => void;
   onOpenMdSync?: (filename: string, page?: string) => void;
   onAskInChat?: (context: { pdfName: string; folderName?: string; summarySnippet?: string }) => void;
   onSearchUpdates?: (query: string, contextTitle?: string) => void;
@@ -928,7 +928,8 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  onOpenPdf(selectedPath, sec.page);
+                                  const highlightQuery = [sec.reference, sec.title].filter(Boolean).join(' ').trim();
+                                  onOpenPdf(selectedPath, sec.page, highlightQuery || undefined);
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-bold text-[11px] cursor-pointer transition-colors"
                                 title="PDF मा यो पृष्ठ हेर्नुहोस्"

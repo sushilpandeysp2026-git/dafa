@@ -35,10 +35,60 @@ export function toStaticPdfUrl(pdfPath: string): string {
 }
 
 /**
+ * Expands known directory/spelling aliases so both legacy data paths and on-disk `public/pdfs` paths resolve.
+ */
+export function expandPdfPathAliases(pdfPath: string): string[] {
+  const clean = (pdfPath || '').replace(/\\/g, '/').replace(/^\/+/, '').trim();
+  if (!clean) return [];
+  const withPdfs = clean.startsWith('pdfs/') ? clean : `pdfs/${clean}`;
+
+  const rawSet = new Set<string>([clean, withPdfs]);
+
+  if (clean.includes('१२.८.')) {
+    rawSet.add(
+      'pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf'
+    );
+  }
+  if (clean.includes('वन नियमावली')) {
+    rawSet.add(
+      'pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf'
+    );
+    rawSet.add('pdfs/४. नियमावली/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf');
+  }
+
+  for (const p of Array.from(rawSet)) {
+    // Bidirectional Folder 1 name normalization
+    rawSet.add(
+      p.replace(
+        /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी ऐन\//,
+        'pdfs/१. संबिधान र मुलुकी संहिता/'
+      )
+    );
+    rawSet.add(
+      p.replace(
+        /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
+        'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
+      )
+    );
+  }
+
+  for (const p of Array.from(rawSet)) {
+    rawSet.add(p.replace(/अनसुूची-१\.pdf$/, 'अनुसूची-१.pdf'));
+    rawSet.add(p.replace(/अनुसूची-१\.pdf$/, 'अनसुूची-१.pdf'));
+    rawSet.add(p.replace(/^(pdfs\/१२\.[^/]+\/१२\.५\.)\s+/, '$1  '));
+    rawSet.add(p.replace(/^(pdfs\/१२\.[^/]+\/१२\.५\.)\s{2,}/, '$1 '));
+    rawSet.add(p.replace(/\s+\.pdf$/i, '.pdf'));
+    rawSet.add(p.replace(/\.pdf$/i, ' .pdf'));
+  }
+
+  return Array.from(rawSet).filter(Boolean);
+}
+
+/**
  * Robust candidate URLs in priority order for loading PDF documents:
- * 1. Direct static asset on same origin (/pdfs/...) - native Vercel CDN / Vite static asset
- * 2. Express streaming proxy (/api/pdf-proxy?path=...) - used when Express backend is running
- * 3. Remote GitHub Raw URL with CORS enabled (*)
+ * 1. Express / Vercel API streaming proxy (/api/pdf-proxy?path=...) - resolves aliases, Sangalo slicing, Range/206 & GitHub fallback with guaranteed PDF headers
+ * 2. Direct static assets on same origin (/pdfs/...) using canonical + alias paths
+ * 3. Remote GitHub Raw URLs with CORS enabled (*)
  */
 export function getPdfCandidateUrls(pdfPath: string): string[] {
   if (!pdfPath) return [];
@@ -48,43 +98,42 @@ export function getPdfCandidateUrls(pdfPath: string): string[] {
   if (!rel) return [];
 
   const candidates: string[] = [];
+  const proxyUrl = `/api/pdf-proxy?path=${encodeURIComponent(rel)}`;
 
   // Virtual sliced Sangalo (5-11) standalone PDFs are dynamically sliced via /api/pdf-proxy
-  if (findSangaloByPdfPathOrName(clean)) {
-    candidates.push(`/api/pdf-proxy?path=${encodeURIComponent(clean)}`);
+  if (findSangaloByPdfPathOrName(rel)) {
+    candidates.push(proxyUrl);
     return candidates;
   }
 
-  // 1. Direct static asset served by Vite / Vercel (instant, no proxy overhead)
-  if (clean.includes('१२.८.')) {
-    const alias52 =
-      'pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf';
-    candidates.push(toStaticPdfUrl(alias52));
+  // 1. Express / backend proxy FIRST: prevents missing static /pdfs/* from returning 200 HTML SPA fallback
+  candidates.push(proxyUrl);
+
+  const aliases = expandPdfPathAliases(rel);
+
+  // 2. Direct static assets (prioritize corrected disk aliases first, then exact rel)
+  const sortedAliases = [...aliases].sort((a, b) => {
+    const aDiskLikely =
+      a.includes('१. संबिधान र मुलुकी संहिता/') ||
+      a.includes('११.१. भुमि आयोग हाल/') ||
+      a.includes('५.२. जग्गा नापजाँच');
+    const bDiskLikely =
+      b.includes('१. संबिधान र मुलुकी संहिता/') ||
+      b.includes('११.१. भुमि आयोग हाल/') ||
+      b.includes('५.२. जग्गा नापजाँच');
+    if (aDiskLikely !== bDiskLikely) return aDiskLikely ? -1 : 1;
+    return 0;
+  });
+
+  for (const alias of sortedAliases) {
+    const staticUrl = toStaticPdfUrl(alias);
+    if (staticUrl) candidates.push(staticUrl);
   }
-  const staticUrl = toStaticPdfUrl(clean);
-  if (staticUrl) candidates.push(staticUrl);
 
-  // 2. Express streaming proxy (when backend server is active)
-  candidates.push(`/api/pdf-proxy?path=${encodeURIComponent(clean)}`);
-
-  // 3. Known folder alias in static files
-  const mapped = clean.replace(
-    /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-    'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
-  );
-  if (mapped !== clean) {
-    candidates.push(toStaticPdfUrl(mapped));
-  }
-
-  // 4. Remote GitHub Raw URL with CORS enabled
-  const githubRaw = toGitHubRawUrl(clean);
-  if (githubRaw) candidates.push(githubRaw);
-  if (clean.includes('१२.८.')) {
-    candidates.push(
-      toGitHubRawUrl(
-        'pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf'
-      )
-    );
+  // 3. Remote GitHub Raw URLs (CORS *) as final resilient fallback
+  for (const alias of sortedAliases) {
+    const githubRaw = toGitHubRawUrl(alias);
+    if (githubRaw) candidates.push(githubRaw);
   }
 
   return Array.from(new Set(candidates));
