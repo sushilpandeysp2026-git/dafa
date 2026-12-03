@@ -23,6 +23,7 @@ import {
   isAnusuchiRow,
 } from './urlUtils';
 import { buildDafaSummaryDocId } from './summaryDocIds';
+import { cleanSpokenNepali } from './cleanSpokenNepali';
 
 export interface LocalPortalKnowledgeBase {
   allRows: LegalRow[];
@@ -812,7 +813,7 @@ export async function resolveLocalVoiceCommand(params: {
       matchedPdfPath: top.row.pdf_path,
       matchedPdfName: top.row.pdf_name,
       matchedPage: topPage,
-      spokenReply: `${top.row.pdf_name} को ${topLabel} (पृष्ठ ${topPage}): ${topSummary.slice(0, 700)}`,
+      spokenReply: cleanSpokenNepali(`${top.row.pdf_name} को ${topLabel} पृष्ठ ${topPage}: ${topSummary.slice(0, 700)}`),
       displayText: extraLines,
     };
   }
@@ -830,7 +831,7 @@ export async function resolveLocalVoiceCommand(params: {
       },
       matchedPdfPath: ps.pdfPath,
       matchedPdfName: ps.pdfName,
-      spokenReply: `${ps.pdfName}: ${spoken.slice(0, 720)}`,
+      spokenReply: cleanSpokenNepali(`${ps.pdfName}: ${spoken.slice(0, 720)}`),
       displayText: `**${ps.pdfName}**\n\n${ps.overview}\n\n${(ps.keyPoints || [])
         .slice(0, 4)
         .map(p => `• ${p}`)

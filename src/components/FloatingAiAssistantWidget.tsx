@@ -40,6 +40,7 @@ import {
   stopAllVoicePlayback,
   unlockVoiceAudioPlayback,
 } from '../utils/voiceAudioPlayer';
+import { cleanSpokenNepali } from '../utils/cleanSpokenNepali';
 import {
   isBrowserSpeechRecognitionSupported,
   resolveLocalVoiceCommand,
@@ -332,7 +333,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
   const speakReplyOutLoud = useCallback(
     async (textToSpeak: string, lang: 'ne' | 'en', cachedBase64?: string) => {
-      const clean = String(textToSpeak || '').trim();
+      const clean = cleanSpokenNepali(String(textToSpeak || '').trim());
       if (!clean) return;
       setVoiceNotice('');
       setAutoplayBlocked(false);
@@ -358,16 +359,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       }
 
       const selectedVoiceName =
-        voiceStyle === 'cinematic_venom'
-          ? 'Fenrir'
-          : voiceStyle === 'cinematic_hero'
-          ? 'Charon'
-          : lang === 'en'
-          ? 'Zephyr'
-          : 'Kore';
+        voiceStyle === 'nepali_female'
+          ? (lang === 'en' ? 'Zephyr' : 'Kore')
+          : 'Charon';
 
       try {
-        setVoiceStage(lang === 'en' ? 'Preparing Gemini voice reply...' : 'सिनेम्याटिक आवाज तयार गर्दैछ...');
+        setVoiceStage(lang === 'en' ? 'Preparing voice reply...' : 'स्पष्ट नेपाली आवाज तयार गर्दैछ...');
         const ttsResp = await safeFetchJson('/api/gemini/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -940,11 +937,11 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     stopAudioPlayback();
     setLastAudioBase64('');
     const next: VoiceStylePref =
-      voiceStyle === 'cinematic_venom'
+      voiceStyle === 'nepali_male'
         ? 'cinematic_hero'
         : voiceStyle === 'cinematic_hero'
         ? 'nepali_female'
-        : 'cinematic_venom';
+        : 'nepali_male';
     setVoiceStyle(next);
   };
 
@@ -1021,11 +1018,11 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     preferredLang === 'ne' ? 'ने' : preferredLang === 'en' ? 'EN' : 'ने/EN';
 
   const voiceStyleBadgeLabel =
-    voiceStyle === 'cinematic_venom'
-      ? 'Venom'
+    voiceStyle === 'nepali_female'
+      ? 'महिला'
       : voiceStyle === 'cinematic_hero'
       ? 'गहिरो'
-      : 'महिला';
+      : 'पुरुष';
 
   const isInsideIframe = (() => {
     try {
@@ -1097,13 +1094,13 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                 type="button"
                 onClick={cycleVoiceStyle}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                  voiceStyle === 'cinematic_venom'
-                    ? 'bg-purple-950/80 text-purple-200 border-purple-500/60 hover:bg-purple-900/90'
+                  voiceStyle === 'nepali_male' || !voiceStyle
+                    ? 'bg-indigo-900/80 text-indigo-100 border-indigo-400/60 hover:bg-indigo-800'
                     : voiceStyle === 'cinematic_hero'
                     ? 'bg-amber-950/70 text-amber-200 border-amber-500/50 hover:bg-amber-900/80'
                     : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
                 }`}
-                title="आवाज शैली छान्नुहोस्: Venom (सिनेम्याटिक) / गहिरो वाचक / नेपाली महिला"
+                title="आवाज शैली छान्नुहोस्: नेपाली पुरुष (डिफल्ट) / गहिरो वाचक / नेपाली महिला"
               >
                 <Film className="w-3 h-3" />
                 <span>{voiceStyleBadgeLabel}</span>

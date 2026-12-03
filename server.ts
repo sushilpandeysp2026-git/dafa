@@ -423,11 +423,12 @@ app.post('/api/gemini/tts', async (req, res) => {
       ? (voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
       : undefined;
     const safeStyle =
-      voiceStyle === 'cinematic_venom' ||
+      voiceStyle === 'nepali_male' ||
       voiceStyle === 'cinematic_hero' ||
-      voiceStyle === 'nepali_female'
+      voiceStyle === 'nepali_female' ||
+      voiceStyle === 'cinematic_venom'
         ? voiceStyle
-        : 'cinematic_venom';
+        : 'nepali_male';
     const audioBase64 = await generateSpeechTtsWithGemini(String(text || ''), {
       language: language === 'ne' || language === 'en' ? language : undefined,
       voiceName: safeVoice,

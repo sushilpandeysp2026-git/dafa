@@ -108,6 +108,7 @@ import {
   mirrorRepeatedDocumentSummaries,
 } from './utils/summarySanitizer';
 import { computeSummaryCoverage, toDevaDigits } from './utils/summaryCoverage';
+import { useAppBackNavigation } from './utils/useAppBackNavigation';
 import { safeFetchJson } from './utils/safeFetchJson';
 import {
   filterUnsyncedGithubDiffs,
@@ -374,6 +375,27 @@ export default function App() {
   useEffect(() => {
     if (chatOpen) setChatHasOpened(true);
   }, [chatOpen]);
+
+  const { notifyUiClose } = useAppBackNavigation({
+    activeTab,
+    onSwitchTab: switchTab,
+    chatOpen,
+    onCloseChat: () => setChatOpen(false),
+    externalAiModalOpen,
+    onCloseExternalAiModal: () => setExternalAiModalOpen(false),
+    privacyOpen,
+    onClosePrivacy: () => setPrivacyOpen(false),
+    termsOpen,
+    onCloseTerms: () => setTermsOpen(false),
+    masterHubOpen,
+    onCloseMasterHub: () => setMasterHubOpen(false),
+    pdfSummaryOpen,
+    onClosePdfSummary: () => setPdfSummaryOpen(false),
+    pdfViewerOpen,
+    onClosePdfViewer: () => setPdfViewerOpen(false),
+    activeModalRow,
+    onCloseModalRow: () => setActiveModalRow(null),
+  });
   const repairedPdfs = useMemo(
     () => (verifiedRepairsData?.pdfSummaries || []) as StoredPdfSummaryRecord[],
     []
@@ -2218,7 +2240,10 @@ export default function App() {
             row={activeModalRow}
             allRows={allRows}
             isOpen={true}
-            onClose={() => setActiveModalRow(null)}
+            onClose={() => {
+              setActiveModalRow(null);
+              notifyUiClose('modal-row');
+            }}
             onPrev={handlePrevModalRow}
             onNext={handleNextModalRow}
             hasPrev={modalRowIndex > 0}
@@ -2233,10 +2258,12 @@ export default function App() {
             onDafaDeleted={handleDafaDeleted}
             onCompareRow={row => {
               setActiveModalRow(null);
+              notifyUiClose('modal-row');
               handleOpenCompare(row);
             }}
             onAskInChat={ctx => {
               setActiveModalRow(null);
+              notifyUiClose('modal-row');
               handleOpenChatWithContext(ctx);
             }}
           />
@@ -2248,7 +2275,10 @@ export default function App() {
         <Suspense fallback={null}>
           <PdfViewerModal
             isOpen={true}
-            onClose={() => setPdfViewerOpen(false)}
+            onClose={() => {
+              setPdfViewerOpen(false);
+              notifyUiClose('pdf-viewer');
+            }}
             pdfPath={currentPdfPath}
             pdfName={currentPdfName}
             targetPage={currentPdfPage}
@@ -2266,7 +2296,10 @@ export default function App() {
         <Suspense fallback={null}>
           <PdfSummaryModal
             isOpen={true}
-            onClose={() => setPdfSummaryOpen(false)}
+            onClose={() => {
+              setPdfSummaryOpen(false);
+              notifyUiClose('pdf-summary');
+            }}
             documents={documents}
             cachedPdfSummaries={cachedPdfSummaries}
             defaultDocPath={summaryDocPath}
@@ -2282,10 +2315,12 @@ export default function App() {
             onOpenMdSync={handleOpenInMdSync}
             onAskInChat={ctx => {
               setPdfSummaryOpen(false);
+              notifyUiClose('pdf-summary');
               handleOpenChatWithContext(ctx);
             }}
             onSearchUpdates={(query, title) => {
               setPdfSummaryOpen(false);
+              notifyUiClose('pdf-summary');
               handleOpenSearchGrounding(query, title);
             }}
           />
@@ -2297,7 +2332,10 @@ export default function App() {
         <Suspense fallback={null}>
           <MasterSummaryHubModal
             isOpen={true}
-            onClose={() => setMasterHubOpen(false)}
+            onClose={() => {
+              setMasterHubOpen(false);
+              notifyUiClose('master-hub');
+            }}
             documents={documents}
             allRows={allRows}
             currentUser={currentUser}
@@ -2325,7 +2363,10 @@ export default function App() {
         <Suspense fallback={null}>
           <PrivacyPolicyModal
             isOpen={true}
-            onClose={() => setPrivacyOpen(false)}
+            onClose={() => {
+              setPrivacyOpen(false);
+              notifyUiClose('privacy');
+            }}
           />
         </Suspense>
       )}
@@ -2333,7 +2374,10 @@ export default function App() {
         <Suspense fallback={null}>
           <TermsOfUseModal
             isOpen={true}
-            onClose={() => setTermsOpen(false)}
+            onClose={() => {
+              setTermsOpen(false);
+              notifyUiClose('terms');
+            }}
           />
         </Suspense>
       )}
@@ -2344,7 +2388,10 @@ export default function App() {
           <ExternalAiPromptModal
             key={`${externalAiTarget?.pdfPath || ''}:${externalAiTarget?.pdfName || ''}:${externalAiTarget?.sourceUrl || ''}`}
             isOpen={true}
-            onClose={() => setExternalAiModalOpen(false)}
+            onClose={() => {
+              setExternalAiModalOpen(false);
+              notifyUiClose('ext-ai');
+            }}
             target={externalAiTarget}
             currentUser={currentUser}
             onRowsSaved={handleExternalAiRowsSaved}
@@ -2361,7 +2408,10 @@ export default function App() {
             initialSearchQuery={chatInitialSearchQuery}
             activeContext={chatContext}
             onClearContext={() => setChatContext(null)}
-            onClose={() => setChatOpen(false)}
+            onClose={() => {
+              setChatOpen(false);
+              notifyUiClose('chat');
+            }}
             voiceTurnSeed={voiceTurnSeed}
             isAdminOrOwner={isAdminOrOwner}
             allRows={allRows}

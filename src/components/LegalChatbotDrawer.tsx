@@ -304,11 +304,11 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const cycleVoiceStyle = () => {
     stopSpeaking();
     const next: VoiceStylePref =
-      voiceStyle === 'cinematic_venom'
+      voiceStyle === 'nepali_male'
         ? 'cinematic_hero'
         : voiceStyle === 'cinematic_hero'
         ? 'nepali_female'
-        : 'cinematic_venom';
+        : 'nepali_male';
     setVoiceStyle(next);
   };
 
@@ -356,13 +356,9 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     }
 
     const selectedVoiceName =
-      voiceStyle === 'cinematic_venom'
-        ? 'Fenrir'
-        : voiceStyle === 'cinematic_hero'
-        ? 'Charon'
-        : lang === 'en'
-        ? 'Zephyr'
-        : 'Kore';
+      voiceStyle === 'nepali_female'
+        ? (lang === 'en' ? 'Zephyr' : 'Kore')
+        : 'Charon';
 
     setTtsLoadingId(msgId);
     try {
@@ -1090,21 +1086,21 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   type="button"
                   onClick={cycleVoiceStyle}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
-                    voiceStyle === 'cinematic_venom'
-                      ? 'bg-purple-900 text-purple-100 border-purple-700 hover:bg-purple-800'
+                    voiceStyle === 'nepali_male' || !voiceStyle
+                      ? 'bg-indigo-900 text-indigo-100 border-indigo-700 hover:bg-indigo-800'
                       : voiceStyle === 'cinematic_hero'
                       ? 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
                       : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
                   }`}
-                  title="आवाज शैली बदल्नुहोस्: Venom (सिनेम्याटिक) / गहिरो वाचक / नेपाली महिला"
+                  title="आवाज शैली बदल्नुहोस्: नेपाली पुरुष (डिफल्ट) / गहिरो वाचक / नेपाली महिला"
                 >
                   <Film className="w-3.5 h-3.5" />
                   <span>
-                    {voiceStyle === 'cinematic_venom'
-                      ? 'आवाज: Venom सिनेम्याटिक'
+                    {voiceStyle === 'nepali_female'
+                      ? 'आवाज: नेपाली महिला'
                       : voiceStyle === 'cinematic_hero'
                       ? 'आवाज: गहिरो वाचक'
-                      : 'आवाज: नेपाली महिला'}
+                      : 'आवाज: नेपाली पुरुष'}
                   </span>
                 </button>
 

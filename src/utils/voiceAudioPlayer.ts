@@ -3,6 +3,7 @@
 // and browser speechSynthesis fallback when network TTS fails.
 
 import type { VoiceStylePref } from './voicePreferences';
+import { cleanSpokenNepali } from './cleanSpokenNepali';
 
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -96,6 +97,7 @@ export function unlockVoiceAudioPlayback(): void {
   // Prime mobile browser speechSynthesis inside the same user tap gesture
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
+      refreshVoicesCache();
       window.speechSynthesis.getVoices();
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
@@ -193,76 +195,75 @@ function connectCinematicVoiceChain(
     return nodes;
   }
 
-  const isVenom = voiceStyle === 'cinematic_venom';
-  // Drop pitch subtly for commanding cinematic chest depth while keeping Nepali clear
-  source.playbackRate.value = isVenom ? 0.88 : 0.94;
+  // Default natural Nepali Gents Voice:
+  // Crystal clear studio broadcast mastering without unnatural distortion or low pitch lag
+  if (voiceStyle === 'nepali_male' || !voiceStyle) {
+    source.playbackRate.value = 1.0;
 
-  // 1. Sub-bass chest boost (~135Hz)
+    // Highpass 75Hz removes mic rumble
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 75;
+
+    // Subtle natural chest warmth (+1.8dB @ 220Hz)
+    const warmPeak = ctx.createBiquadFilter();
+    warmPeak.type = 'peaking';
+    warmPeak.frequency.value = 220;
+    warmPeak.gain.value = 1.8;
+    warmPeak.Q.value = 0.9;
+
+    // Consonant crispness (+2.2dB @ 2800Hz) so Devanagari is sharp and clear
+    const clarityPeak = ctx.createBiquadFilter();
+    clarityPeak.type = 'peaking';
+    clarityPeak.frequency.value = 2800;
+    clarityPeak.gain.value = 2.2;
+    clarityPeak.Q.value = 1.0;
+
+    // Gentle studio leveling compressor
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -16;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 2.4;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.12;
+
+    source.connect(highpass);
+    highpass.connect(warmPeak);
+    warmPeak.connect(clarityPeak);
+    clarityPeak.connect(compressor);
+    compressor.connect(ctx.destination);
+
+    nodes.push(highpass, warmPeak, clarityPeak, compressor);
+    return nodes;
+  }
+
+  // Cinematic Hero: deeper narrator presence
+  source.playbackRate.value = 0.95;
+
   const lowShelf = ctx.createBiquadFilter();
   lowShelf.type = 'lowshelf';
-  lowShelf.frequency.value = isVenom ? 145 : 130;
-  lowShelf.gain.value = isVenom ? 9.5 : 5.5;
+  lowShelf.frequency.value = 140;
+  lowShelf.gain.value = 5.0;
 
-  // 2. Crisp vocal consonant clarity (~2.4kHz) so Nepali remains crystal clear
   const clarityPeak = ctx.createBiquadFilter();
   clarityPeak.type = 'peaking';
-  clarityPeak.frequency.value = 2400;
+  clarityPeak.frequency.value = 2500;
   clarityPeak.Q.value = 1.1;
-  clarityPeak.gain.value = isVenom ? 4.0 : 2.5;
+  clarityPeak.gain.value = 2.5;
 
-  // 3. Subtle warm harmonic grit for symbiote texture
-  const shaper = ctx.createWaveShaper();
-  shaper.curve = makeWarmSaturationCurve(isVenom ? 6.5 : 2.5);
-  shaper.oversample = '2x';
-
-  // 4. Master trailer compressor
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -18;
-  compressor.knee.value = 16;
-  compressor.ratio.value = isVenom ? 5 : 3.5;
-  compressor.attack.value = 0.004;
-  compressor.release.value = 0.16;
-
-  // 5. Symbiotic dual-resonance slapback echo (tight 24ms dark layer)
-  const dryGain = ctx.createGain();
-  dryGain.gain.value = isVenom ? 0.88 : 0.95;
-
-  const echoDelay = ctx.createDelay(0.2);
-  echoDelay.delayTime.value = isVenom ? 0.024 : 0.016;
-
-  const echoLowpass = ctx.createBiquadFilter();
-  echoLowpass.type = 'lowpass';
-  echoLowpass.frequency.value = isVenom ? 850 : 1200;
-
-  const echoGain = ctx.createGain();
-  echoGain.gain.value = isVenom ? 0.34 : 0.14;
+  compressor.threshold.value = -16;
+  compressor.knee.value = 14;
+  compressor.ratio.value = 3.0;
+  compressor.attack.value = 0.005;
+  compressor.release.value = 0.14;
 
   source.connect(lowShelf);
   lowShelf.connect(clarityPeak);
-  clarityPeak.connect(shaper);
-
-  // Dry path
-  shaper.connect(dryGain);
-  dryGain.connect(compressor);
-
-  // Dark cinematic resonance path
-  shaper.connect(echoDelay);
-  echoDelay.connect(echoLowpass);
-  echoLowpass.connect(echoGain);
-  echoGain.connect(compressor);
-
+  clarityPeak.connect(compressor);
   compressor.connect(ctx.destination);
 
-  nodes.push(
-    lowShelf,
-    clarityPeak,
-    shaper,
-    dryGain,
-    echoDelay,
-    echoLowpass,
-    echoGain,
-    compressor
-  );
+  nodes.push(lowShelf, clarityPeak, compressor);
   return nodes;
 }
 
@@ -281,7 +282,7 @@ export async function playTtsWavBase64(
   }
 
   stopAllVoicePlayback();
-  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'cinematic_venom';
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_male';
 
   let wavBytes: Uint8Array;
   try {
@@ -336,7 +337,7 @@ export async function playTtsWavBase64(
     try {
       el.muted = false;
       el.volume = 1;
-      el.playbackRate = voiceStyle === 'cinematic_venom' ? 0.9 : voiceStyle === 'cinematic_hero' ? 0.95 : 1.0;
+      el.playbackRate = voiceStyle === 'cinematic_hero' ? 0.95 : 1.0;
       if ('preservesPitch' in el) {
         (el as any).preservesPitch = voiceStyle === 'nepali_female';
       }
@@ -444,46 +445,139 @@ function splitSpeechChunks(text: string, maxLen = 190): string[] {
   return chunks.slice(0, 12);
 }
 
+let cachedBrowserVoices: SpeechSynthesisVoice[] = [];
+
+function refreshVoicesCache(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  try {
+    const list = window.speechSynthesis.getVoices();
+    if (list && list.length > 0) {
+      cachedBrowserVoices = list;
+    }
+  } catch {
+    // ignore
+  }
+  return cachedBrowserVoices;
+}
+
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  try {
+    refreshVoicesCache();
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', refreshVoicesCache);
+    } else if ('onvoiceschanged' in window.speechSynthesis) {
+      (window.speechSynthesis as any).onvoiceschanged = refreshVoicesCache;
+    }
+  } catch {
+    // ignore
+  }
+}
+
+// Explicit male voice markers across Google Android, Samsung, Microsoft Windows, Apple iOS/macOS
+const MALE_HINTS =
+  /(male|purush|gents|man\b|boy\b|hemant|madhur|prabhat|ravi|rishi|tarun|ajay|vijay|deepak|sunil|anand|sanjay|guy|george|david|mark|alex|daniel|hia|hie|hid|him|mle|smh)/i;
+
+// Known female voice markers (including Google's single female Nepali voice: ne-np-x-nep and "Nepali (Nepal)")
+const FEMALE_HINTS =
+  /(female|mahila|woman|girl|lady|kalpana|swara|neerja|heera|lekha|priya|zira|samantha|victoria|karen|veena|kore|zephyr|susan|catherine|hazel|hib|hic|ne-np-x-nep|nepali\s*\(nepal\)|nepali\(nepal\))/i;
+
 function pickBestSpeechVoice(
   lang: 'ne' | 'en',
   textSample: string,
-  voiceStyle: VoiceStylePref = 'cinematic_venom'
+  voiceStyle: VoiceStylePref = 'nepali_male'
 ): SpeechSynthesisVoice | undefined {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
-  const voices = window.speechSynthesis.getVoices() || [];
+  let voices = refreshVoicesCache();
+  if (voices.length === 0) {
+    try {
+      voices = window.speechSynthesis.getVoices() || [];
+    } catch {
+      voices = [];
+    }
+  }
   if (voices.length === 0) return undefined;
 
   const preferMale = voiceStyle !== 'nepali_female';
-  const maleHints = /(male|hemant|madhur|prabhat|ravi|rishi|daniel|david|mark|alex|george|guy|neural.*d|smh|mle|ne-np-x.*d)/i;
-  const femaleHints = /(female|kalpana|swara|neerja|heera|lekha|priya|zira|samantha|victoria|karen|veena)/i;
-
-  const pickFromPool = (pool: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined => {
-    if (pool.length === 0) return undefined;
-    if (preferMale) {
-      return (
-        pool.find(v => maleHints.test(v.name)) ||
-        pool.find(v => !femaleHints.test(v.name)) ||
-        pool[0]
-      );
-    }
-    return (
-      pool.find(v => femaleHints.test(v.name)) ||
-      pool[0]
-    );
-  };
-
   const hasDevanagari = /[\u0900-\u097F]/.test(textSample);
+
+  // If text is pure English and requested lang is 'en'
   if (lang === 'en' && !hasDevanagari) {
-    const enUs = voices.filter(v => v.lang.toLowerCase() === 'en-us');
-    const enAll = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
-    return pickFromPool(enUs) || pickFromPool(enAll);
+    const enVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('en'));
+    if (preferMale) {
+      const maleEn = enVoices.find(
+        v =>
+          MALE_HINTS.test(`${v.name} ${v.voiceURI}`) &&
+          !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`)
+      );
+      if (maleEn) return maleEn;
+      const neutralEn = enVoices.find(v => !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`));
+      if (neutralEn) return neutralEn;
+    } else {
+      const femaleEn = enVoices.find(v => FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`));
+      if (femaleEn) return femaleEn;
+    }
+    return enVoices[0] || voices[0];
   }
 
-  const neExact = voices.filter(v => v.lang.toLowerCase() === 'ne-np');
-  const neAll = voices.filter(v => v.lang.toLowerCase().startsWith('ne'));
-  const hiExact = voices.filter(v => v.lang.toLowerCase() === 'hi-in');
-  const hiAll = voices.filter(v => v.lang.toLowerCase().startsWith('hi'));
-  return pickFromPool(neExact) || pickFromPool(neAll) || pickFromPool(hiExact) || pickFromPool(hiAll);
+  // Devanagari text (Nepali legal text):
+  // Score every available voice so we choose a genuine male Devanagari voice
+  const scored = voices.map(v => {
+    const nameUri = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
+    const vLang = (v.lang || '').toLowerCase();
+    const isExplicitFemale = FEMALE_HINTS.test(nameUri);
+    const isExplicitMale = MALE_HINTS.test(nameUri) && !isExplicitFemale;
+    const isDevanagariLang =
+      vLang.startsWith('ne') ||
+      vLang.startsWith('hi') ||
+      vLang.startsWith('mr') ||
+      vLang.startsWith('sa') ||
+      vLang.startsWith('bho');
+    const isSouthAsianEn =
+      vLang.startsWith('en-in') ||
+      vLang.startsWith('en-np') ||
+      vLang.startsWith('en-pk');
+
+    let score = 0;
+
+    if (preferMale) {
+      if (isDevanagariLang && isExplicitMale) {
+        score = 10000;
+        // Extra boost for high quality Android/Windows Hindi male voices that read Devanagari fluently
+        if (/hia|hie|hid|hemant|madhur|rishi|prabhat/i.test(nameUri)) {
+          score += 2000;
+        }
+      } else if (isSouthAsianEn && isExplicitMale) {
+        score = 4000;
+      } else if (vLang.startsWith('en') && isExplicitMale) {
+        score = 2000;
+      } else if (isDevanagariLang && !isExplicitFemale) {
+        score = 800;
+      } else if (isDevanagariLang && isExplicitFemale) {
+        // Known female voice (e.g. Google ne-NP female voice) heavily penalized when user asked for male voice
+        score = -500;
+      } else if (isExplicitFemale) {
+        score = -1000;
+      } else {
+        score = 10;
+      }
+    } else {
+      // Female voice requested
+      if (isDevanagariLang && isExplicitFemale) {
+        score = 10000;
+      } else if (isDevanagariLang) {
+        score = 5000;
+      } else if (isExplicitFemale) {
+        score = 2000;
+      } else {
+        score = 10;
+      }
+    }
+
+    return { voice: v, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.voice;
 }
 
 export function speakWithBrowserFallback(
@@ -499,10 +593,10 @@ export function speakWithBrowserFallback(
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return false;
   }
-  const clean = stripMarkdownForSpeech(rawText);
+  const clean = cleanSpokenNepali(rawText);
   if (!clean) return false;
 
-  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'cinematic_venom';
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_male';
 
   try {
     stopAllVoicePlayback();
@@ -514,6 +608,10 @@ export function speakWithBrowserFallback(
       lang === 'en' && !hasDevanagari
         ? 'en-US'
         : matchedVoice?.lang || 'ne-NP';
+
+    const voiceDescriptor = `${matchedVoice?.name || ''} ${matchedVoice?.voiceURI || ''}`.toLowerCase();
+    const isActuallyMale =
+      MALE_HINTS.test(voiceDescriptor) && !FEMALE_HINTS.test(voiceDescriptor);
 
     let idx = 0;
     let started = false;
@@ -532,18 +630,34 @@ export function speakWithBrowserFallback(
       const chunkText = chunks[idx++];
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
-      if (voiceStyle === 'cinematic_venom') {
-        utterance.pitch = 0.42; // Deep Venom-style movie pitch on mobile SpeechSynthesis
-        utterance.rate = 0.90;
+
+      if (voiceStyle === 'nepali_male') {
+        if (isActuallyMale) {
+          // Native male voice: natural pitch 0.98, crisp conversational rate 1.02
+          utterance.pitch = 0.98;
+          utterance.rate = 1.02;
+        } else {
+          // Fallback if device only provides a female voice: lower pitch to simulate deeper voice
+          utterance.pitch = 0.80;
+          utterance.rate = 0.96;
+        }
       } else if (voiceStyle === 'cinematic_hero') {
-        utterance.pitch = 0.72;
-        utterance.rate = 0.95;
+        if (isActuallyMale) {
+          utterance.pitch = 0.88;
+          utterance.rate = 0.96;
+        } else {
+          utterance.pitch = 0.72;
+          utterance.rate = 0.92;
+        }
       } else {
-        utterance.pitch = 1.0;
+        // nepali_female
+        utterance.pitch = 1.05;
         utterance.rate = 1.0;
       }
+
       if (matchedVoice) {
         utterance.voice = matchedVoice;
+        utterance.lang = matchedVoice.lang;
       }
 
       utterance.onstart = () => {
@@ -586,13 +700,7 @@ export function speakWithBrowserFallback(
 }
 
 export function stripMarkdownForSpeech(text: string): string {
-  return String(text || '')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[*_`#>~]/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanSpokenNepali(text);
 }
 
 export function pickSupportedRecorderMime(): string | undefined {

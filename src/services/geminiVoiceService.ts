@@ -12,6 +12,7 @@ import {
 } from './geminiSmartSearchService.ts';
 import { extractPdfPageTextForCompare } from './pdfPageTextService.ts';
 import { canonicalizeRomanToken, foldNepaliPhonetic, normalizeSearchText, parseNaturalLegalQuery } from '../utils/legalSearch.ts';
+import { cleanSpokenNepali } from '../utils/cleanSpokenNepali.ts';
 import type { GroundingSource } from '../types';
 
 export interface VoiceDocHint {
@@ -333,7 +334,7 @@ function ensureWavAudioBase64(rawBase64: string, mimeType?: string): string {
   return Buffer.concat([header, bytes]).toString('base64');
 }
 
-export type GeminiVoiceStylePreset = 'cinematic_venom' | 'cinematic_hero' | 'nepali_female';
+export type GeminiVoiceStylePreset = 'nepali_male' | 'cinematic_hero' | 'nepali_female' | 'cinematic_venom';
 
 export async function generateSpeechTtsWithGemini(
   text: string,
@@ -347,45 +348,42 @@ export async function generateSpeechTtsWithGemini(
     allowServerKey?: boolean;
   }
 ): Promise<string> {
-  const safeText = String(text || '')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/[*_`#>~]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 1800);
+  const safeText = cleanSpokenNepali(String(text || '')).slice(0, 1800);
 
   if (!safeText) {
     throw new GeminiServiceError(400, 'Text for TTS is missing.');
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'cinematic_venom';
+  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'nepali_male';
 
   const voiceName =
     options?.voiceName ||
-    (voiceStyle === 'cinematic_venom'
-      ? 'Fenrir'
+    (voiceStyle === 'nepali_female'
+      ? 'Kore'
       : voiceStyle === 'cinematic_hero'
       ? 'Charon'
-      : detectedLang === 'en'
-      ? 'Zephyr'
-      : 'Kore');
+      : voiceStyle === 'cinematic_venom'
+      ? 'Fenrir'
+      : 'Charon');
 
   const defaultStyle =
-    voiceStyle === 'cinematic_venom'
+    voiceStyle === 'nepali_male'
       ? detectedLang === 'ne'
-        ? 'Speak in an ultra-deep, gravelly, booming cinematic movie anti-hero voice like Venom (The Last Dance), with heavy sub-bass chest resonance, intense dramatic pauses, and powerful theatrical gravitas while pronouncing every Nepali Devanagari word and legal term clearly and fluently.'
-        : 'Speak in an ultra-deep, gravelly, booming cinematic anti-hero trailer voice like Venom (The Last Dance), with heavy bass resonance, raspy dramatic gravitas, and commanding measured pacing.'
+        ? 'Speak in a polite, highly articulate, dignified, and crystal-clear native Nepali gentleman (male legal expert) voice with authentic Devanagari rhythm and warmth. Do NOT pronounce any symbols, dots, bullets, or asterisks. Pronounce Nepali numbers and legal sections fluently and naturally.'
+        : 'Speak in a polite, articulate, dignified, and crystal-clear standard gentleman voice with measured legal phrasing. Do NOT pronounce any dots, bullets, or asterisks.'
       : voiceStyle === 'cinematic_hero'
       ? detectedLang === 'ne'
-        ? 'Speak in a deep, warm, commanding Hollywood movie narrator voice speaking crystal-clear fluent Nepali with authoritative bass tone and dignified pacing.'
-        : 'Speak in a deep, warm, commanding cinematic trailer narrator voice with authoritative bass tone and dignified pacing.'
+        ? 'Speak in a deep, warm, commanding narrator voice speaking crystal-clear fluent Nepali with dignified bass tone. Do NOT pronounce any symbols, dots, or asterisks.'
+        : 'Speak in a deep, warm, commanding cinematic narrator voice with authoritative bass tone. Do NOT pronounce any symbols, dots, or asterisks.'
+      : voiceStyle === 'cinematic_venom'
+      ? 'Speak in an ultra-deep, gravelly, booming cinematic voice with dramatic pauses while pronouncing Nepali words clearly. Do NOT pronounce any symbols, dots, or asterisks.'
       : detectedLang === 'ne'
-      ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms.'
-      : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing and measured pace.';
+      ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms. Do NOT pronounce any symbols, dots, or asterisks.'
+      : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing. Do NOT pronounce any symbols, dots, or asterisks.';
 
   const style = options?.style || defaultStyle;
-  const preferFlagshipVoiceDesign = voiceStyle !== 'nepali_female';
+  const preferFlagshipVoiceDesign = true;
 
   return runVoiceWithUserKey(
     {
