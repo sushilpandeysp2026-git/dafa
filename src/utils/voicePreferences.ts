@@ -123,7 +123,7 @@ export function useVoiceReplyPreference(): [boolean, (enabled: boolean) => void]
   return [enabled, updateEnabled];
 }
 
-export type VoiceStylePref = 'nepali_male' | 'cinematic_hero' | 'nepali_female';
+export type VoiceStylePref = 'nepali_male' | 'cinematic_hero' | 'nepali_female' | 'cinematic_venom';
 
 export const VOICE_STYLE_STORAGE_KEY = 'nepal_legal_voice_style_v1';
 const VOICE_STYLE_EVENT = 'nepal_legal_voice_style_changed_v1';
@@ -131,12 +131,13 @@ const VOICE_STYLE_EVENT = 'nepal_legal_voice_style_changed_v1';
 export function getStoredVoiceStyle(): VoiceStylePref {
   try {
     const raw = localStorage.getItem(VOICE_STYLE_STORAGE_KEY);
-    if (raw === 'nepali_male' || raw === 'cinematic_hero' || raw === 'nepali_female') {
+    if (
+      raw === 'nepali_male' ||
+      raw === 'cinematic_hero' ||
+      raw === 'nepali_female' ||
+      raw === 'cinematic_venom'
+    ) {
       return raw;
-    }
-    // If previously saved as cinematic_venom, migrate to natural Nepali male voice
-    if (raw === 'cinematic_venom') {
-      return 'nepali_male';
     }
   } catch {
     // ignore storage failures
@@ -163,7 +164,12 @@ export function useVoiceStylePreference(): [VoiceStylePref, (style: VoiceStylePr
   useEffect(() => {
     const onCustomEvent = (event: Event) => {
       const detail = (event as CustomEvent<VoiceStylePref>).detail;
-      if (detail === 'nepali_male' || detail === 'cinematic_hero' || detail === 'nepali_female') {
+      if (
+        detail === 'nepali_male' ||
+        detail === 'cinematic_hero' ||
+        detail === 'nepali_female' ||
+        detail === 'cinematic_venom'
+      ) {
         setStyleState(detail);
       } else {
         setStyleState(getStoredVoiceStyle());

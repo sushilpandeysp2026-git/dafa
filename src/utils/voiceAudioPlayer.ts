@@ -237,6 +237,48 @@ function connectCinematicVoiceChain(
     return nodes;
   }
 
+  // Cinematic Venom: ultra-deep, gravelly, booming cinematic voice with bass rumble
+  if (voiceStyle === 'cinematic_venom') {
+    source.playbackRate.value = 0.90;
+
+    const subBass = ctx.createBiquadFilter();
+    subBass.type = 'lowshelf';
+    subBass.frequency.value = 110;
+    subBass.gain.value = 8.5;
+
+    const rumblePeak = ctx.createBiquadFilter();
+    rumblePeak.type = 'peaking';
+    rumblePeak.frequency.value = 180;
+    rumblePeak.gain.value = 4.0;
+    rumblePeak.Q.value = 1.4;
+
+    const clarityPeak = ctx.createBiquadFilter();
+    clarityPeak.type = 'peaking';
+    clarityPeak.frequency.value = 2400;
+    clarityPeak.gain.value = 3.0;
+    clarityPeak.Q.value = 1.2;
+
+    const saturation = ctx.createWaveShaper();
+    saturation.curve = makeWarmSaturationCurve(14);
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -18;
+    compressor.knee.value = 16;
+    compressor.ratio.value = 3.5;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.16;
+
+    source.connect(subBass);
+    subBass.connect(rumblePeak);
+    rumblePeak.connect(clarityPeak);
+    clarityPeak.connect(saturation);
+    saturation.connect(compressor);
+    compressor.connect(ctx.destination);
+
+    nodes.push(subBass, rumblePeak, clarityPeak, saturation, compressor);
+    return nodes;
+  }
+
   // Cinematic Hero: deeper narrator presence
   source.playbackRate.value = 0.95;
 
@@ -648,6 +690,14 @@ export function speakWithBrowserFallback(
         } else {
           utterance.pitch = 0.72;
           utterance.rate = 0.92;
+        }
+      } else if (voiceStyle === 'cinematic_venom') {
+        if (isActuallyMale) {
+          utterance.pitch = 0.70;
+          utterance.rate = 0.88;
+        } else {
+          utterance.pitch = 0.60;
+          utterance.rate = 0.85;
         }
       } else {
         // nepali_female
