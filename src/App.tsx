@@ -2115,6 +2115,7 @@ export default function App() {
             onSummarizePdf={handleOpenPdfSummary}
             onOpenPurjaPrakriya={() => switchTab('folder-13')}
             isAdminOrOwner={isAdminOrOwner}
+            onOpenExternalAiModal={handleOpenExternalAiModal}
           />
         )}
 
@@ -2409,6 +2410,7 @@ export default function App() {
             updafaInventory={updafaInventory}
             onScanUpdafaInventory={handleScanUpdafaInventory}
             scanningUpdafaInventory={scanningUpdafaInventory}
+            onOpenExternalAiModal={handleOpenExternalAiModal}
           />
         </Suspense>
       )}

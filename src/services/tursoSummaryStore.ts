@@ -589,7 +589,6 @@ export async function listCachedUpdafaInventory(options?: {
 
 export async function triggerUpdafaInventoryScan(options?: {
   targetPdfPath?: string;
-  includeOcrWithAi?: boolean;
 }): Promise<{
   records: PdfUpdafaInventoryRecord[];
   scannedDocsCount: number;
@@ -611,7 +610,6 @@ export async function triggerUpdafaInventoryScan(options?: {
     },
     body: JSON.stringify({
       targetPdfPath: options?.targetPdfPath,
-      includeOcrWithAi: Boolean(options?.includeOcrWithAi),
     }),
   });
   if (!ok || !data?.success) {

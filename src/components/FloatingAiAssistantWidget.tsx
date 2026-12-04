@@ -382,10 +382,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       const selectedVoiceName =
         voiceStyle === 'cinematic_venom'
           ? 'Fenrir'
-          : voiceStyle === 'nepali_kore'
-          ? 'Kore'
-          : voiceStyle === 'nepali_female'
-          ? 'Zephyr'
+          : voiceStyle === 'nepali_male'
+          ? 'Puck'
           : 'Charon';
 
       try {
@@ -967,11 +965,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     stopAudioPlayback();
     setLastAudioBase64('');
     const order: VoiceStylePref[] = [
+      'nepali_documentary',
       'nepali_male',
       'cinematic_venom',
-      'nepali_kore',
       'cinematic_hero',
-      'nepali_female',
     ];
     const idx = order.indexOf(voiceStyle);
     const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
@@ -1051,14 +1048,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     preferredLang === 'ne' ? 'ने' : preferredLang === 'en' ? 'EN' : 'ने/EN';
 
   const voiceStyleBadgeLabel =
-    voiceStyle === 'cinematic_venom'
+    voiceStyle === 'nepali_documentary' || !voiceStyle
+      ? 'डकुमेन्ट्री'
+      : voiceStyle === 'cinematic_venom'
       ? 'भेनोम'
-      : voiceStyle === 'nepali_kore'
-      ? 'Kore'
       : voiceStyle === 'cinematic_hero'
       ? 'गहिरो'
-      : voiceStyle === 'nepali_female'
-      ? 'महिला'
       : 'पुरुष';
 
   const isInsideIframe = (() => {
@@ -1131,17 +1126,15 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                 type="button"
                 onClick={cycleVoiceStyle}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                  voiceStyle === 'cinematic_venom'
+                  voiceStyle === 'nepali_documentary' || !voiceStyle
+                    ? 'bg-cyan-950/90 text-cyan-100 border-cyan-500/60 hover:bg-cyan-900'
+                    : voiceStyle === 'cinematic_venom'
                     ? 'bg-rose-950/90 text-rose-200 border-rose-500/60 hover:bg-rose-900'
-                    : voiceStyle === 'nepali_kore'
-                    ? 'bg-emerald-950/90 text-emerald-200 border-emerald-500/60 hover:bg-emerald-900'
-                    : voiceStyle === 'nepali_male' || !voiceStyle
-                    ? 'bg-indigo-900/80 text-indigo-100 border-indigo-400/60 hover:bg-indigo-800'
                     : voiceStyle === 'cinematic_hero'
                     ? 'bg-amber-950/70 text-amber-200 border-amber-500/50 hover:bg-amber-900/80'
-                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                    : 'bg-indigo-900/80 text-indigo-100 border-indigo-400/60 hover:bg-indigo-800'
                 }`}
-                title="आवाज शैली छान्नुहोस्: नेपाली पुरुष / भेनोम (Venom) / Kore (स्पष्ट नेपाली) / गहिरो वाचक / नेपाली महिला"
+                title="आवाज शैली छान्नुहोस्: डकुमेन्ट्री वाचक / नेपाली पुरुष / भेनोम / गहिरो वाचक"
               >
                 <Film className="w-3 h-3" />
                 <span>{voiceStyleBadgeLabel}</span>

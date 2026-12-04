@@ -164,17 +164,26 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'tts') {
-      const allowedVoices = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
+      const allowedVoices = ['Charon', 'Puck', 'Fenrir'];
       const safeVoice = allowedVoices.includes(String(body.voiceName || ''))
-        ? (body.voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
-        : undefined;
-      const audioBase64 = await generateSpeechTtsWithGemini(String(body.text || ''), {
+        ? (body.voiceName as 'Charon' | 'Puck' | 'Fenrir')
+        : 'Charon';
+      const vs = body.voiceStyle;
+      const safeStyle =
+        vs === 'nepali_documentary' ||
+        vs === 'nepali_male' ||
+        vs === 'cinematic_venom' ||
+        vs === 'cinematic_hero'
+          ? vs
+          : 'nepali_documentary';
+      const audioBase64 = await generateSpeechTtsWithGemini(String(body.text || '').slice(0, 1800), {
         language: body.language === 'ne' || body.language === 'en' ? body.language : undefined,
         voiceName: safeVoice,
+        voiceStyle: safeStyle,
         style: body.style ? String(body.style) : undefined,
         userApiKey: creds.userApiKey,
         preferredVertexai: creds.preferredVertexai,
-        allowServerKey: creds.allowServerKey,
+        allowServerKey: true,
       });
       return res.status(200).json({ success: true, audioBase64 });
     }

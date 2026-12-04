@@ -47,23 +47,43 @@ export function cleanSpokenNepali(rawText: string): string {
   text = text.replace(/[=]{3,}/g, ' ');
 
   // 5. Scrub standalone literal spoken artifact words if present in text
-  text = text.replace(/\b(asterisk|asterisks|bullet\s*point|dot\s+dot)\b/gi, ' ');
+  text = text.replace(/\b(asterisk|asterisks|bullet|bullet\s*point|dot\s+dot)\b/gi, ' ');
+  text = text.replace(/(^|[\s,।])(?:एस्टेरिक|एस्टेरिक्स|बुलेट)(?=$|[\s,।])/gi, ' ');
 
   // 6. Remove Devanagari abbreviation sign (॰ U+0970) and parenthesized/standalone zero markers like (०) or ०.
   text = text.replace(/॰/g, ' ');
   text = text.replace(/\(\s*[०0]\s*\)/g, ' ');
   text = text.replace(/^\s*[०0]\s*[.)\-:]\s+/gm, ' ');
 
-  // 7. Expand subclauses naturally (e.g. "दफा १(क)" -> "दफा १ उपदफा क")
+  // 7. Expand subclauses & BS dates naturally (e.g. "दफा १(क)" -> "दफा १ उपदफा क", "२०८३-०६-२७" -> "२०८३, ०६, २७")
+  text = text.replace(
+    /([12०-२][0-9०-९]{3})[-–]([01०१][0-9०-९])[-–]([0-3०-३][0-9०-९])/g,
+    '$1, $2, $3'
+  );
   text = text.replace(/([०-९\d]+)\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, '$1 उपदफा $2');
   text = text.replace(/(^|[\s,।])उपदफा\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, '$1उपदफा $2');
   text = text.replace(/(^|[\s,।])खण्ड\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, '$1खण्ड $2');
+  text = text.replace(/(^|[\n।])\s*\(\s*([०-९\dक-ह]+)\s*\)\s*/g, '$1$2, ');
 
-  // 8. Handle numbered sections with dots cleanly WITHOUT saying "दशमलव", "डट", or trailing "शुन्य"
-  // e.g., "१.०" -> "१", "१२.१" -> "१२ को १", "१.२.३" -> "१ को २ को ३"
+  // 8. Handle numbered sections, points, and decimals cleanly WITHOUT saying "पोइन्ट", "दशमलव", "डट", or trailing "शुन्य"
+  // e.g., "१.१" -> "१ को १", "1.1" -> "१ को १", "एक पोइन्ट एक" -> "एक को एक", "१.०" -> "१", "१२.१" -> "१२ को १"
   text = text.replace(/([०-९\d]+)\.[0०]+(?![०-९\d])/g, '$1');
-  text = text.replace(/([०-९\d]+)\.([०-९\d]+)\.([०-९\d]+)/g, '$1 को $2 को $3');
-  text = text.replace(/([०-९\d]+)\.([०-९\d]+)/g, '$1 को $2');
+  text = text.replace(
+    /([०-९\d]+)\s*(?:\.|\bpoint\b|पोइन्ट|पोईन्ट|दशमलव|डट)\s*([०-९\d]+)\s*(?:\.|\bpoint\b|पोइन्ट|पोईन्ट|दशमलव|डट)\s*([०-९\d]+)/gi,
+    '$1 को $2 को $3'
+  );
+  text = text.replace(
+    /([०-९\d]+)\s*(?:\.|\bpoint\b|पोइन्ट|पोईन्ट|दशमलव|डट)\s*([०-९\d]+)/gi,
+    '$1 को $2'
+  );
+  text = text.replace(
+    /((?:एक|दुई|तीन|चार|पाँच|छ|सात|आठ|नौ|दश))\s*(?:\.|\bpoint\b|पोइन्ट|पोईन्ट|दशमलव|डट)\s*((?:एक|दुई|तीन|चार|पाँच|छ|सात|आठ|नौ|दश))/gi,
+    '$1 को $2'
+  );
+  text = text.replace(/(?:^|[\s,।])(?:पोइन्ट|पोईन्ट|दशमलव|डट)\s*([०-९\d]+)/gi, ' $1');
+  text = text.replace(/([०-९\d]+)\s*(?:पोइन्ट|पोईन्ट|दशमलव|डट)(?=$|[\s,।])/gi, '$1 ');
+  text = text.replace(/\b(point|points|dot|dots)\b/gi, ' ');
+  text = text.replace(/(^|[\s,।])(?:पोइन्ट|पोईन्ट|दशमलव|डट)(?=$|[\s,।])/gi, ' ');
 
   // 9. Expand Nepali abbreviations using Unicode-safe boundary matching
   // (JS \b does NOT match Devanagari, which previously left stray "०" pronounced as "Sunya"!)

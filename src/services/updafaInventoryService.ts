@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { Type, createPartFromUri } from '@google/genai';
 import type {
   DocumentSummary,
   LegalRow,
@@ -34,16 +33,10 @@ import {
   hasCorruptedPdfCmap,
   isDirtyOrIncompleteDafaRecord,
 } from '../utils/summarySanitizer.ts';
-import {
-  getGeminiKeysCount,
-  runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
 const BASE_DOCUMENTS_SUMMARY_FILE = path.resolve(PROJECT_ROOT, 'src/data/documents_summary.json');
 const BASE_ALL_ROWS_FILE = path.resolve(PROJECT_ROOT, 'src/data/all_rows.json');
-const FAST_OCR_MODEL = 'gemini-3.1-flash-lite';
-const MAX_INLINE_PDF_BYTES = 14 * 1024 * 1024;
 
 function toDevaNum(n: number | string): string {
   const digits = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];
@@ -365,106 +358,6 @@ function getSavedRealUpdafaLabels(rec?: StoredDafaSummaryRecord): string[] {
   return realLabels;
 }
 
-async function extractUpdafaCountsWithGeminiForOcrPdf(
-  buffer: Buffer,
-  pdfPath: string,
-  rows: LegalRow[]
-): Promise<Map<string, { updafaCount: number; labels: string[] }>> {
-  const resultMap = new Map<string, { updafaCount: number; labels: string[] }>();
-  if (getGeminiKeysCount() === 0 || rows.length === 0) {
-    return resultMap;
-  }
-
-  const nonScheduleRows = rows.filter(r => !isAnusuchiRow(r));
-  if (nonScheduleRows.length === 0) return resultMap;
-
-  const sectionManifest = nonScheduleRows
-    .slice(0, 120)
-    .map(
-      r =>
-        `key="${buildCanonicalSectionKey(r)}" | section_id="${r.section_id || ''}" | title="${r.title_name || ''}" | page="${r.title_page || ''}"`
-    )
-    .join('\n');
-
-  const prompt = `तपाईं नेपाली कानुनी PDF विश्लेषक हुनुहुन्छ। संलग्न PDF भित्र प्रत्येक दफा/धारा/नियममा कति वटा वास्तविक उपदफा/उपनियम (जस्तै (१), (२), (३), (२क)...) छन् भनेर ठ्याक्कै गन्नुहोस्।
-- यदि दफामा (१), (२) जस्ता उपदफा छैनन् (केवल एक अनुच्छेद मूल प्रावधान मात्र छ) भने updafaCount = 0 र labels = [] राख्नुहोस्।
-- वर्ष (२०७४) वा सन्दर्भ ("उपदफा (२) बमोजिम") लाई उपदफा नगन्नुहोस्।
-
-लक्षित दफा सूची:
-${sectionManifest}`;
-
-  await runWithGeminiKeyFailover(async ai => {
-    let uploadedFileName: string | undefined;
-    try {
-      let pdfPart: any;
-      if (buffer.byteLength <= MAX_INLINE_PDF_BYTES) {
-        pdfPart = {
-          inlineData: {
-            mimeType: 'application/pdf',
-            data: buffer.toString('base64'),
-          },
-        };
-      } else {
-        const blob = new Blob([new Uint8Array(buffer)], { type: 'application/pdf' });
-        const uploaded = await ai.files.upload({
-          file: blob,
-          config: {
-            mimeType: 'application/pdf',
-            displayName: path.basename(pdfPath).slice(0, 100),
-          },
-        });
-        uploadedFileName = uploaded.name;
-        pdfPart = createPartFromUri(uploaded.uri!, uploaded.mimeType || 'application/pdf');
-      }
-
-      const resp = await ai.models.generateContent({
-        model: FAST_OCR_MODEL,
-        contents: [pdfPart, prompt],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              sections: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    key: { type: Type.STRING },
-                    updafaCount: { type: Type.INTEGER },
-                    labels: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  },
-                  required: ['key', 'updafaCount', 'labels'],
-                },
-              },
-            },
-            required: ['sections'],
-          },
-        },
-      });
-
-      const parsed = JSON.parse(resp.text || '{}') as {
-        sections?: Array<{ key?: string; updafaCount?: number; labels?: string[] }>;
-      };
-      for (const item of parsed.sections || []) {
-        const key = String(item?.key || '').trim();
-        if (!key) continue;
-        const labels = Array.isArray(item.labels)
-          ? item.labels.map(l => String(l || '').trim()).filter(Boolean)
-          : [];
-        const count = Math.max(0, Math.trunc(Number(item.updafaCount || labels.length || 0)));
-        resultMap.set(key, { updafaCount: count, labels });
-      }
-    } finally {
-      if (uploadedFileName) {
-        await ai.files.delete({ name: uploadedFileName }).catch(() => null);
-      }
-    }
-  }, FAST_OCR_MODEL);
-
-  return resultMap;
-}
-
 export async function loadMergedLiveDocsAndRows(): Promise<{
   documents: DocumentSummary[];
   allRows: LegalRow[];
@@ -507,7 +400,6 @@ export async function loadMergedLiveDocsAndRows(): Promise<{
 
 export async function scanAllPdfsUpdafaInventory(options?: {
   targetPdfPath?: string;
-  includeOcrWithAi?: boolean;
   skipGitHubSync?: boolean;
 }): Promise<{
   records: PdfUpdafaInventoryRecord[];
@@ -607,12 +499,10 @@ export async function scanAllPdfsUpdafaInventory(options?: {
     });
 
     let extracted: ExtractedPdfPages | null = null;
-    let pdfBuffer: Buffer | null = null;
     let resolveErrMsg = '';
 
     try {
       const resolved = await resolvePdfBuffer(repDoc.path);
-      pdfBuffer = resolved.buffer;
       extracted = await extractAllPagesText(resolved.buffer);
     } catch (err: any) {
       resolveErrMsg = err?.message || 'PDF खोल्न सकिएन।';
@@ -752,24 +642,11 @@ export async function scanAllPdfsUpdafaInventory(options?: {
         }
       }
     } else {
-      // Scanned image PDF or corrupted ToUnicode CMap
+      // Scanned image PDF or corrupted ToUnicode CMap — route to External AI Modal instead of internal OCR
       ocrNeededDocsCount++;
-      let aiOcrMap = new Map<string, { updafaCount: number; labels: string[] }>();
-
-      if (options?.includeOcrWithAi && pdfBuffer && docRows.length > 0) {
-        try {
-          aiOcrMap = await extractUpdafaCountsWithGeminiForOcrPdf(
-            pdfBuffer,
-            repDoc.path,
-            docRows
-          );
-        } catch (err: any) {
-          scanNote = `AI OCR स्क्यान आंशिक: ${err?.message || 'असफल'}`;
-        }
-      }
 
       const prevRecord = existingByDocKey.get(docKey);
-      let aiMatchedCount = 0;
+      let extMatchedCount = 0;
 
       for (const row of docRows) {
         const secKey = buildCanonicalSectionKey(row);
@@ -785,26 +662,12 @@ export async function scanAllPdfsUpdafaInventory(options?: {
           continue;
         }
 
-        const aiHit = aiOcrMap.get(secKey);
-        if (aiHit) {
-          aiMatchedCount++;
-          perSectionCounts[secKey] = {
-            sectionKey: secKey,
-            sectionId: row.section_id || '',
-            titlePage: row.title_page || '',
-            updafaCount: aiHit.updafaCount,
-            labels: aiHit.labels,
-            source: aiHit.updafaCount > 0 ? 'saved-ai' : 'single-clause',
-          };
-          continue;
-        }
-
         const savedRec =
           savedDafaById.get(buildDafaSummaryDocId(row)) ||
           savedDafaByCanon.get(`${docKey}||${secKey}`);
         const savedLabels = getSavedRealUpdafaLabels(savedRec);
         if (savedLabels.length > 0) {
-          aiMatchedCount++;
+          extMatchedCount++;
           perSectionCounts[secKey] = {
             sectionKey: secKey,
             sectionId: row.section_id || '',
@@ -818,7 +681,7 @@ export async function scanAllPdfsUpdafaInventory(options?: {
 
         const prevEntry = prevRecord?.perSectionCounts?.[secKey];
         if (prevEntry && prevEntry.source !== 'ocr-pending') {
-          aiMatchedCount++;
+          extMatchedCount++;
           perSectionCounts[secKey] = prevEntry;
           continue;
         }
@@ -833,23 +696,24 @@ export async function scanAllPdfsUpdafaInventory(options?: {
         };
       }
 
-      if (aiOcrMap.size > 0 && aiMatchedCount >= docRows.filter(r => !isAnusuchiRow(r)).length) {
+      const nonScheduleTotal = docRows.filter(r => !isAnusuchiRow(r)).length;
+      if (nonScheduleTotal > 0 && extMatchedCount >= nonScheduleTotal) {
         scanStatus = 'extracted';
-        scanNote = 'स्क्यान/CMap PDF बाट AI मार्फत उपदफा संख्या निकालियो।';
-      } else if (aiMatchedCount > 0) {
+        scanNote = 'बाह्य AI मोडलबाट सेभ भएको सारांश अनुसार उपदफा संख्या निकालियो।';
+      } else if (extMatchedCount > 0) {
         scanStatus = 'partial-ai';
         scanNote =
           scanNote ||
           (extracted?.corruptedCmap
-            ? 'PDF फन्ट एन्कोडिङ अस्पष्ट भएकाले सेभ भएको AI सारांश र आंशिक गणना देखाइएको छ।'
-            : 'स्क्यान PDF भएकाले सेभ भएको AI सारांशबाट आंशिक उपदफा संख्या निकालियो।');
+            ? 'PDF फन्ट एन्कोडिङ अस्पष्ट भएकाले बाह्य AI बाट आंशिक गणना देखाइएको छ — बाँकीका लागि बाह्य AI मोडल प्रयोग गर्नुहोस्।'
+            : 'स्क्यान PDF भएकाले बाह्य AI बाट आंशिक उपदफा संख्या देखाइएको छ — बाँकीका लागि बाह्य AI मोडल प्रयोग गर्नुहोस्।');
       } else {
         scanStatus = 'ocr-needed';
         scanNote =
           resolveErrMsg ||
           (extracted?.corruptedCmap
-            ? 'PDF को आन्तरिक फन्ट CMap अस्पष्ट छ (AI OCR स्क्यान आवश्यक)।'
-            : 'स्क्यान गरिएको छवि PDF (AI OCR स्क्यान आवश्यक)।');
+            ? 'PDF को आन्तरिक फन्ट CMap अस्पष्ट छ — बाह्य AI मोडल प्रयोग गर्नुहोस्।'
+            : 'स्क्यान गरिएको छवि PDF — बाह्य AI मोडल प्रयोग गर्नुहोस्।');
       }
     }
 

@@ -1264,16 +1264,27 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     </span>
                   </button>
                 )}
-                {onScanUpdafaInventory && summaryCoverage.ocrNeededDocsCount > 0 && (
+                {summaryCoverage.ocrNeededDocsCount > 0 && (
                   <button
                     type="button"
-                    disabled={scanningUpdafaInventory || recoveringFromFirestore || syncingToFirestore}
-                    onClick={() => void onScanUpdafaInventory({ includeOcrWithAi: true })}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
-                    title="स्क्यान गरिएका छवि PDF हरूमा Gemini AI OCR द्वारा उपदफा संख्या निकाल्नुहोस्"
+                    onClick={() => {
+                      const firstDoc = documents[0];
+                      if (firstDoc) {
+                        onOpenExternalAiModal({
+                          pdfName: firstDoc.filename,
+                          pdfPath: firstDoc.path,
+                          folderId: firstDoc.folderId,
+                          folderName: firstDoc.folderName,
+                          subfolderName: firstDoc.subfolderName,
+                          sourceLabel: 'स्क्यान गरिएका छवि PDF',
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shrink-0"
+                    title="स्क्यान गरिएका छवि PDF हरूका लागि बाह्य AI मोडल प्रम्प्ट खोली सारांश र उपदफा निकाल्नुहोस्"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>+ AI OCR ({toDevaDigits(summaryCoverage.ocrNeededDocsCount)})</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>बाह्य AI मोडल ({toDevaDigits(summaryCoverage.ocrNeededDocsCount)} स्क्यान PDF)</span>
                   </button>
                 )}
                 {onRecoverFromFirestore && (

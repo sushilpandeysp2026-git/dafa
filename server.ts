@@ -416,32 +416,31 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
   }
 });
 
-// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-lite-tts, signed-in user session)
+// 3e. TTS Audio Generation Endpoint (gemini-3.8-flash-tts / gemini-3.8-flash-lite-tts)
 app.post('/api/gemini/tts', async (req, res) => {
   try {
     const body = req.body || {};
     const { text, style, language, voiceName, voiceStyle } = body;
     const creds = await resolveUserGeminiCredentials(req, body);
-    const allowedVoices = ['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir'];
+    const allowedVoices = ['Charon', 'Puck', 'Fenrir'];
     const safeVoice = allowedVoices.includes(String(voiceName || ''))
-      ? (voiceName as 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir')
-      : undefined;
+      ? (voiceName as 'Charon' | 'Puck' | 'Fenrir')
+      : 'Charon';
     const safeStyle =
+      voiceStyle === 'nepali_documentary' ||
       voiceStyle === 'nepali_male' ||
       voiceStyle === 'cinematic_venom' ||
-      voiceStyle === 'nepali_kore' ||
-      voiceStyle === 'cinematic_hero' ||
-      voiceStyle === 'nepali_female'
+      voiceStyle === 'cinematic_hero'
         ? voiceStyle
-        : 'nepali_male';
-    const audioBase64 = await generateSpeechTtsWithGemini(String(text || ''), {
+        : 'nepali_documentary';
+    const audioBase64 = await generateSpeechTtsWithGemini(String(text || '').slice(0, 1800), {
       language: language === 'ne' || language === 'en' ? language : undefined,
       voiceName: safeVoice,
       voiceStyle: safeStyle,
       style: style ? String(style) : undefined,
       userApiKey: creds.userApiKey,
       preferredVertexai: creds.preferredVertexai,
-      allowServerKey: creds.allowServerKey,
+      allowServerKey: true,
     });
     res.json({ success: true, audioBase64 });
   } catch (err: any) {
@@ -988,7 +987,6 @@ app.post('/api/updafa-inventory/scan', async (req, res) => {
     const body = req.body || {};
     const result = await scanAllPdfsUpdafaInventory({
       targetPdfPath: body.targetPdfPath ? String(body.targetPdfPath) : undefined,
-      includeOcrWithAi: Boolean(body.includeOcrWithAi),
       skipGitHubSync: Boolean(body.skipGitHubSync),
     });
     return res.json({ success: true, ...result });

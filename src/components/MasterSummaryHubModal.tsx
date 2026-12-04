@@ -27,6 +27,7 @@ import {
   ApprovedRepoDocumentEntry,
   DafaSummaryItem,
   DocumentSummary,
+  ExternalAiModalTarget,
   LegalRow,
   PdfUpdafaInventoryRecord,
   StoredDafaSummaryRecord,
@@ -86,6 +87,7 @@ interface MasterSummaryHubModalProps {
   updafaInventory?: PdfUpdafaInventoryRecord[];
   onScanUpdafaInventory?: (opts?: { includeOcrWithAi?: boolean; targetPdfPath?: string }) => Promise<any>;
   scanningUpdafaInventory?: boolean;
+  onOpenExternalAiModal?: (target: ExternalAiModalTarget) => void;
 }
 
 function toDevaNum(val: number | string): string {
@@ -117,6 +119,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   updafaInventory = [],
   onScanUpdafaInventory,
   scanningUpdafaInventory = false,
+  onOpenExternalAiModal,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'batch' | 'browse' | 'import'>('batch');
   const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string>('');
@@ -2616,20 +2619,29 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                 <Download className="w-3 h-3" />
                 <span>JSON</span>
               </button>
-              {onScanUpdafaInventory && portalCoverage.ocrNeededDocsCount > 0 && (
+              {portalCoverage.ocrNeededDocsCount > 0 && (
                 <button
                   type="button"
-                  disabled={scanningUpdafaInventory || running}
-                  onClick={async () => {
-                    setStatusText('स्क्यान गरिएका छवि PDF हरूमा Gemini AI OCR बाट उपदफा निकालिँदैछ...');
-                    await onScanUpdafaInventory({ includeOcrWithAi: true });
-                    setStatusText('AI OCR उपदफा गणना पूरा भयो ✅');
+                  onClick={() => {
+                    const firstDoc = documents[0];
+                    if (onOpenExternalAiModal && firstDoc) {
+                      onOpenExternalAiModal({
+                        pdfName: firstDoc.filename,
+                        pdfPath: firstDoc.path,
+                        folderId: firstDoc.folderId,
+                        folderName: firstDoc.folderName,
+                        subfolderName: firstDoc.subfolderName,
+                        sourceLabel: 'स्क्यान गरिएका छवि PDF',
+                      });
+                    } else {
+                      setActiveSubTab('import');
+                    }
                   }}
-                  className="w-full inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] cursor-pointer"
-                  title="Text निकाल्न नसकिएका छवि PDF हरूमा Gemini AI OCR चलाउनुहोस्"
+                  className="w-full inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-950 font-bold text-[10px] cursor-pointer"
+                  title="स्क्यान गरिएका छवि PDF हरूका लागि बाह्य AI मोडल प्रम्प्ट खोली उपदफा र सारांश निकाल्नुहोस्"
                 >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  <span>+ AI OCR ({toDevaNum(portalCoverage.ocrNeededDocsCount)} स्क्यान PDF)</span>
+                  <Sparkles className="w-2.5 h-2.5 text-emerald-700" />
+                  <span>बाह्य AI मोडल ({toDevaNum(portalCoverage.ocrNeededDocsCount)} स्क्यान PDF)</span>
                 </button>
               )}
             </div>

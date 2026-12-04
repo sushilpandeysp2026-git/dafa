@@ -190,14 +190,55 @@ function connectCinematicVoiceChain(
   voiceStyle: VoiceStylePref
 ): AudioNode[] {
   const nodes: AudioNode[] = [];
-  if (voiceStyle === 'nepali_female') {
-    source.connect(ctx.destination);
+
+  // Documentary Narrator (~95Hz deep warm broadcast baritone matching @BishwoGhatana9 cadence):
+  // Smooth chest resonance around 105Hz + crystal-clear Devanagari diction without distortion
+  if (voiceStyle === 'nepali_documentary' || !voiceStyle) {
+    source.playbackRate.value = 0.99;
+
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 62;
+
+    const chestWarmth = ctx.createBiquadFilter();
+    chestWarmth.type = 'peaking';
+    chestWarmth.frequency.value = 105;
+    chestWarmth.gain.value = 3.0;
+    chestWarmth.Q.value = 0.9;
+
+    const bodyWarmth = ctx.createBiquadFilter();
+    bodyWarmth.type = 'peaking';
+    bodyWarmth.frequency.value = 215;
+    bodyWarmth.gain.value = 1.8;
+    bodyWarmth.Q.value = 0.85;
+
+    const clarityPeak = ctx.createBiquadFilter();
+    clarityPeak.type = 'peaking';
+    clarityPeak.frequency.value = 2750;
+    clarityPeak.gain.value = 2.6;
+    clarityPeak.Q.value = 1.0;
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -15;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 2.5;
+    compressor.attack.value = 0.004;
+    compressor.release.value = 0.12;
+
+    source.connect(highpass);
+    highpass.connect(chestWarmth);
+    chestWarmth.connect(bodyWarmth);
+    bodyWarmth.connect(clarityPeak);
+    clarityPeak.connect(compressor);
+    compressor.connect(ctx.destination);
+
+    nodes.push(highpass, chestWarmth, bodyWarmth, clarityPeak, compressor);
     return nodes;
   }
 
   // Default natural Nepali Gents Voice:
   // Crystal clear studio broadcast mastering without unnatural distortion or low pitch lag
-  if (voiceStyle === 'nepali_male' || !voiceStyle) {
+  if (voiceStyle === 'nepali_male') {
     source.playbackRate.value = 1.0;
 
     // Highpass 75Hz removes mic rumble
@@ -237,42 +278,6 @@ function connectCinematicVoiceChain(
     return nodes;
   }
 
-  // Kore Flagship Nepali Studio Voice: rich, warm, ultra-crisp natural articulation
-  if (voiceStyle === 'nepali_kore') {
-    source.playbackRate.value = 1.0;
-
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 70;
-
-    const bodyWarmth = ctx.createBiquadFilter();
-    bodyWarmth.type = 'peaking';
-    bodyWarmth.frequency.value = 195;
-    bodyWarmth.gain.value = 2.0;
-    bodyWarmth.Q.value = 0.85;
-
-    const studioPresence = ctx.createBiquadFilter();
-    studioPresence.type = 'peaking';
-    studioPresence.frequency.value = 2700;
-    studioPresence.gain.value = 2.6;
-    studioPresence.Q.value = 1.0;
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -15;
-    compressor.knee.value = 10;
-    compressor.ratio.value = 2.3;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.11;
-
-    source.connect(highpass);
-    highpass.connect(bodyWarmth);
-    bodyWarmth.connect(studioPresence);
-    studioPresence.connect(compressor);
-    compressor.connect(ctx.destination);
-
-    nodes.push(highpass, bodyWarmth, studioPresence, compressor);
-    return nodes;
-  }
 
   // Cinematic Venom: ultra-deep, gravelly symbiote resonance while keeping Nepali syllables razor-clear
   if (voiceStyle === 'cinematic_venom') {
@@ -366,7 +371,7 @@ export async function playTtsWavBase64(
   }
 
   stopAllVoicePlayback();
-  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_male';
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
 
   let wavBytes: Uint8Array;
   try {
@@ -378,7 +383,7 @@ export async function playTtsWavBase64(
 
   // Prefer Web Audio API DSP chain first for Cinematic Venom / Deep Narrator bass + symbiote resonance
   const ctx = getOrCreatePlaybackCtx();
-  if (ctx && voiceStyle !== 'nepali_female') {
+  if (ctx) {
     try {
       if (ctx.state === 'suspended') {
         await ctx.resume();
@@ -422,9 +427,15 @@ export async function playTtsWavBase64(
       el.muted = false;
       el.volume = 1;
       el.playbackRate =
-        voiceStyle === 'cinematic_venom' ? 0.91 : voiceStyle === 'cinematic_hero' ? 0.95 : 1.0;
+        voiceStyle === 'cinematic_venom'
+          ? 0.91
+          : voiceStyle === 'cinematic_hero'
+          ? 0.95
+          : voiceStyle === 'nepali_documentary'
+          ? 0.99
+          : 1.0;
       if ('preservesPitch' in el) {
-        (el as any).preservesPitch = voiceStyle === 'nepali_female' || voiceStyle === 'nepali_kore';
+        (el as any).preservesPitch = voiceStyle === 'nepali_documentary';
       }
       el.src = objectUrl;
       el.load();
@@ -569,7 +580,7 @@ const FEMALE_HINTS =
 function pickBestSpeechVoice(
   lang: 'ne' | 'en',
   textSample: string,
-  voiceStyle: VoiceStylePref = 'nepali_male'
+  voiceStyle: VoiceStylePref = 'nepali_documentary'
 ): SpeechSynthesisVoice | undefined {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
   let voices = refreshVoicesCache();
@@ -582,31 +593,26 @@ function pickBestSpeechVoice(
   }
   if (voices.length === 0) return undefined;
 
-  const preferMale = voiceStyle !== 'nepali_female';
+  const preferMale = true;
   const hasDevanagari = /[\u0900-\u097F]/.test(textSample);
 
   // If text is pure English and requested lang is 'en'
   if (lang === 'en' && !hasDevanagari) {
     const enVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('en'));
-    if (preferMale) {
-      const maleEn = enVoices.find(
-        v =>
-          MALE_HINTS.test(`${v.name} ${v.voiceURI}`) &&
-          !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`)
-      );
-      if (maleEn) return maleEn;
-      const neutralEn = enVoices.find(v => !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`));
-      if (neutralEn) return neutralEn;
-    } else {
-      const femaleEn = enVoices.find(v => FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`));
-      if (femaleEn) return femaleEn;
-    }
+    const maleEn = enVoices.find(
+      v =>
+        MALE_HINTS.test(`${v.name} ${v.voiceURI}`) &&
+        !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`)
+    );
+    if (maleEn) return maleEn;
+    const neutralEn = enVoices.find(v => !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`));
+    if (neutralEn) return neutralEn;
     return enVoices[0] || voices[0];
   }
 
   // Devanagari text (Nepali legal text):
-  // Always prioritize genuine fluent native Nepali (ne / ne-NP) over accented English fallback!
-  const preferNativeClearNepali = voiceStyle === 'nepali_female' || voiceStyle === 'nepali_kore';
+  // Prioritize native Nepali male first, then any fluent native Nepali (deep pitch shifted),
+  // then Devanagari male — never use high-pitched female voice
   const scored = voices.map(v => {
     const nameUri = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
     const vLang = (v.lang || '').toLowerCase();
@@ -622,43 +628,25 @@ function pickBestSpeechVoice(
 
     let score = 0;
 
-    if (preferNativeClearNepali) {
-      if (isNativeNepali && /kore|natural|online|google/i.test(nameUri)) {
-        score = 32000;
-      } else if (isNativeNepali) {
-        score = 26000;
-      } else if (isDevanagariLang && isExplicitFemale) {
-        score = 14000;
-      } else if (isDevanagariLang) {
-        score = 10000;
-      } else if (isExplicitFemale) {
-        score = 2000;
-      } else {
-        score = 10;
+    if (isNativeNepali && isExplicitMale) {
+      score = 30000;
+    } else if (isNativeNepali && !isExplicitFemale) {
+      score = 24000;
+    } else if (isNativeNepali) {
+      score = 19000;
+    } else if (isDevanagariLang && isExplicitMale) {
+      score = 13000;
+      if (/hia|hie|hid|hemant|madhur|rishi|prabhat/i.test(nameUri)) {
+        score += 2000;
       }
+    } else if (isDevanagariLang && !isExplicitFemale) {
+      score = 9000;
+    } else if (isDevanagariLang) {
+      score = 7000;
+    } else if (vLang.startsWith('en') && isExplicitMale) {
+      score = 1500;
     } else {
-      // Male / Venom / Hero presets: native Nepali male first, then ANY fluent native Nepali (pitch-tuned lower),
-      // then fluent Hindi Devanagari male — NEVER sacrifice Nepali fluency to an English-accented voice!
-      if (isNativeNepali && isExplicitMale) {
-        score = 30000;
-      } else if (isNativeNepali && !isExplicitFemale) {
-        score = 24000;
-      } else if (isNativeNepali) {
-        score = 19000;
-      } else if (isDevanagariLang && isExplicitMale) {
-        score = 13000;
-        if (/hia|hie|hid|hemant|madhur|rishi|prabhat/i.test(nameUri)) {
-          score += 2000;
-        }
-      } else if (isDevanagariLang && !isExplicitFemale) {
-        score = 9000;
-      } else if (isDevanagariLang) {
-        score = 7000;
-      } else if (vLang.startsWith('en') && isExplicitMale) {
-        score = 1500;
-      } else {
-        score = 10;
-      }
+      score = 10;
     }
 
     return { voice: v, score };
@@ -684,7 +672,7 @@ export function speakWithBrowserFallback(
   const clean = cleanSpokenNepali(rawText);
   if (!clean) return false;
 
-  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_male';
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
 
   try {
     stopAllVoicePlayback();
@@ -719,18 +707,24 @@ export function speakWithBrowserFallback(
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
 
-      if (voiceStyle === 'nepali_male') {
+      if (voiceStyle === 'nepali_documentary') {
+        if (isActuallyMale) {
+          utterance.pitch = 0.90;
+          utterance.rate = 0.99;
+        } else {
+          // Fluent ne-NP voice pitch-tuned toward deep warm documentary narrator without slurring
+          utterance.pitch = 0.76;
+          utterance.rate = 0.99;
+        }
+      } else if (voiceStyle === 'nepali_male') {
         if (isActuallyMale) {
           utterance.pitch = 0.96;
           utterance.rate = 1.01;
         } else {
           // Fluent ne-NP voice pitch-tuned deeper toward warm male tone
-          utterance.pitch = 0.78;
+          utterance.pitch = 0.77;
           utterance.rate = 0.98;
         }
-      } else if (voiceStyle === 'nepali_kore') {
-        utterance.pitch = 1.0;
-        utterance.rate = 1.01;
       } else if (voiceStyle === 'cinematic_hero') {
         if (isActuallyMale) {
           utterance.pitch = 0.86;
@@ -748,9 +742,9 @@ export function speakWithBrowserFallback(
           utterance.rate = 0.86;
         }
       } else {
-        // nepali_female
-        utterance.pitch = 1.03;
-        utterance.rate = 1.0;
+        // Fallback default (Documentary male baritone)
+        utterance.pitch = isActuallyMale ? 0.92 : 0.76;
+        utterance.rate = 0.99;
       }
 
       if (matchedVoice) {

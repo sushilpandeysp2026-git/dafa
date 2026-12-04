@@ -42,7 +42,6 @@ export default async function handler(req: any, res: any) {
       const body = req?.body && typeof req.body === 'object' ? req.body : {};
       const result = await scanAllPdfsUpdafaInventory({
         targetPdfPath: body.targetPdfPath ? String(body.targetPdfPath) : undefined,
-        includeOcrWithAi: Boolean(body.includeOcrWithAi),
         skipGitHubSync: Boolean(body.skipGitHubSync),
       });
 

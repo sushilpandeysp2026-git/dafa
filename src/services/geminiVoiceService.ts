@@ -82,7 +82,7 @@ export interface TranscribeResult {
 const MISSING_USER_KEY_ERR =
   'कृपया आवाज सहायक प्रयोग गर्न पहिले Google Sign-In गर्नुहोस्।';
 
-function resolveVoiceCredentials(userApiKey?: string, allowServerKey?: boolean): {
+function resolveVoiceCredentials(userApiKey?: string, allowServerKey = true): {
   userKey: string;
   hasUserKey: boolean;
   canUseServer: boolean;
@@ -345,17 +345,16 @@ function ensureWavAudioBase64(rawBase64: string, mimeType?: string): string {
 }
 
 export type GeminiVoiceStylePreset =
+  | 'nepali_documentary'
   | 'nepali_male'
   | 'cinematic_venom'
-  | 'nepali_kore'
-  | 'cinematic_hero'
-  | 'nepali_female';
+  | 'cinematic_hero';
 
 export async function generateSpeechTtsWithGemini(
   text: string,
   options?: {
     language?: 'ne' | 'en';
-    voiceName?: 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir';
+    voiceName?: 'Puck' | 'Charon' | 'Fenrir';
     voiceStyle?: GeminiVoiceStylePreset;
     style?: string;
     userApiKey?: string;
@@ -370,50 +369,50 @@ export async function generateSpeechTtsWithGemini(
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'nepali_male';
+  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'nepali_documentary';
 
   const voiceName =
     options?.voiceName ||
-    (voiceStyle === 'nepali_female'
-      ? 'Zephyr'
-      : voiceStyle === 'nepali_kore'
-      ? 'Kore'
+    (voiceStyle === 'nepali_male'
+      ? 'Puck'
       : voiceStyle === 'cinematic_venom'
       ? 'Fenrir'
+      : voiceStyle === 'cinematic_hero'
+      ? 'Charon'
       : 'Charon');
 
   const defaultStyle =
-    voiceStyle === 'cinematic_venom'
+    voiceStyle === 'nepali_documentary'
       ? detectedLang === 'ne'
-        ? 'Speak like a deep, gravelly, dark symbiote cinematic anti-hero (Venom style) baritone while keeping every Nepali Devanagari word and legal term 100% fluent, natural, and razor-clear. Never say punctuation names, dots, zeros, or asterisks.'
+        ? 'Narrate in the style of a calm, authoritative Nepali documentary presenter (warm ~95 Hz deep male baritone): speak 100% fluent, natural Kathmandu Nepali with crisp Devanagari pronunciation, steady broadcast storytelling cadence, expressive natural pauses at commas and purna biram, and zero robotic staccato or artificial rasp. Never pronounce symbol names, dots, zeros, sunya, dasmalab, point, or asterisks. When reading numbers like 1.1 or sections, pronounce naturally as "एक को एक" or "दफा एक उपदफा एक", never say "point" or "ek point".'
+        : 'Narrate in the style of a calm, warm, authoritative ~95 Hz baritone male documentary presenter with crisp articulation, steady broadcast storytelling cadence, natural pauses, and zero spoken punctuation.'
+      : voiceStyle === 'cinematic_venom'
+      ? detectedLang === 'ne'
+        ? 'Speak like a deep, gravelly, dark symbiote cinematic anti-hero (Venom style) baritone while keeping every Nepali Devanagari word and legal term 100% fluent, natural, and razor-clear. Never say punctuation names, dots, zeros, point, or asterisks.'
         : 'Speak in a deep, gravelly, dark symbiote cinematic anti-hero (Venom style) baritone with commanding dramatic gravity while keeping every word clear. Never say dots or asterisks.'
-      : voiceStyle === 'nepali_kore'
-      ? detectedLang === 'ne'
-        ? 'Speak in fluent, studio-quality, crisp and engaging native Nepali with authentic Kathmandu/Devanagari rhythm, expressive natural pacing, and flawless pronunciation of legal sections and numbers. Never pronounce punctuation, dots, zeros, or asterisks.'
-        : 'Speak in a crisp, studio-quality, engaging standard voice with clear legal articulation. Never pronounce dots or asterisks.'
       : voiceStyle === 'nepali_male'
       ? detectedLang === 'ne'
-        ? 'Speak in a polite, highly articulate, dignified, and crystal-clear native Nepali gentleman (male legal expert) voice with authentic Devanagari rhythm and warmth. Never pronounce symbols, dots, zero markers, or asterisks.'
+        ? 'Speak in a polite, highly articulate, dignified, and crystal-clear native Nepali gentleman (male legal expert) voice with authentic Devanagari rhythm and warmth. Never pronounce symbols, dots, point, zero markers, or asterisks.'
         : 'Speak in a polite, articulate, dignified, and crystal-clear standard gentleman voice with measured legal phrasing. Never pronounce dots or asterisks.'
       : voiceStyle === 'cinematic_hero'
       ? detectedLang === 'ne'
-        ? 'Speak in a deep, warm, commanding cinematic narrator voice speaking crystal-clear fluent Nepali with dignified bass tone. Never pronounce symbols, dots, or asterisks.'
+        ? 'Speak in a deep, warm, commanding cinematic narrator voice speaking crystal-clear fluent Nepali with dignified bass tone. Never pronounce symbols, dots, point, or asterisks.'
         : 'Speak in a deep, warm, commanding cinematic narrator voice with authoritative bass tone. Never pronounce symbols, dots, or asterisks.'
       : detectedLang === 'ne'
-      ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms. Never pronounce symbols, dots, or asterisks.'
+      ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms. Never pronounce symbols, dots, point, or asterisks.'
       : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing. Never pronounce symbols, dots, or asterisks.';
 
   const style = options?.style || defaultStyle;
   const preferFlagshipVoiceDesign =
+    voiceStyle === 'nepali_documentary' ||
     voiceStyle === 'cinematic_venom' ||
-    voiceStyle === 'nepali_kore' ||
     voiceStyle === 'cinematic_hero';
 
   return runVoiceWithUserKey(
     {
       userApiKey: options?.userApiKey,
       preferredVertexai: options?.preferredVertexai,
-      allowServerKey: options?.allowServerKey,
+      allowServerKey: options?.allowServerKey ?? true,
       modelHint: preferFlagshipVoiceDesign ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
       timeoutMs: 24_000,
       // speechMetadata & speechConfig require v1beta on @google/genai >= 3.0.0

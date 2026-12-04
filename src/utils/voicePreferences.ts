@@ -124,22 +124,20 @@ export function useVoiceReplyPreference(): [boolean, (enabled: boolean) => void]
 }
 
 export type VoiceStylePref =
+  | 'nepali_documentary'
   | 'nepali_male'
   | 'cinematic_venom'
-  | 'nepali_kore'
-  | 'cinematic_hero'
-  | 'nepali_female';
+  | 'cinematic_hero';
 
-export const VOICE_STYLE_STORAGE_KEY = 'nepal_legal_voice_style_v1';
+export const VOICE_STYLE_STORAGE_KEY = 'nepal_legal_voice_style_v3';
 const VOICE_STYLE_EVENT = 'nepal_legal_voice_style_changed_v1';
 
 export function isValidVoiceStyle(val: unknown): val is VoiceStylePref {
   return (
+    val === 'nepali_documentary' ||
     val === 'nepali_male' ||
     val === 'cinematic_venom' ||
-    val === 'nepali_kore' ||
-    val === 'cinematic_hero' ||
-    val === 'nepali_female'
+    val === 'cinematic_hero'
   );
 }
 
@@ -152,7 +150,7 @@ export function getStoredVoiceStyle(): VoiceStylePref {
   } catch {
     // ignore storage failures
   }
-  return 'nepali_male';
+  return 'nepali_documentary';
 }
 
 export function setStoredVoiceStyle(style: VoiceStylePref): void {

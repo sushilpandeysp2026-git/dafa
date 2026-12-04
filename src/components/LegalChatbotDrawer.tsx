@@ -325,11 +325,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const cycleVoiceStyle = () => {
     stopSpeaking();
     const order: VoiceStylePref[] = [
+      'nepali_documentary',
       'nepali_male',
       'cinematic_venom',
-      'nepali_kore',
       'cinematic_hero',
-      'nepali_female',
     ];
     const idx = order.indexOf(voiceStyle);
     const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
@@ -382,10 +381,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     const selectedVoiceName =
       voiceStyle === 'cinematic_venom'
         ? 'Fenrir'
-        : voiceStyle === 'nepali_kore'
-        ? 'Kore'
-        : voiceStyle === 'nepali_female'
-        ? 'Zephyr'
+        : voiceStyle === 'nepali_male'
+        ? 'Puck'
         : 'Charon';
 
     setTtsLoadingId(msgId);
@@ -1121,29 +1118,25 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   type="button"
                   onClick={cycleVoiceStyle}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
-                    voiceStyle === 'cinematic_venom'
+                    voiceStyle === 'nepali_documentary' || !voiceStyle
+                      ? 'bg-cyan-950 text-cyan-100 border-cyan-600 hover:bg-cyan-900'
+                      : voiceStyle === 'cinematic_venom'
                       ? 'bg-rose-950 text-rose-100 border-rose-600 hover:bg-rose-900'
-                      : voiceStyle === 'nepali_kore'
-                      ? 'bg-emerald-950 text-emerald-100 border-emerald-600 hover:bg-emerald-900'
-                      : voiceStyle === 'nepali_male' || !voiceStyle
+                      : voiceStyle === 'nepali_male'
                       ? 'bg-indigo-900 text-indigo-100 border-indigo-700 hover:bg-indigo-800'
-                      : voiceStyle === 'cinematic_hero'
-                      ? 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
-                      : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                      : 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
                   }`}
-                  title="आवाज शैली बदल्नुहोस्: नेपाली पुरुष / भेनोम (Venom) / Kore (स्पष्ट नेपाली) / गहिरो वाचक / नेपाली महिला"
+                  title="आवाज शैली बदल्नुहोस् (केवल पुरुष/Gents): डकुमेन्ट्री (Charon) / नेपाली पुरुष (Puck) / भेनोम (Fenrir) / गहिरो वाचक (Charon)"
                 >
                   <Film className="w-3.5 h-3.5" />
                   <span>
-                    {voiceStyle === 'cinematic_venom'
-                      ? 'आवाज: भेनोम (Venom)'
-                      : voiceStyle === 'nepali_kore'
-                      ? 'आवाज: Kore (नेपाली)'
-                      : voiceStyle === 'nepali_female'
-                      ? 'आवाज: नेपाली महिला'
-                      : voiceStyle === 'cinematic_hero'
-                      ? 'आवाज: गहिरो वाचक'
-                      : 'आवाज: नेपाली पुरुष'}
+                    {voiceStyle === 'nepali_documentary' || !voiceStyle
+                      ? 'आवाज: डकुमेन्ट्री (Charon)'
+                      : voiceStyle === 'cinematic_venom'
+                      ? 'आवाज: भेनोम (Fenrir)'
+                      : voiceStyle === 'nepali_male'
+                      ? 'आवाज: नेपाली पुरुष (Puck)'
+                      : 'आवाज: गहिरो वाचक (Charon)'}
                   </span>
                 </button>
 
