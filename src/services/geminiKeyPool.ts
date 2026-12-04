@@ -19,6 +19,7 @@ export interface FailoverOptions {
   timeoutMs?: number;
   budgetMs?: number;
   maxAttempts?: number;
+  apiVersion?: string;
 }
 
 interface PoolAttemptLog {
@@ -257,11 +258,16 @@ export async function verifyAllGeminiKeys(
   return Promise.all(checks);
 }
 
-function createGeminiClient(apiKey: string, timeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS): GoogleGenAI {
+function createGeminiClient(
+  apiKey: string,
+  timeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS,
+  apiVersion?: string
+): GoogleGenAI {
   // Gemini API enforces a minimum 10s request deadline (returns 400 INVALID_ARGUMENT below 10s)
   const safeTimeoutMs = Math.max(10_500, timeoutMs);
   return new GoogleGenAI({
     apiKey,
+    ...(apiVersion ? { apiVersion } : {}),
     httpOptions: {
       timeout: safeTimeoutMs,
       headers: {
@@ -440,7 +446,7 @@ export async function runWithGeminiKeyFailover<T>(
 
     const remainingBudget = Math.max(10_500, failoverBudgetMs - elapsedTotal);
     const effectiveAttemptTimeout = Math.max(10_500, Math.min(attemptTimeoutMs, remainingBudget));
-    const ai = createGeminiClient(apiKey, effectiveAttemptTimeout);
+    const ai = createGeminiClient(apiKey, effectiveAttemptTimeout, options?.apiVersion);
     const attemptStart = Date.now();
 
     try {

@@ -28,8 +28,11 @@ import {
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
+  hasCleanUpdafaSummary,
   isDirtyOrIncompleteDafaRecord,
   sanitizeDafaSummaryItem,
+  sanitizeNepaliSummaryText,
+  sanitizeUpdafaItemsList,
 } from '../utils/summarySanitizer';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
@@ -90,10 +93,15 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   const [dafaSummary, setDafaSummary] = useState<DafaSummaryItem | null>(null);
   const [dafaLoading, setDafaLoading] = useState(false);
   const [dafaGenerating, setDafaGenerating] = useState(false);
+  const [updafaGenerating, setUpdafaGenerating] = useState(false);
   const [dafaError, setDafaError] = useState('');
   const [dafaSaved, setDafaSaved] = useState(false);
   const [confirmDeleteDafa, setConfirmDeleteDafa] = useState(false);
   const [deletingDafa, setDeletingDafa] = useState(false);
+  const [showUpdafaPromptBox, setShowUpdafaPromptBox] = useState(false);
+  const [updafaPromptCopied, setUpdafaPromptCopied] = useState(false);
+  const [updafaDraftInput, setUpdafaDraftInput] = useState('');
+  const [savingUpdafaDraft, setSavingUpdafaDraft] = useState(false);
 
   const dafaDocId = row ? buildDafaSummaryDocId(row) : '';
 
@@ -147,6 +155,11 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
     };
   }, [isOpen, row, dafaDocId, cachedDafaMap]);
 
+  useEffect(() => {
+    setShowUpdafaPromptBox(false);
+    setUpdafaDraftInput('');
+  }, [dafaDocId, isOpen]);
+
   if (!isOpen || !row) return null;
 
   const canWriteMasterStore = Boolean(
@@ -173,6 +186,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
         headers,
         body: JSON.stringify({
           pdfPath: row.pdf_path,
+          mode: 'full',
           items: [{ docId: dafaDocId, row }],
           ...(isSignedIn
             ? {
@@ -186,12 +200,20 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
         setDafaError(data.error || 'दफा सारांश तयार गर्न असफल भयो।');
         return;
       }
-      const generated: DafaSummaryItem = data.results[0];
+      const generated: DafaSummaryItem = {
+        ...data.results[0],
+        updafaSummary: data.results[0].updafaSummary || dafaSummary?.updafaSummary || '',
+        updafaItems:
+          data.results[0].updafaItems && data.results[0].updafaItems.length > 0
+            ? data.results[0].updafaItems
+            : dafaSummary?.updafaItems || [],
+      };
       setDafaSummary(generated);
       if (canWriteMasterStore) {
         const saved = await saveDafaSummariesAcrossFoldersToTurso({
           items: [generated],
           allRows: allRows || [row],
+          existingMap: cachedDafaMap,
         });
         setDafaSaved(true);
         onDafaSaved?.(saved);
@@ -205,11 +227,178 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
     }
   };
 
+  const handleGenerateUpdafaSummary = async () => {
+    if (!isSignedIn && !canWriteMasterStore) {
+      setDafaError('उपदफा सारांश तयार गर्न Google बाट Sign-In गर्नुहोस्।');
+      return;
+    }
+
+    setUpdafaGenerating(true);
+    setDafaError('');
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (currentUser) {
+        const idToken = await currentUser.getIdToken();
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      }
+
+      const { ok, data } = await safeFetchJson('/api/gemini/summarize-dafas', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          pdfPath: row.pdf_path,
+          mode: 'updafa',
+          items: [{ docId: dafaDocId, row }],
+          ...(isSignedIn
+            ? {
+                preferredModel: verifiedMeta.model,
+                preferredVertexai: verifiedMeta.vertexai,
+              }
+            : {}),
+        }),
+      });
+      if (!ok || !data.success || !Array.isArray(data.results) || data.results.length === 0) {
+        setDafaError(data.error || 'उपदफा सारांश तयार गर्न असफल भयो।');
+        return;
+      }
+      const gen = data.results[0] as DafaSummaryItem;
+      const merged: DafaSummaryItem = {
+        ...gen,
+        docId: dafaDocId,
+        pdfPath: row.pdf_path,
+        pdfName: row.pdf_name,
+        folderId: row.folder_id,
+        sectionId: row.section_id || gen.sectionId,
+        titleName: row.title_name || gen.titleName,
+        titlePage: row.title_page || row.anusuchi_print_page || gen.titlePage,
+        recordType: row.type || gen.recordType,
+        anusuchiId: row.anusuchi_id || gen.anusuchiId,
+        anusuchiTitle: row.anusuchi_title || gen.anusuchiTitle,
+        summaryNepali:
+          dafaSummary?.summaryNepali && dafaSummary.summaryNepali !== 'सारांश उपलब्ध छ।'
+            ? dafaSummary.summaryNepali
+            : gen.summaryNepali || 'सारांश उपलब्ध छ।',
+        keyObligations:
+          dafaSummary?.keyObligations && dafaSummary.keyObligations.length > 0
+            ? dafaSummary.keyObligations
+            : gen.keyObligations || [],
+        updafaSummary: gen.updafaSummary || dafaSummary?.updafaSummary || '',
+        updafaItems:
+          gen.updafaItems && gen.updafaItems.length > 0
+            ? gen.updafaItems
+            : dafaSummary?.updafaItems || [],
+      };
+      setDafaSummary(merged);
+      if (canWriteMasterStore) {
+        const saved = await saveDafaSummariesAcrossFoldersToTurso({
+          items: [merged],
+          allRows: allRows || [row],
+          existingMap: cachedDafaMap,
+        });
+        setDafaSaved(true);
+        onDafaSaved?.(saved);
+      } else {
+        setDafaSaved(false);
+      }
+    } catch (err: any) {
+      setDafaError(err?.message || 'उपदफा सारांश तयार गर्दा त्रुटि भयो।');
+    } finally {
+      setUpdafaGenerating(false);
+    }
+  };
+
   const displaySectionId = getDisplaySectionId(row);
   const displayTitleName = getDisplaySectionTitle(row);
   const displayTitlePage = getDisplaySectionPage(row);
   const displayAnusuchiId = formatAnusuchiIdOnly(row.anusuchi_id);
   const displayAnusuchiTitle = formatAnusuchiTitleClean(row.anusuchi_title);
+
+  const autoUpdafaPromptText = [
+    `तपाईं नेपालको कानुन विश्लेषक हुनुहुन्छ। "${row.pdf_name}" (फोल्डर: ${row.folder_name}) को पृष्ठ ${displayTitlePage || row.anusuchi_print_page || '१'} मा रहेको "${displaySectionId || displayAnusuchiId} ${displayTitleName || displayAnusuchiTitle}" को सबै उपदफा (१), (२), (३)..., खण्ड (क), (ख)... र परन्तुकको शुद्ध नेपाली देवनागरी सारांश तयार गर्नुहोस्।`,
+    `यदि यस दफामा छुट्टै उपदफा विभाजन छैन भने "यस दफामा छुट्टै उपदफा विभाजन नभई मूल दफाकै एकल व्यवस्था लागू हुन्छ।" भनी लेख्नुहोस्।`,
+    `आउटपुट यही JSON ढाँचामा दिनुहोस्:`,
+    `{`,
+    `  "docId": "${dafaDocId}",`,
+    `  "updafaSummary": "उपदफाहरूको समग्र सार (२–३ वाक्यमा)",`,
+    `  "updafaItems": [`,
+    `    { "label": "उपदफा (१)", "summaryNepali": "स्पष्ट नेपाली सारांश", "obligations": ["मुख्य दायित्व वा समयसीमा"] }`,
+    `  ]`,
+    `}`,
+  ].join('\n');
+
+  const handleSaveManualUpdafaDraft = async () => {
+    const raw = updafaDraftInput.trim();
+    if (!raw) return;
+    if (!canWriteMasterStore) {
+      setDafaError('Turso मा उपदफा सारांश सेभ गर्ने अनुमति Owner वा Admin लाई मात्र छ।');
+      return;
+    }
+    setSavingUpdafaDraft(true);
+    setDafaError('');
+    try {
+      let parsedUpdafaSummary = '';
+      let parsedUpdafaItems = [] as ReturnType<typeof sanitizeUpdafaItemsList>;
+      const cleanFence = raw.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+      if (cleanFence.startsWith('{')) {
+        const parsed = JSON.parse(cleanFence);
+        parsedUpdafaSummary = sanitizeNepaliSummaryText(
+          String(parsed.updafaSummary || parsed.updafa_summary || '')
+        );
+        const rawArr = Array.isArray(parsed.updafaItems)
+          ? parsed.updafaItems
+          : Array.isArray(parsed.updafa_items)
+          ? parsed.updafa_items
+          : [];
+        parsedUpdafaItems = sanitizeUpdafaItemsList(rawArr);
+      } else {
+        parsedUpdafaSummary = sanitizeNepaliSummaryText(cleanFence);
+      }
+      if (!parsedUpdafaSummary && parsedUpdafaItems.length === 0) {
+        setDafaError('कृपया मान्य नेपाली उपदफा सारांश वा JSON पेस्ट गर्नुहोस्।');
+        return;
+      }
+      const nextItem = sanitizeDafaSummaryItem<DafaSummaryItem>({
+        docId: dafaDocId,
+        pdfPath: row.pdf_path,
+        pdfName: row.pdf_name,
+        folderId: row.folder_id,
+        sectionId: row.section_id || '',
+        titleName: row.title_name || '',
+        titlePage: row.title_page || row.anusuchi_print_page || '',
+        recordType: row.type || 'दफा',
+        anusuchiId: row.anusuchi_id || '',
+        anusuchiTitle: row.anusuchi_title || '',
+        summaryNepali: dafaSummary?.summaryNepali || 'सारांश उपलब्ध छ।',
+        keyObligations: dafaSummary?.keyObligations || [],
+        updafaSummary: parsedUpdafaSummary || dafaSummary?.updafaSummary || '',
+        updafaItems:
+          parsedUpdafaItems.length > 0 ? parsedUpdafaItems : dafaSummary?.updafaItems || [],
+        modelUsed: 'manual-updafa',
+      });
+      const saved = await saveDafaSummariesAcrossFoldersToTurso({
+        items: [nextItem],
+        allRows: allRows || [row],
+        existingMap: cachedDafaMap,
+      });
+      setDafaSummary(nextItem);
+      setDafaSaved(true);
+      setUpdafaDraftInput('');
+      setShowUpdafaPromptBox(false);
+      onDafaSaved?.(saved);
+    } catch (err: any) {
+      setDafaError(err?.message || 'उपदफा सारांश सेभ गर्न सकिएन।');
+    } finally {
+      setSavingUpdafaDraft(false);
+    }
+  };
+
+  const updafaReady = Boolean(
+    dafaSummary &&
+      hasCleanUpdafaSummary({
+        updafaSummary: dafaSummary.updafaSummary,
+        updafaItems: dafaSummary.updafaItems,
+      })
+  );
 
   const handleCopy = () => {
     const text = [
@@ -563,6 +752,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                           const saved = await saveDafaSummariesAcrossFoldersToTurso({
                             items: [dafaSummary],
                             allRows: allRows || [row],
+                            existingMap: cachedDafaMap,
                           });
                           setDafaSaved(true);
                           onDafaSaved?.(saved);
@@ -626,7 +816,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
 
                 <button
                   onClick={handleGenerateDafaSummary}
-                  disabled={dafaGenerating || dafaLoading}
+                  disabled={dafaGenerating || updafaGenerating || dafaLoading}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${dafaGenerating ? 'animate-spin' : ''}`} />
@@ -634,8 +824,24 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                     {dafaGenerating
                       ? 'सारांश तयार हुँदै...'
                       : dafaSummary
-                        ? 'ताजा पार्नुहोस्'
+                        ? 'दफा + उपदफा ताजा पार्नुहोस्'
                         : 'यो दफाको सारांश बनाउनुहोस्'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleGenerateUpdafaSummary}
+                  disabled={updafaGenerating || dafaGenerating || dafaLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${updafaGenerating ? 'animate-spin' : ''}`} />
+                  <span>
+                    {updafaGenerating
+                      ? 'उपदफा बन्दै...'
+                      : updafaReady
+                      ? 'उपदफा पुनः Generate गर्नुहोस्'
+                      : 'उपदफा सारांश Generate गर्नुहोस्'}
                   </span>
                 </button>
               </div>
@@ -644,7 +850,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
             {dafaLoading && (
               <div className="text-xs text-slate-600 bg-white/80 rounded-lg border border-slate-200 px-3 py-2.5 flex items-center gap-2">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-                <span>मास्टर स्टोरबाट दफा सारांश खोजिँदैछ...</span>
+                <span>मास्टर स्टोरबाट दफा तथा उपदफा सारांश खोजिँदैछ...</span>
               </div>
             )}
 
@@ -658,7 +864,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
               <div className="mb-2.5 rounded-lg bg-white border border-indigo-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-slate-700 text-[11px]">
                   <LogIn className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>ताजा दफा सारांशको लागि Google बाट Sign-In गर्नुहोस्।</span>
+                  <span>ताजा दफा तथा उपदफा सारांशको लागि Google बाट Sign-In गर्नुहोस्।</span>
                 </span>
                 <button
                   type="button"
@@ -672,32 +878,158 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
             )}
 
             {!dafaLoading && dafaSummary && (
-              <div className="bg-white rounded-lg border border-indigo-100 p-3.5 space-y-2.5">
-                <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
-                  {dafaSummary.summaryNepali}
-                </p>
+              <div className="space-y-3">
+                <div className="bg-white rounded-lg border border-indigo-100 p-3.5 space-y-2.5">
+                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                    {dafaSummary.summaryNepali}
+                  </p>
 
-                {dafaSummary.keyObligations && dafaSummary.keyObligations.length > 0 && (
-                  <div className="pt-2 border-t border-slate-100">
-                    <div className="text-[11px] font-bold text-indigo-900 mb-1.5">
-                      मुख्य कानुनी बुँदा र दायित्वहरू:
+                  {dafaSummary.keyObligations && dafaSummary.keyObligations.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100">
+                      <div className="text-[11px] font-bold text-indigo-900 mb-1.5">
+                        मुख्य कानुनी बुँदा र दायित्वहरू:
+                      </div>
+                      <ul className="space-y-1">
+                        {dafaSummary.keyObligations.map((item, idx) => (
+                          <li key={idx} className="text-xs text-slate-700 flex items-start gap-1.5">
+                            <ArrowRight className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="space-y-1">
-                      {dafaSummary.keyObligations.map((item, idx) => (
-                        <li key={idx} className="text-xs text-slate-700 flex items-start gap-1.5">
-                          <ArrowRight className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
+                  )}
+                </div>
+
+                {/* उपदफा सारांश (Sub-clauses / Updafa Breakdown) */}
+                <div className="rounded-lg border border-purple-200 bg-purple-50/45 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-purple-950">
+                      <span>उपदफा सारांश (Updafa Breakdown)</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          updafaReady
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-amber-100 text-amber-800 border-amber-300'
+                        }`}
+                      >
+                        {updafaReady ? 'Turso मा सेभ छ ✓' : 'उपदफा सारांश बाँकी'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowUpdafaPromptBox(v => !v)}
+                      className="text-[11px] font-bold text-purple-800 hover:underline cursor-pointer"
+                    >
+                      {showUpdafaPromptBox ? 'Prompt र सेभ बक्स लुकाउनुहोस्' : 'Auto Prompt / म्यानुअल सेभ'}
+                    </button>
                   </div>
-                )}
+
+                  {dafaSummary.updafaSummary && (
+                    <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line bg-white rounded-lg border border-purple-100 p-2.5">
+                      {dafaSummary.updafaSummary}
+                    </p>
+                  )}
+
+                  {dafaSummary.updafaItems && dafaSummary.updafaItems.length > 0 && (
+                    <div className="space-y-2">
+                      {dafaSummary.updafaItems.map((u, uIdx) => (
+                        <div
+                          key={`${u.label}_${uIdx}`}
+                          className="rounded-lg border border-purple-200/80 bg-white p-2.5 space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-bold text-[11px]">
+                              {u.label}
+                            </span>
+                            {u.title && (
+                              <span className="font-semibold text-slate-900 text-xs">{u.title}</span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed">{u.summaryNepali}</p>
+                          {u.obligations && u.obligations.length > 0 && (
+                            <ul className="space-y-0.5 pt-1">
+                              {u.obligations.map((ob, obIdx) => (
+                                <li key={obIdx} className="text-[11px] text-slate-600 flex items-start gap-1">
+                                  <ArrowRight className="w-3 h-3 text-purple-500 shrink-0 mt-0.5" />
+                                  <span>{ob}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {!updafaReady && !dafaSummary.updafaSummary && (
+                    <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                      अझै उपदफा सारांश सेभ भएको छैन। माथिको <strong>“उपदफा सारांश Generate गर्नुहोस्”</strong> थिच्नुहोस् वा Auto Prompt कपी गरी पेस्ट गर्नुहोस्।
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
             {!dafaLoading && !dafaSummary && !dafaError && (
-              <div className="text-xs text-slate-500 bg-white/70 rounded-lg border border-dashed border-slate-300 px-3 py-2.5">
-                यस दफा/अनुसूचीको सारांश मास्टर स्टोरमा अझै सुरक्षित छैन। माथिको बटन क्लिक गरी तुरुन्त सारांश तयार गर्नुहोस्।
+              <div className="space-y-2">
+                <div className="text-xs text-slate-500 bg-white/70 rounded-lg border border-dashed border-slate-300 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span>यस दफा/अनुसूची र उपदफाको सारांश मास्टर स्टोरमा अझै सुरक्षित छैन।</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowUpdafaPromptBox(v => !v)}
+                    className="text-[11px] font-bold text-purple-700 hover:underline cursor-pointer"
+                  >
+                    {showUpdafaPromptBox ? 'Prompt लुकाउनुहोस्' : 'Auto Updafa Prompt हेर्नुहोस्'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {showUpdafaPromptBox && (
+              <div className="mt-3 rounded-xl border border-purple-200 bg-white p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-purple-950">
+                    स्वतः तयार उपदफा Prompt ({displaySectionId || displayAnusuchiId})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(autoUpdafaPromptText);
+                      setUpdafaPromptCopied(true);
+                      setTimeout(() => setUpdafaPromptCopied(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-purple-100 hover:bg-purple-200 text-purple-900 text-[11px] font-bold cursor-pointer"
+                  >
+                    {updafaPromptCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{updafaPromptCopied ? 'कपी भयो ✓' : 'Prompt कपी'}</span>
+                  </button>
+                </div>
+                <pre className="p-2 rounded-lg bg-slate-900 text-slate-100 text-[10px] font-mono whitespace-pre-wrap max-h-32 overflow-y-auto">
+                  {autoUpdafaPromptText}
+                </pre>
+                {canWriteMasterStore && (
+                  <div className="space-y-1.5 pt-1">
+                    <textarea
+                      value={updafaDraftInput}
+                      onChange={e => setUpdafaDraftInput(e.target.value)}
+                      rows={3}
+                      placeholder='बाह्य AI को उपदफा JSON ({"updafaSummary": ..., "updafaItems": [...]}) वा सिधै नेपाली उपदफा सारांश पेस्ट गरी Turso मा सेभ गर्नुहोस्...'
+                      className="w-full p-2 rounded-lg border border-purple-200 text-xs bg-purple-50/20 focus:outline-none focus:border-purple-500"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingUpdafaDraft || !updafaDraftInput.trim()}
+                        onClick={() => void handleSaveManualUpdafaDraft()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+                      >
+                        <Database className="w-3.5 h-3.5" />
+                        <span>{savingUpdafaDraft ? 'सेभ हुँदैछ...' : 'उपदफा सारांश Turso मा सेभ गर्नुहोस्'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

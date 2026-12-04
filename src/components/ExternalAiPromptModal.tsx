@@ -79,14 +79,22 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
   ) => {
     const summaryFields = withSummaries
       ? `,
-    "summary_ne": "यस दफा/धाराको मूल व्यवस्था र यसमा रहेका सबै उपदफा (१), (२), (३)... तथा खण्ड (क), (ख)... र परन्तुकको सरल नेपाली सारांश (प्रत्येक उपदफा \\n• उपदफा (१): ... ढाँचामा)",
+    "summary_ne": "यस दफा/धाराको मूल व्यवस्था र मुख्य निष्कर्षको सरल नेपाली सारांश",
+    "updafa_summary": "यस दफामा रहेका उपदफाहरूको समग्र सार (छुट्टै उपदफा नभए एकल व्यवस्था भनी उल्लेख गर्नुहोस्)",
+    "updafa_items": [
+      {
+        "label": "उपदफा (१)",
+        "summaryNepali": "पहिलो उपदफाको स्पष्ट नेपाली सारांश",
+        "obligations": ["मुख्य दायित्व वा हदम्याद"]
+      }
+    ],
     "key_obligations": ["मुख्य दायित्व, समयसीमा वा दण्ड/सजाय"]`
       : '';
     const summaryRules = withSummaries
       ? `
-४. प्रत्येक object को "summary_ne" मा दफाको मूल व्यवस्थासँगै तिनका **सबै उपदफा (१), (२), (३)...**, **खण्ड (क), (ख)...** र **परन्तुक** को सरल नेपाली सारांश अनिवार्य समावेश गर्नुहोस्।
+४. प्रत्येक object को "summary_ne" मा दफाको मूल व्यवस्था, "updafa_summary" मा उपदफाहरूको समग्र सार र "updafa_items" मा प्रत्येक **उपदफा (१), (२), (३)...** तथा **खण्ड (क), (ख)...** को छुट्टाछुट्टै नेपाली सारांश अनिवार्य समावेश गर्नुहोस्।
 ५. "key_obligations" मा मुख्य कर्तव्य, हदम्याद वा दण्ड/सजाय बुँदागत राख्नुहोस्।
-६. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।`
+६. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टल र Turso मा सिधै Import गर्न सकियोस्।`
       : `
 ४. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।`;
 
@@ -190,7 +198,9 @@ ${sourceLine}
 
   const parsedJsonPreview = useMemo(() => {
     const clean = stripJsonCodeFences(jsonInput);
-    if (!clean) return { valid: false, rows: [] as Array<Partial<LegalRow>>, summaryCount: 0, error: '' };
+    if (!clean) {
+      return { valid: false, rows: [] as Array<Partial<LegalRow>>, summaryCount: 0, updafaCount: 0, error: '' };
+    }
     try {
       const parsed = JSON.parse(clean);
       const arr = Array.isArray(parsed)
@@ -205,6 +215,7 @@ ${sourceLine}
           valid: false,
           rows: [],
           summaryCount: 0,
+          updafaCount: 0,
           error: 'JSON Array भित्र कम्तीमा १ दफा वा अनुसूची रेकर्ड हुनुपर्छ।',
         };
       }
@@ -212,12 +223,24 @@ ${sourceLine}
         (r: any) =>
           String(r?.summary_ne || r?.summaryNepali || r?.summary || '').trim().length >= 8
       ).length;
-      return { valid: true, rows: arr as Array<Partial<LegalRow>>, summaryCount, error: '' };
+      const updafaCount = arr.filter(
+        (r: any) =>
+          String(r?.updafa_summary || r?.updafaSummary || '').trim().length >= 8 ||
+          (Array.isArray(r?.updafa_items || r?.updafaItems) && (r?.updafa_items || r?.updafaItems).length > 0)
+      ).length;
+      return {
+        valid: true,
+        rows: arr as Array<Partial<LegalRow>>,
+        summaryCount,
+        updafaCount,
+        error: '',
+      };
     } catch {
       return {
         valid: false,
         rows: [],
         summaryCount: 0,
+        updafaCount: 0,
         error: 'अमान्य JSON ढाँचा। बाह्य AI ले दिएको पूरा [...] JSON Array पेस्ट गर्नुहोस्।',
       };
     }
@@ -368,7 +391,7 @@ ${sourceLine}
               <span>हरियो टिक (Complete Status) किन देखा पर्दैन?</span>
             </div>
             <p className="text-[11px] text-amber-900/90 leading-relaxed">
-              नयाँ थपिएको PDF मा फाइल मात्र रिपोमा जोडिएको हुन्छ। बाह्य AI बाट सम्पूर्ण दफा/अनुसूचीको १०-स्तम्भ JSON Array निकालेर <strong>२. बाह्य AI को १०-स्तम्भ JSON पोर्टलमा सेभ गर्नुहोस्</strong> ट्याबमा पेस्ट गरी सेभ गरेपछि मात्र हरियो टिक र पूर्ण स्थिति सक्रिय हुन्छ।
+              कुनै पनि PDF मा हरियो टिक (✅) देखिन <strong>PDF सारांश + दफा सारांश + उपदफा सारांश</strong> तीनवटै पूरा भई Turso मा सेभ भएको हुनुपर्छ। बाह्य AI बाट सम्पूर्ण दफा र उपदफाको १०-स्तम्भ JSON Array निकालेर <strong>२. बाह्य AI को १०-स्तम्भ JSON पोर्टलमा सेभ गर्नुहोस्</strong> ट्याबमा पेस्ट गरी सेभ गर्नुहोस्।
             </p>
           </div>
 
@@ -695,8 +718,12 @@ ${sourceLine}
                         मान्य JSON! कुल{' '}
                         <strong>{toDevaDigits(parsedJsonPreview.rows.length)}</strong> दफा/अनुसूची पङ्क्ति पहिचान गरियो
                         {parsedJsonPreview.summaryCount > 0
-                          ? ` (${toDevaDigits(parsedJsonPreview.summaryCount)} दफा/उपदफा सारांश सहित)`
+                          ? ` (${toDevaDigits(parsedJsonPreview.summaryCount)} दफा सारांश`
                           : ''}
+                        {parsedJsonPreview.updafaCount > 0
+                          ? `${parsedJsonPreview.summaryCount > 0 ? ', ' : ' ('}${toDevaDigits(parsedJsonPreview.updafaCount)} उपदफा सारांश`
+                          : ''}
+                        {(parsedJsonPreview.summaryCount > 0 || parsedJsonPreview.updafaCount > 0) ? ' सहित)' : ''}
                         ।
                       </span>
                     </>

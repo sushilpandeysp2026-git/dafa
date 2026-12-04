@@ -1,7 +1,29 @@
 import { useState, useEffect, useCallback } from 'react';
-import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signInWithRedirect, type User } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
 import { safeFetchJson } from './safeFetchJson';
+import { ensureMicPermissionGranted, syncMicPermissionStatus } from './micPermission';
+
+export async function getFirebaseAuthHeaders(
+  extraHeaders?: Record<string, string>
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(extraHeaders || {}),
+  };
+  try {
+    const user = auth.currentUser;
+    if (user) {
+      const token = await user.getIdToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+  } catch {
+    // non-fatal if Firebase token retrieval fails
+  }
+  return headers;
+}
 
 export const OPEN_ACCOUNT_GEMINI_KEY_MODAL_EVENT = 'nepal_legal_open_account_gemini_key_modal_v1';
 const KEY_SYNC_EVENT = 'nepal_legal_user_gemini_key_synced_v2';
@@ -214,6 +236,9 @@ function ensureAuthListener() {
   if (authListenerAttached || typeof window === 'undefined') return;
   authListenerAttached = true;
   onAuthStateChanged(auth, user => {
+    if (user) {
+      void syncMicPermissionStatus();
+    }
     void refreshAccountGeminiKeyStatus(user, false);
   });
 }
@@ -248,11 +273,22 @@ export function useUserGeminiKeySession() {
   }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    if (cred.user) {
-      await refreshAccountGeminiKeyStatus(cred.user, true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        await refreshAccountGeminiKeyStatus(cred.user, true);
+        // Capture microphone permission once right after Google Sign-In
+        void ensureMicPermissionGranted(true);
+      }
+      return cred.user || null;
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      }
+      throw err;
     }
-    return cred.user || null;
   }, []);
 
   const saveAccountApiKey = useCallback(async (rawApiKey: string): Promise<{ ok: boolean; message: string }> => {

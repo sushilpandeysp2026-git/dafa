@@ -47,3 +47,10 @@ export function buildDafaSummaryDocId(
   ].join('||');
   return `dafa_${stableHash64(canonicalKey)}`.slice(0, 128);
 }
+
+export function buildCanonicalSectionKey(
+  row: Pick<LegalRow, 'section_id' | 'anusuchi_id' | 'title_page'>
+): string {
+  return `${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
+}
+

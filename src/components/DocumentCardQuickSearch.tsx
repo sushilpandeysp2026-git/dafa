@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useDeferredValue } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Search,
   X,
@@ -70,7 +70,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   const { verifiedMeta, isSignedIn } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [limit, setLimit] = useState(4);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiAnswer, setAiAnswer] = useState('');
@@ -91,9 +91,9 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     return m;
   }, [docRows, cachedDafaMap]);
 
-  // Searches strictly inside THIS PDF's rows ONLY
+  // Searches strictly inside THIS PDF's rows ONLY (runs on Enter / खोज्नुहोस् / Clear)
   const matches = useMemo(() => {
-    const trimmed = deferredQuery.trim();
+    const trimmed = submittedQuery.trim();
     if (!trimmed) return [] as LegalRow[];
 
     const prepared = prepareLegalQuery(trimmed);
@@ -117,13 +117,19 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     }
 
     return scored.map(item => item.row);
-  }, [docRows, rowDafaMap, deferredQuery]);
+  }, [docRows, rowDafaMap, submittedQuery]);
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const activeQuery = query.trim();
-    if (!activeQuery) return;
+    setSubmittedQuery(activeQuery);
+    setLimit(4);
+    if (!activeQuery) {
+      setAiAnswer('');
+      setAiError('');
+      return;
+    }
 
     // Only run Gemini deeper reading if user is signed in with Google;
     // otherwise local strict PDF structure search is already rendered below.
@@ -136,7 +142,16 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     setAiAnswer('');
 
     try {
-      const candidates = matches.slice(0, 4).map(row => {
+      const prepared = prepareLegalQuery(activeQuery);
+      const localScored: { row: LegalRow; score: number }[] = [];
+      for (const r of docRows) {
+        const rec = rowDafaMap.get(r);
+        if (matchesPreparedLegalRow(r, prepared, rec)) {
+          localScored.push({ row: r, score: scorePreparedLegalRowMatch(r, prepared, rec) });
+        }
+      }
+      localScored.sort((a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0));
+      const candidates = localScored.slice(0, 4).map(({ row }) => {
         const dafaRec = rowDafaMap.get(row);
         const cleanSum = buildRowSummarySearchText(dafaRec);
         const isAnu = isAnusuchiRow(row);
@@ -187,12 +202,14 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     setQuery('');
+    setSubmittedQuery('');
     setLimit(4);
     setAiAnswer('');
     setAiError('');
   };
 
   const hasQuery = query.trim().length > 0;
+  const hasSubmittedQuery = submittedQuery.trim().length > 0;
   const shownMatches = matches.slice(0, limit);
 
   return (
@@ -206,14 +223,16 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
             value={query}
             onChange={e => {
               setQuery(e.target.value);
-              setLimit(4);
-              setAiAnswer('');
               setAiError('');
+              if (!e.target.value.trim()) {
+                setSubmittedQuery('');
+                setAiAnswer('');
+              }
             }}
             placeholder={`${shortTitle ? `${shortTitle} (दफा/सारांश)` : 'दफा वा सारांश'} खोज...`}
             className={`w-full pl-6 pr-5 py-1 text-[11px] rounded-md border border-slate-200 bg-white/90 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 ${styles.ring}`}
           />
-          {hasQuery && (
+          {(hasQuery || hasSubmittedQuery) && (
             <button
               type="button"
               onClick={handleClear}
@@ -248,14 +267,14 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
       )}
 
       {/* AI Verified PDF Answer (Strict Single-PDF Scope) */}
-      {aiAnswer && !aiLoading && hasQuery && (
+      {aiAnswer && !aiLoading && hasSubmittedQuery && (
         <div className="rounded-md border border-emerald-200 bg-emerald-50/50 p-2 text-[11px] text-slate-800 leading-relaxed whitespace-pre-line">
           {aiAnswer}
         </div>
       )}
 
       {/* Instant Matches Strictly Within This PDF */}
-      {hasQuery && (
+      {hasSubmittedQuery && (
         <div className="rounded-md border border-slate-200 bg-white p-1.5 space-y-1">
           <div className="flex items-center justify-between text-[10px] text-slate-500 px-0.5">
             <span className={`px-1.5 py-0.2 rounded border font-semibold ${styles.badge}`}>
@@ -300,7 +319,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                   dafaRec && !isDirtyOrIncompleteDafaRecord(dafaRec)
                     ? dafaRec.summaryNepali
                     : '';
-                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
+                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
 
                 return (
                   <div
@@ -326,7 +345,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                         <div className="text-[10px] text-slate-700 leading-snug bg-white rounded border border-slate-100 px-1.5 py-0.5">
                           <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                           <span>
-                            {splitTextForHighlight(cleanSummary, deferredQuery).map((part, pIdx) =>
+                            {splitTextForHighlight(cleanSummary, submittedQuery).map((part, pIdx) =>
                               part.match ? (
                                 <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                   {part.text}

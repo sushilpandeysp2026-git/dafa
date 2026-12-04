@@ -1,8 +1,8 @@
-import React, { useState, useMemo, useDeferredValue } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Search, Eye, ArrowUpRight, Copy, Check, ChevronDown, ChevronRight,
   Download, FileSpreadsheet, RefreshCw, Folder, Columns3,
-  ChevronLeft, ChevronRight as ChevronRightIcon, FileText, Columns, Sparkles
+  ChevronLeft, ChevronRight as ChevronRightIcon, FileText, Columns, Sparkles, X
 } from 'lucide-react';
 import { LegalRow, DocumentSummary, StoredDafaSummaryRecord } from '../types';
 import {
@@ -88,7 +88,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
   isAdminOrOwner = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const deferredSearchTerm = useDeferredValue(searchTerm);
+  const [submittedSearchTerm, setSubmittedSearchTerm] = useState('');
   const [folderFilter, setFolderFilter] = useState('all');
   const [docFilter, setDocFilter] = useState(selectedDocFilter || 'all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -191,9 +191,9 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
     return map;
   }, [rows, sortedFolders, folderNameToId]);
 
-  // Filtered rows sorted serially (or by relevance score when searchTerm is active)
+  // Filtered rows sorted serially (or by relevance score when submittedSearchTerm is active)
   const filteredRows = useMemo(() => {
-    const trimmedSearch = deferredSearchTerm.trim();
+    const trimmedSearch = submittedSearchTerm.trim();
     const prepared = trimmedSearch ? prepareLegalQuery(trimmedSearch) : null;
 
     const res = rows.filter(r => {
@@ -235,7 +235,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
     // Ensure serial sorting: Folder ID -> Subfolder ID -> PDF numeric prefix -> Sections before Schedules -> Section/Schedule numeric parts
     res.sort(compareLegalRows);
     return res;
-  }, [rows, rowDafaMap, folderFilter, folderNameToId, docFilter, hasExactDocMatch, typeFilter, deferredSearchTerm]);
+  }, [rows, rowDafaMap, folderFilter, folderNameToId, docFilter, hasExactDocMatch, typeFilter, submittedSearchTerm]);
 
   // Group filtered rows by folder serially for unified master table
   const folderGroupedRows = useMemo(() => {
@@ -297,6 +297,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
 
   const resetFilters = () => {
     setSearchTerm('');
+    setSubmittedSearchTerm('');
     setFolderFilter('all');
     setDocFilter('all');
     setTypeFilter('all');
@@ -436,7 +437,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
 
         {/* Column 7: धारा/दफा/नियम/निर्देशन/बुँदा Title Name (५ उप-स्तम्भ वा १ स्तम्भ) */}
         {(() => {
-          const trimmedSearch = deferredSearchTerm.trim();
+          const trimmedSearch = submittedSearchTerm.trim();
           const dafaRec = trimmedSearch ? rowDafaMap.get(r) : undefined;
           const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
           const matchedInSum = Boolean(trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText));
@@ -720,17 +721,47 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
       {/* Search, Filter & View Controls */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="धारा, दफा, नियम, अनुसूची वा सारांश भित्रका शब्द खोज्नुहोस्..."
-              value={searchTerm}
-              onChange={e => { setSearchTerm(e.target.value); setPage(1); }}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-sm"
-            />
-          </div>
+          {/* Search Input (Enter / Button Only) */}
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              setSubmittedSearchTerm(searchTerm);
+              setPage(1);
+            }}
+            className="flex items-center gap-1.5 flex-1"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="धारा, दफा, नियम, अनुसूची वा सारांश खोज्न टाइप गरी Enter वा खोज्नुहोस् थिच्नुहोस्..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-sm"
+              />
+              {(searchTerm || submittedSearchTerm) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setSubmittedSearchTerm('');
+                    setPage(1);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="खोजी खाली गर्नुहोस्"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>खोज्नुहोस्</span>
+            </button>
+          </form>
 
           {/* View Toggles & Exports */}
           <div className="flex items-center gap-2 flex-wrap self-end lg:self-auto shrink-0">
@@ -794,7 +825,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
                 </button>
               </>
             )}
-            {(folderFilter !== 'all' || docFilter !== 'all' || typeFilter !== 'all' || searchTerm) && (
+            {(folderFilter !== 'all' || docFilter !== 'all' || typeFilter !== 'all' || searchTerm || submittedSearchTerm) && (
               <button
                 onClick={resetFilters}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer"

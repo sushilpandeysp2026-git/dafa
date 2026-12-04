@@ -84,6 +84,13 @@ export interface StoredPdfSummaryRecord extends PdfSummaryResult {
   updatedAt?: any;
 }
 
+export interface UpdafaSummaryItem {
+  label: string;
+  title?: string;
+  summaryNepali: string;
+  obligations?: string[];
+}
+
 export interface DafaSummaryItem {
   docId: string;
   pdfPath: string;
@@ -97,6 +104,8 @@ export interface DafaSummaryItem {
   anusuchiTitle: string;
   summaryNepali: string;
   keyObligations: string[];
+  updafaSummary?: string;
+  updafaItems?: UpdafaSummaryItem[];
   modelUsed: string;
 }
 
@@ -228,3 +237,30 @@ export interface ExternalAiModalTarget {
   issueDateBs?: string;
 }
 
+export type UpdafaScanStatus = 'extracted' | 'ocr-needed' | 'partial-ai' | 'unscanned';
+
+export interface SectionUpdafaCountEntry {
+  sectionKey: string;
+  sectionId: string;
+  titlePage: string;
+  updafaCount: number;
+  labels: string[];
+  source: 'pdf-text' | 'saved-ai' | 'single-clause' | 'ocr-pending';
+}
+
+export interface PdfUpdafaInventoryRecord {
+  docKey: string;
+  pdfPath: string;
+  pdfName: string;
+  folderId: string;
+  folderName: string;
+  totalPages: number;
+  totalSections: number;
+  sectionsWithUpdafas: number;
+  singleParagraphSections: number;
+  totalDetectedUpdafas: number;
+  scanStatus: UpdafaScanStatus;
+  scanNote?: string;
+  perSectionCounts: Record<string, SectionUpdafaCountEntry>;
+  updatedAt: string;
+}

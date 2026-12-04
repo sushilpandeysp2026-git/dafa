@@ -14,8 +14,12 @@ import type {
   PdfSummaryLanguage,
   PdfSummaryMode,
   PdfSummarySectionItem,
+  PdfUpdafaInventoryRecord,
+  SectionUpdafaCountEntry,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
+  UpdafaScanStatus,
+  UpdafaSummaryItem,
 } from '../types';
 
 export interface TursoAdminEntry {
@@ -251,6 +255,8 @@ export async function ensureTursoSchema(): Promise<Client> {
         anusuchi_title TEXT NOT NULL DEFAULT '',
         summary_nepali TEXT NOT NULL DEFAULT '',
         key_obligations_json TEXT NOT NULL DEFAULT '[]',
+        updafa_summary TEXT NOT NULL DEFAULT '',
+        updafa_items_json TEXT NOT NULL DEFAULT '[]',
         model_used TEXT NOT NULL DEFAULT 'gemini-4-hydrogen',
         updated_by_uid TEXT NOT NULL DEFAULT '',
         is_public INTEGER NOT NULL DEFAULT 1,
@@ -319,9 +325,41 @@ export async function ensureTursoSchema(): Promise<Client> {
         value_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
+      `CREATE TABLE IF NOT EXISTS updafa_inventory (
+        doc_key TEXT PRIMARY KEY NOT NULL,
+        pdf_path TEXT NOT NULL,
+        pdf_name TEXT NOT NULL,
+        folder_id TEXT NOT NULL DEFAULT '',
+        folder_name TEXT NOT NULL DEFAULT '',
+        total_pages INTEGER NOT NULL DEFAULT 0,
+        total_sections INTEGER NOT NULL DEFAULT 0,
+        sections_with_updafas INTEGER NOT NULL DEFAULT 0,
+        single_paragraph_sections INTEGER NOT NULL DEFAULT 0,
+        total_detected_updafas INTEGER NOT NULL DEFAULT 0,
+        scan_status TEXT NOT NULL DEFAULT 'unscanned',
+        scan_note TEXT NOT NULL DEFAULT '',
+        per_section_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL
+      )`,
     ];
     for (const stmt of statements) {
       await client.execute(stmt);
+    }
+    try {
+      const colRes = await client.execute(`PRAGMA table_info(dafa_summaries)`);
+      const existingCols = new Set(colRes.rows.map(r => String((r as any).name || '')));
+      if (!existingCols.has('updafa_summary')) {
+        await client.execute(
+          `ALTER TABLE dafa_summaries ADD COLUMN updafa_summary TEXT NOT NULL DEFAULT ''`
+        );
+      }
+      if (!existingCols.has('updafa_items_json')) {
+        await client.execute(
+          `ALTER TABLE dafa_summaries ADD COLUMN updafa_items_json TEXT NOT NULL DEFAULT '[]'`
+        );
+      }
+    } catch {
+      // Ignore if column already exists concurrently
     }
     schemaInitialized = true;
   })().catch(err => {
@@ -475,7 +513,11 @@ function mirrorJsonToLocalAndPublic(repoRelPath: string, serializedJson: string)
   } catch {
     // Read-only filesystem on Vercel serverless is expected
   }
-  if (repoRelPath === 'data/summaries.json' || repoRelPath === 'data/pdfs.json') {
+  if (
+    repoRelPath === 'data/summaries.json' ||
+    repoRelPath === 'data/pdfs.json' ||
+    repoRelPath === 'data/updafa_inventory.json'
+  ) {
     try {
       const publicPath = path.resolve(process.cwd(), 'public', repoRelPath);
       fs.mkdirSync(path.dirname(publicPath), { recursive: true });
@@ -875,6 +917,8 @@ function rowToStoredDafaSummary(row: Record<string, any>): StoredDafaSummaryReco
     anusuchiTitle: String(row.anusuchi_title || ''),
     summaryNepali: String(row.summary_nepali || ''),
     keyObligations: parseJsonArray<string>(row.key_obligations_json),
+    updafaSummary: String(row.updafa_summary || ''),
+    updafaItems: parseJsonArray<UpdafaSummaryItem>(row.updafa_items_json),
     modelUsed: String(row.model_used || 'gemini-4-hydrogen'),
     updatedByUid: String(row.updated_by_uid || ''),
     createdAt: String(row.created_at || ''),
@@ -1258,6 +1302,25 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
     const pdfPath = clampStr(raw?.pdfPath, 500);
     if (!docId || !/^[a-zA-Z0-9_\-]{3,128}$/.test(docId) || !pdfPath) continue;
 
+    const cleanUpdafaItems: UpdafaSummaryItem[] = (
+      Array.isArray(raw?.updafaItems) ? raw.updafaItems : []
+    )
+      .slice(0, 30)
+      .map((it: any) => ({
+        label: clampStr(it?.label || 'उपदफा', 80),
+        ...(it?.title ? { title: clampStr(it.title, 200) } : {}),
+        summaryNepali: clampStr(it?.summaryNepali, 1500),
+        ...(Array.isArray(it?.obligations) && it.obligations.length > 0
+          ? {
+              obligations: it.obligations
+                .slice(0, 10)
+                .map((o: any) => clampStr(o, 400))
+                .filter(Boolean),
+            }
+          : {}),
+      }))
+      .filter((it: UpdafaSummaryItem) => Boolean(it.summaryNepali));
+
     const rec: StoredDafaSummaryRecord = {
       docId,
       isPublic: raw?.isPublic !== false,
@@ -1270,10 +1333,12 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
       recordType: clampStr(raw?.recordType || 'दफा', 60),
       anusuchiId: clampStr(raw?.anusuchiId, 120),
       anusuchiTitle: clampStr(raw?.anusuchiTitle, 600),
-      summaryNepali: clampStr(raw?.summaryNepali || 'सारांश उपलब्ध छ।', 5000),
+      summaryNepali: clampStr(raw?.summaryNepali || '', 5000),
       keyObligations: (Array.isArray(raw?.keyObligations) ? raw.keyObligations : [])
         .slice(0, 20)
         .map(s => clampStr(s, 500)),
+      updafaSummary: clampStr(raw?.updafaSummary || '', 8000),
+      updafaItems: cleanUpdafaItems,
       modelUsed: clampStr(raw?.modelUsed || 'gemini-4-hydrogen', 100),
       updatedByUid: clampStr(raw?.updatedByUid || actorUid, 128),
       createdAt: coerceIsoTimestamp(raw?.createdAt, nowIso),
@@ -1285,8 +1350,9 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
       sql: `INSERT INTO dafa_summaries (
               doc_id, pdf_path, pdf_name, folder_id, section_id, title_name, title_page,
               record_type, anusuchi_id, anusuchi_title, summary_nepali, key_obligations_json,
+              updafa_summary, updafa_items_json,
               model_used, updated_by_uid, is_public, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(doc_id) DO UPDATE SET
               pdf_path = excluded.pdf_path,
               pdf_name = excluded.pdf_name,
@@ -1297,8 +1363,23 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
               record_type = excluded.record_type,
               anusuchi_id = excluded.anusuchi_id,
               anusuchi_title = excluded.anusuchi_title,
-              summary_nepali = excluded.summary_nepali,
-              key_obligations_json = excluded.key_obligations_json,
+              summary_nepali = CASE
+                WHEN excluded.summary_nepali != '' AND excluded.summary_nepali != 'सारांश उपलब्ध छ।' THEN excluded.summary_nepali
+                WHEN dafa_summaries.summary_nepali != '' THEN dafa_summaries.summary_nepali
+                ELSE excluded.summary_nepali
+              END,
+              key_obligations_json = CASE
+                WHEN excluded.key_obligations_json != '[]' THEN excluded.key_obligations_json
+                ELSE dafa_summaries.key_obligations_json
+              END,
+              updafa_summary = CASE
+                WHEN excluded.updafa_summary != '' THEN excluded.updafa_summary
+                ELSE dafa_summaries.updafa_summary
+              END,
+              updafa_items_json = CASE
+                WHEN excluded.updafa_items_json != '[]' THEN excluded.updafa_items_json
+                ELSE dafa_summaries.updafa_items_json
+              END,
               model_used = excluded.model_used,
               updated_by_uid = excluded.updated_by_uid,
               is_public = excluded.is_public,
@@ -1314,8 +1395,10 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
         rec.recordType,
         rec.anusuchiId,
         rec.anusuchiTitle,
-        rec.summaryNepali,
+        rec.summaryNepali || 'सारांश उपलब्ध छ।',
         JSON.stringify(rec.keyObligations),
+        rec.updafaSummary || '',
+        JSON.stringify(rec.updafaItems || []),
         rec.modelUsed,
         rec.updatedByUid,
         rec.isPublic ? 1 : 0,
@@ -1871,6 +1954,182 @@ export async function deleteCustomLegalRowsForPdfInTurso(pdfPath: string): Promi
     sql: `DELETE FROM custom_legal_rows WHERE pdf_path = ?`,
     args: [clampStr(pdfPath, 500)],
   });
+}
+
+// ---------------------------------------------------------------------------
+// Updafa Inventory Store (Turso + data/updafa_inventory.json + GitHub Sync)
+// ---------------------------------------------------------------------------
+
+function rowToUpdafaInventoryRecord(row: Record<string, any>): PdfUpdafaInventoryRecord {
+  let perSectionCounts: Record<string, SectionUpdafaCountEntry> = {};
+  try {
+    const parsed = JSON.parse(String(row.per_section_json || '{}'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      perSectionCounts = parsed as Record<string, SectionUpdafaCountEntry>;
+    }
+  } catch {
+    perSectionCounts = {};
+  }
+  const rawStatus = String(row.scan_status || 'unscanned');
+  const scanStatus: UpdafaScanStatus =
+    rawStatus === 'extracted' ||
+    rawStatus === 'ocr-needed' ||
+    rawStatus === 'partial-ai'
+      ? rawStatus
+      : 'unscanned';
+
+  return {
+    docKey: String(row.doc_key || ''),
+    pdfPath: String(row.pdf_path || ''),
+    pdfName: String(row.pdf_name || ''),
+    folderId: String(row.folder_id || ''),
+    folderName: String(row.folder_name || ''),
+    totalPages: Number(row.total_pages || 0),
+    totalSections: Number(row.total_sections || 0),
+    sectionsWithUpdafas: Number(row.sections_with_updafas || 0),
+    singleParagraphSections: Number(row.single_paragraph_sections || 0),
+    totalDetectedUpdafas: Number(row.total_detected_updafas || 0),
+    scanStatus,
+    scanNote: row.scan_note ? String(row.scan_note) : undefined,
+    perSectionCounts,
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+export async function readUpdafaInventoryFromTurso(): Promise<{
+  tursoConfigured: boolean;
+  source: 'turso' | 'github';
+  records: PdfUpdafaInventoryRecord[];
+}> {
+  if (isTursoConfigured()) {
+    try {
+      const client = await ensureTursoSchema();
+      const rs = await client.execute(`SELECT * FROM updafa_inventory`);
+      const records = rs.rows.map(r => rowToUpdafaInventoryRecord(r as Record<string, any>));
+      if (records.length > 0) {
+        return { tursoConfigured: true, source: 'turso', records };
+      }
+    } catch (err) {
+      console.warn('[Turso updafa_inventory read failed, falling back]', err);
+    }
+  }
+
+  const fallback = await readFallbackJsonFromGitHubOrLocal<{
+    records?: PdfUpdafaInventoryRecord[];
+  }>('data/updafa_inventory.json');
+  const records = Array.isArray(fallback?.records) ? fallback.records : [];
+  return {
+    tursoConfigured: isTursoConfigured(),
+    source: 'github',
+    records,
+  };
+}
+
+export async function upsertUpdafaInventoryToTursoAndGitHub(
+  records: PdfUpdafaInventoryRecord[],
+  options?: { skipGitHubSync?: boolean; commitMessage?: string }
+): Promise<{
+  savedCount: number;
+  githubSync?: GitHubSyncResult;
+}> {
+  const nowIso = new Date().toISOString();
+  const normalized = records
+    .filter(r => r && r.docKey)
+    .map(r => ({
+      ...r,
+      docKey: clampStr(r.docKey, 300),
+      pdfPath: clampStr(r.pdfPath, 500),
+      pdfName: clampStr(r.pdfName, 300),
+      folderId: clampStr(r.folderId, 80),
+      folderName: clampStr(r.folderName, 200),
+      totalPages: Math.max(0, Math.trunc(r.totalPages || 0)),
+      totalSections: Math.max(0, Math.trunc(r.totalSections || 0)),
+      sectionsWithUpdafas: Math.max(0, Math.trunc(r.sectionsWithUpdafas || 0)),
+      singleParagraphSections: Math.max(0, Math.trunc(r.singleParagraphSections || 0)),
+      totalDetectedUpdafas: Math.max(0, Math.trunc(r.totalDetectedUpdafas || 0)),
+      scanNote: r.scanNote ? clampStr(r.scanNote, 400) : undefined,
+      updatedAt: r.updatedAt || nowIso,
+    }));
+
+  if (isTursoConfigured() && normalized.length > 0) {
+    const client = await ensureTursoSchema();
+    const stmts: InStatement[] = normalized.map(r => ({
+      sql: `INSERT INTO updafa_inventory (
+              doc_key, pdf_path, pdf_name, folder_id, folder_name,
+              total_pages, total_sections, sections_with_updafas,
+              single_paragraph_sections, total_detected_updafas,
+              scan_status, scan_note, per_section_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(doc_key) DO UPDATE SET
+              pdf_path = excluded.pdf_path,
+              pdf_name = excluded.pdf_name,
+              folder_id = excluded.folder_id,
+              folder_name = excluded.folder_name,
+              total_pages = excluded.total_pages,
+              total_sections = excluded.total_sections,
+              sections_with_updafas = excluded.sections_with_updafas,
+              single_paragraph_sections = excluded.single_paragraph_sections,
+              total_detected_updafas = excluded.total_detected_updafas,
+              scan_status = excluded.scan_status,
+              scan_note = excluded.scan_note,
+              per_section_json = excluded.per_section_json,
+              updated_at = excluded.updated_at`,
+      args: [
+        r.docKey,
+        r.pdfPath,
+        r.pdfName,
+        r.folderId,
+        r.folderName,
+        r.totalPages,
+        r.totalSections,
+        r.sectionsWithUpdafas,
+        r.singleParagraphSections,
+        r.totalDetectedUpdafas,
+        r.scanStatus,
+        r.scanNote || '',
+        JSON.stringify(r.perSectionCounts || {}),
+        r.updatedAt,
+      ],
+    }));
+
+    const CHUNK = 30;
+    for (let i = 0; i < stmts.length; i += CHUNK) {
+      await client.batch(stmts.slice(i, i + CHUNK), 'write');
+    }
+  }
+
+  // Merge with any existing local/Turso records so single-doc scans preserve others
+  const existing = await readUpdafaInventoryFromTurso();
+  const mergedMap = new Map<string, PdfUpdafaInventoryRecord>();
+  for (const prev of existing.records) {
+    if (prev?.docKey) mergedMap.set(prev.docKey, prev);
+  }
+  for (const next of normalized) {
+    mergedMap.set(next.docKey, next);
+  }
+  const allRecords = Array.from(mergedMap.values());
+
+  const payload = {
+    updatedAt: nowIso,
+    source: 'Turso LibSQL + Nepal Legal Portal Updafa Scanner',
+    totalDocuments: allRecords.length,
+    totalDetectedUpdafas: allRecords.reduce((sum, r) => sum + (r.totalDetectedUpdafas || 0), 0),
+    records: allRecords,
+  };
+
+  let githubSync: GitHubSyncResult | undefined;
+  if (options?.skipGitHubSync) {
+    mirrorJsonToLocalAndPublic('data/updafa_inventory.json', `${JSON.stringify(payload, null, 2)}\n`);
+  } else {
+    githubSync = await commitJsonFileToGitHub(
+      'data/updafa_inventory.json',
+      payload,
+      options?.commitMessage ||
+        `Update data/updafa_inventory.json (${allRecords.length} docs, ${payload.totalDetectedUpdafas} updafas)`
+    );
+  }
+
+  return { savedCount: normalized.length, githubSync };
 }
 
 // ---------------------------------------------------------------------------

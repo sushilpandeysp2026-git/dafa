@@ -5,6 +5,7 @@ import type {
   PdfSummaryResult,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
+  UpdafaSummaryItem,
 } from '../types';
 import {
   buildDafaSummaryDocId,
@@ -344,11 +345,77 @@ export function isDirtyOrIncompletePdfRecord(
   return false;
 }
 
+export function sanitizeUpdafaItemsList(
+  items: UpdafaSummaryItem[] | undefined | null
+): UpdafaSummaryItem[] {
+  if (!Array.isArray(items)) return [];
+  const cleaned: UpdafaSummaryItem[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const label = sanitizeNepaliSummaryText(String(raw.label || ''))
+      .replace(/[।.\s]+$/g, '')
+      .trim() || String(raw.label || '').trim();
+    const title = raw.title ? sanitizeNepaliSummaryText(String(raw.title)) : undefined;
+    const summaryNepali = sanitizeNepaliSummaryText(String(raw.summaryNepali || ''));
+    const obligations = sanitizeObligationsList(raw.obligations);
+    if (!summaryNepali || summaryNepali.length < 10) continue;
+    const norm = `${label}||${summaryNepali}`.replace(/[।.\s()"'“”]+/g, '');
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    cleaned.push({
+      label: label || `उपदफा ${cleaned.length + 1}`,
+      ...(title ? { title } : {}),
+      summaryNepali,
+      ...(obligations.length > 0 ? { obligations } : {}),
+    });
+    if (cleaned.length >= 25) break;
+  }
+  return cleaned;
+}
+
+export function hasCleanUpdafaSummary(
+  record: Pick<StoredDafaSummaryRecord, 'updafaSummary' | 'updafaItems'> | undefined | null
+): boolean {
+  if (!record) return false;
+  const items = Array.isArray(record.updafaItems) ? record.updafaItems : [];
+  const cleanItems = items.filter(it => {
+    const s = sanitizeNepaliSummaryText(it?.summaryNepali || '');
+    if (!s || s.length < 15) return false;
+    if (isWatermarkOrRefusalText(s) || hasCorruptedCmapArtifacts(s) || hasDisallowedEnglishLeak(s)) {
+      return false;
+    }
+    const devCount = (s.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
+    return devCount >= 10;
+  });
+  if (cleanItems.length > 0) return true;
+
+  const updafaSummary = sanitizeNepaliSummaryText(record.updafaSummary || '');
+  if (!updafaSummary || updafaSummary.length < 25) return false;
+  if (
+    isWatermarkOrRefusalText(updafaSummary) ||
+    hasCorruptedCmapArtifacts(updafaSummary) ||
+    hasDisallowedEnglishLeak(updafaSummary)
+  ) {
+    return false;
+  }
+  const devCount = (updafaSummary.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
+  return devCount >= 15;
+}
+
 export function sanitizeDafaSummaryItem<T extends DafaSummaryItem>(item: T): T {
+  const sanitizedUpdafaSummary = item.updafaSummary
+    ? sanitizeNepaliSummaryText(item.updafaSummary)
+    : undefined;
+  const sanitizedUpdafaItems = Array.isArray(item.updafaItems)
+    ? sanitizeUpdafaItemsList(item.updafaItems)
+    : undefined;
   return {
     ...item,
     summaryNepali: sanitizeNepaliSummaryText(item.summaryNepali),
     keyObligations: sanitizeObligationsList(item.keyObligations),
+    ...(sanitizedUpdafaSummary !== undefined ? { updafaSummary: sanitizedUpdafaSummary } : {}),
+    ...(sanitizedUpdafaItems !== undefined ? { updafaItems: sanitizedUpdafaItems } : {}),
   };
 }
 
@@ -420,11 +487,25 @@ export function mergeDafaSummariesWithRepairs(
   }
   for (const rep of repairedDafas) {
     const existing = map.get(rep.docId);
+    const cleanedRep = sanitizeDafaSummaryItem(rep);
     if (!existing || isDirtyOrIncompleteDafaRecord(existing)) {
-      const cleanedRep = sanitizeDafaSummaryItem(rep);
       map.set(rep.docId, {
         ...rep,
         ...cleanedRep,
+        updafaSummary: cleanedRep.updafaSummary || existing?.updafaSummary || '',
+        updafaItems:
+          cleanedRep.updafaItems && cleanedRep.updafaItems.length > 0
+            ? cleanedRep.updafaItems
+            : existing?.updafaItems || [],
+      });
+    } else if (!hasCleanUpdafaSummary(existing) && hasCleanUpdafaSummary(cleanedRep)) {
+      map.set(rep.docId, {
+        ...existing,
+        updafaSummary: cleanedRep.updafaSummary || existing.updafaSummary || '',
+        updafaItems:
+          cleanedRep.updafaItems && cleanedRep.updafaItems.length > 0
+            ? cleanedRep.updafaItems
+            : existing.updafaItems || [],
       });
     }
   }
@@ -457,7 +538,11 @@ export function computePendingFirestoreSyncRecords(
   for (const rep of repairedDafas) {
     if (isDirtyOrIncompleteDafaRecord(rep)) continue;
     const fsRec = fsDafaMap.get(rep.docId);
-    if (!fsRec || isDirtyOrIncompleteDafaRecord(fsRec)) {
+    if (
+      !fsRec ||
+      isDirtyOrIncompleteDafaRecord(fsRec) ||
+      (!hasCleanUpdafaSummary(fsRec) && hasCleanUpdafaSummary(rep))
+    ) {
       dafasToSync.push(rep);
       seenDafaIds.add(rep.docId);
     }
@@ -566,11 +651,13 @@ export function mirrorRepeatedDocumentSummaries(
       d.titlePage,
       ''
     );
-    if (!cleanDafaByCanonical.has(cKey)) {
+    const existingCanon = cleanDafaByCanonical.get(cKey);
+    if (!existingCanon || (!hasCleanUpdafaSummary(existingCanon) && hasCleanUpdafaSummary(d))) {
       cleanDafaByCanonical.set(cKey, d);
     }
     const fallbackKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titleName || '').trim()}`;
-    if (!cleanDafaByFallbackSec.has(fallbackKey)) {
+    const existingFb = cleanDafaByFallbackSec.get(fallbackKey);
+    if (!existingFb || (!hasCleanUpdafaSummary(existingFb) && hasCleanUpdafaSummary(d))) {
       cleanDafaByFallbackSec.set(fallbackKey, d);
     }
   }
@@ -579,7 +666,9 @@ export function mirrorRepeatedDocumentSummaries(
   for (const r of allRows) {
     const targetDocId = buildDafaSummaryDocId(r);
     const existing = dafaMap.get(targetDocId);
-    if (existing && !isDirtyOrIncompleteDafaRecord(existing)) continue;
+    const existingDafaOk = Boolean(existing && !isDirtyOrIncompleteDafaRecord(existing));
+    const existingUpdafaOk = Boolean(existing && hasCleanUpdafaSummary(existing));
+    if (existingDafaOk && existingUpdafaOk) continue;
 
     const match1 = cleanDafaByCanonical.get(
       canonicalDafaItemMatchKey(r.pdf_name, r.section_id, r.anusuchi_id, r.title_page, '')
@@ -590,9 +679,11 @@ export function mirrorRepeatedDocumentSummaries(
         `${canonicalPdfKey(r.pdf_name)}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}||${(r.title_name || '').trim()}`
       );
     if (!match2) continue;
+    if (existingDafaOk && !hasCleanUpdafaSummary(match2)) continue;
 
     dafaMap.set(targetDocId, {
       ...match2,
+      ...(existingDafaOk && existing ? { summaryNepali: existing.summaryNepali, keyObligations: existing.keyObligations } : {}),
       docId: targetDocId,
       pdfPath: r.pdf_path,
       pdfName: r.pdf_name,
@@ -602,6 +693,8 @@ export function mirrorRepeatedDocumentSummaries(
       titlePage: r.title_page || match2.titlePage,
       anusuchiId: r.anusuchi_id || match2.anusuchiId,
       anusuchiTitle: r.anusuchi_title || match2.anusuchiTitle,
+      updafaSummary: hasCleanUpdafaSummary(match2) ? match2.updafaSummary : existing?.updafaSummary || '',
+      updafaItems: hasCleanUpdafaSummary(match2) ? match2.updafaItems : existing?.updafaItems || [],
       isPublic: true,
       updatedByUid: match2.updatedByUid || '',
     });

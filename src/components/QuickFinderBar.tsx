@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useDeferredValue } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Search,
   X,
@@ -98,9 +98,9 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     signInWithGoogle,
   } = useUserGeminiKeySession();
 
-  // Search state
+  // Search state (typing updates draft query only; filtering executes on Enter / खोज्नुहोस् / Clear / Voice)
   const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [useGoogleSearch, setUseGoogleSearch] = useState(false);
   const [kindFilter, setKindFilter] = useState<'all' | 'dafa' | 'anusuchi'>('all');
   const [limit, setLimit] = useState(12);
@@ -108,6 +108,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   React.useEffect(() => {
     if (externalVoiceQuery?.text) {
       setQuery(externalVoiceQuery.text);
+      setSubmittedQuery(externalVoiceQuery.text);
       setKindFilter('all');
     }
   }, [externalVoiceQuery]);
@@ -128,7 +129,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   }, [allRows, cachedDafaMap]);
 
   const searchResult = useMemo(() => {
-    const trimmed = deferredQuery.trim();
+    const trimmed = submittedQuery.trim();
     if (!trimmed) {
       return {
         matches: [] as LegalRow[],
@@ -175,7 +176,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       totalMatches: finalRows.length,
       parsed,
     };
-  }, [allRows, rowDafaMap, deferredQuery, kindFilter]);
+  }, [allRows, rowDafaMap, submittedQuery, kindFilter]);
 
   const displayedMatches = useMemo(
     () => searchResult.matches.slice(0, limit),
@@ -271,10 +272,19 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
 
   const handleSubmitSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    void runAiSmartSearch();
+    const trimmed = query.trim();
+    setSubmittedQuery(trimmed);
+    setLimit(12);
+    if (!trimmed) {
+      setAiResult(null);
+      setAiError('');
+      return;
+    }
+    void runAiSmartSearch(trimmed);
   };
 
   const hasQuery = query.trim().length > 0;
+  const hasSubmittedQuery = submittedQuery.trim().length > 0;
   const primaryMatchedRow = searchResult.matches[0];
 
   return (
@@ -330,20 +340,22 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             value={query}
             onChange={e => {
               setQuery(e.target.value);
-              setLimit(12);
               setAiError('');
               if (!e.target.value.trim()) {
+                setSubmittedQuery('');
                 setAiResult(null);
+                setLastAiQueryKey('');
               }
             }}
-            placeholder="कुनै पनि विवरण खोज्नुहोस् (जस्तै: संविधान को धारा ५ मा के लेखिएको छ? / sambidhan ko dharaa 5 ma ke lekhiyeko cha?)"
+            placeholder="कुनै पनि विवरण खोज्नुहोस् (टाइप गरी Enter वा खोज्नुहोस् थिच्नुहोस्)..."
             className="w-full pl-9 pr-9 py-2 text-xs sm:text-sm rounded-lg border border-slate-300 bg-slate-50/70 focus:bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           />
-          {hasQuery && (
+          {(hasQuery || hasSubmittedQuery) && (
             <button
               type="button"
               onClick={() => {
                 setQuery('');
+                setSubmittedQuery('');
                 setAiResult(null);
                 setAiError('');
                 setLastAiQueryKey('');
@@ -431,7 +443,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       </form>
 
       {/* Subtle Quick Examples when idle */}
-      {!hasQuery && (
+      {!hasSubmittedQuery && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
           <span className="font-semibold text-slate-600">तत्काल उदाहरण:</span>
           {QUICK_EXAMPLES.map(ex => (
@@ -440,6 +452,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
               type="button"
               onClick={() => {
                 setQuery(ex.query);
+                setSubmittedQuery(ex.query);
                 setLimit(12);
                 setAiError('');
                 if (isSignedIn) {
@@ -475,7 +488,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       )}
 
       {/* Focused AI Result Card */}
-      {aiResult && !aiLoading && hasQuery && (
+      {aiResult && !aiLoading && hasSubmittedQuery && (
         <div
           className={`rounded-xl border p-3.5 sm:p-4 space-y-2.5 ${
             aiResult.mode === 'pdf-and-internet'
@@ -647,7 +660,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       {/* Local PDF Structure Matches:
           - If NO valid Gemini key: strictly Header Title + PDF/Page location ONLY (no summary text)
           - If valid Gemini key: shown as supporting matched PDF structure list */}
-      {hasQuery && (!aiResult || aiResult.mode === 'pdf-only' || searchResult.totalMatches > 0) && (
+      {hasSubmittedQuery && (!aiResult || aiResult.mode === 'pdf-only' || searchResult.totalMatches > 0) && (
         <div className="pt-2 border-t border-slate-100 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-semibold text-slate-800 tabular-nums">
@@ -670,7 +683,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
 
           {searchResult.totalMatches === 0 ? (
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 text-center text-xs text-slate-500">
-              “{query}” सँग मिल्दो कुनै दफा, धारा वा अनुसूची PDF संग्रहमा फेला परेन।
+              “{submittedQuery}” सँग मिल्दो कुनै दफा, धारा वा अनुसूची PDF संग्रहमा फेला परेन।
               {!useGoogleSearch && ' PDF + बाह्य इन्टरनेटबाट खोज्न "बाह्य इन्टरनेट" चेकमार्कमा टिक लगाउनुहोस्।'}
             </div>
           ) : (
@@ -689,7 +702,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const hasCleanSummary = Boolean(cleanSumText);
-                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
+                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
                 const highlightText = isAnu
                   ? [anuId, anuTitle].filter(Boolean).join(' ')
                   : [secId, secTitle].filter(Boolean).join(' ');
@@ -727,7 +740,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                           <div className="rounded-lg bg-white border border-slate-200/90 px-2.5 py-1.5 text-xs text-slate-800 leading-relaxed">
                             <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                             <span>
-                              {splitTextForHighlight(dafaRec.summaryNepali, deferredQuery).map((part, pIdx) =>
+                              {splitTextForHighlight(dafaRec.summaryNepali, submittedQuery).map((part, pIdx) =>
                                 part.match ? (
                                   <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                     {part.text}

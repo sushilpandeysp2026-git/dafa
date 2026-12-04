@@ -69,12 +69,14 @@ export interface ClientAttemptConfig {
 export function createUserGeminiClient(
   apiKey: string,
   timeoutMs = 18_000,
-  vertexai = false
+  vertexai = false,
+  apiVersion?: string
 ): GoogleGenAI {
   const safeTimeoutMs = Math.max(10_500, timeoutMs);
   return new GoogleGenAI({
     apiKey: apiKey.trim(),
     ...(vertexai ? { vertexai: true } : {}),
+    ...(apiVersion ? { apiVersion } : {}),
     httpOptions: {
       timeout: safeTimeoutMs,
       headers: {

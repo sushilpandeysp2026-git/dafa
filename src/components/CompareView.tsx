@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   Sparkles,
   AlertTriangle,
   LogIn,
+  X,
 } from 'lucide-react';
 import { marked } from 'marked';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord } from '../types';
@@ -254,9 +255,9 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const [leftRowIndex, setLeftRowIndex] = useState<number>(0);
   const [rightRowIndex, setRightRowIndex] = useState<number>(0);
   const [leftFilter, setLeftFilter] = useState<string>('');
+  const [submittedLeftFilter, setSubmittedLeftFilter] = useState<string>('');
   const [rightFilter, setRightFilter] = useState<string>('');
-  const deferredLeftFilter = useDeferredValue(leftFilter);
-  const deferredRightFilter = useDeferredValue(rightFilter);
+  const [submittedRightFilter, setSubmittedRightFilter] = useState<string>('');
   const [syncSectionNumber, setSyncSectionNumber] = useState<boolean>(false);
   const [diffSourceMode, setDiffSourceMode] = useState<DiffSourceMode>('summary');
   const [showDiffPanel, setShowDiffPanel] = useState<boolean>(true);
@@ -442,6 +443,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
     setLeftDocPath(path);
     setLeftRowIndex(0);
     setLeftFilter('');
+    setSubmittedLeftFilter('');
     setAiAnalysisText('');
     if (compareMode === 'same-act-revision') {
       const rows = getRowsForDoc(path);
@@ -453,6 +455,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
     setRightDocPath(path);
     setRightRowIndex(0);
     setRightFilter('');
+    setSubmittedRightFilter('');
     setAiAnalysisText('');
   };
 
@@ -503,7 +506,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
   };
 
   const filteredLeftRows = useMemo(() => {
-    const q = deferredLeftFilter.trim();
+    const q = submittedLeftFilter.trim();
     if (!q) {
       return leftRows.map((row, idx) => ({ row, idx }));
     }
@@ -518,10 +521,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
     }
     list.sort((a, b) => b.score - a.score || a.idx - b.idx);
     return list.map(({ row, idx }) => ({ row, idx }));
-  }, [leftRows, deferredLeftFilter, rowDafaMap]);
+  }, [leftRows, submittedLeftFilter, rowDafaMap]);
 
   const filteredRightRows = useMemo(() => {
-    const q = deferredRightFilter.trim();
+    const q = submittedRightFilter.trim();
     if (!q) {
       return rightRows.map((row, idx) => ({ row, idx }));
     }
@@ -536,7 +539,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
     }
     list.sort((a, b) => b.score - a.score || a.idx - b.idx);
     return list.map(({ row, idx }) => ({ row, idx }));
-  }, [rightRows, deferredRightFilter, rowDafaMap]);
+  }, [rightRows, submittedRightFilter, rowDafaMap]);
 
   const leftDafaRec = getCleanDafaRecord(leftRow);
   const rightDafaRec = getCleanDafaRecord(rightRow);
@@ -820,17 +823,45 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-              <div className="sm:col-span-4 relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={leftFilter}
-                  onChange={e => setLeftFilter(e.target.value)}
-                  placeholder="दफा, शीर्षक वा सारांश खोज्नुहोस्..."
-                  className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-8 pr-2.5 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <div className="sm:col-span-8 flex items-center gap-1.5">
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  setSubmittedLeftFilter(leftFilter);
+                }}
+                className="sm:col-span-5 flex items-center gap-1"
+              >
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={leftFilter}
+                    onChange={e => setLeftFilter(e.target.value)}
+                    placeholder="दफा/शीर्षक खोज..."
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-8 pr-6 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {(leftFilter || submittedLeftFilter) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLeftFilter('');
+                        setSubmittedLeftFilter('');
+                      }}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      title="खाली गर्नुहोस्"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  className="px-2 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  title="खोज्नुहोस्"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+              </form>
+              <div className="sm:col-span-7 flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleSelectLeftRowIndex(Math.max(0, leftRowIndex - 1))}
@@ -1043,17 +1074,45 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-              <div className="sm:col-span-4 relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={rightFilter}
-                  onChange={e => setRightFilter(e.target.value)}
-                  placeholder="दफा, शीर्षक वा सारांश खोज्नुहोस्..."
-                  className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-8 pr-2.5 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div className="sm:col-span-8 flex items-center gap-1.5">
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  setSubmittedRightFilter(rightFilter);
+                }}
+                className="sm:col-span-5 flex items-center gap-1"
+              >
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={rightFilter}
+                    onChange={e => setRightFilter(e.target.value)}
+                    placeholder="दफा/शीर्षक खोज..."
+                    className="w-full text-xs bg-white border border-slate-300 rounded-lg pl-8 pr-6 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  {(rightFilter || submittedRightFilter) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRightFilter('');
+                        setSubmittedRightFilter('');
+                      }}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      title="खाली गर्नुहोस्"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  className="px-2 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  title="खोज्नुहोस्"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+              </form>
+              <div className="sm:col-span-7 flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setRightRowIndex(Math.max(0, rightRowIndex - 1))}

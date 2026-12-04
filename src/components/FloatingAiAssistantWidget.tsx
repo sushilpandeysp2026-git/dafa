@@ -26,7 +26,12 @@ import type {
   StoredPdfSummaryRecord,
 } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import {
+  hasGrantedMicPermission,
+  markMicPermissionGranted,
+  subscribeMicPermissionState,
+} from '../utils/micPermission';
 import {
   useVoiceLanguagePreference,
   useVoiceReplyPreference,
@@ -139,7 +144,23 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [voiceError, setVoiceError] = useState<string>('');
   const [isMicPermissionError, setIsMicPermissionError] = useState<boolean>(false);
   const [micPermissionBlockedPermanent, setMicPermissionBlockedPermanent] = useState<boolean>(false);
+  const [micGrantedPersistent, setMicGrantedPersistent] = useState<boolean>(() =>
+    hasGrantedMicPermission()
+  );
   const [hudVisible, setHudVisible] = useState<boolean>(false);
+
+  useEffect(() => {
+    return subscribeMicPermissionState(granted => {
+      setMicGrantedPersistent(granted);
+      if (granted) {
+        setIsMicPermissionError(false);
+        setMicPermissionBlockedPermanent(false);
+        setVoiceError(prev =>
+          /माइक्रोफोन अनुमति|Microphone Permission/i.test(prev) ? '' : prev
+        );
+      }
+    });
+  }, []);
 
   const latestPosRef = useRef<{ x: number; y: number } | null>(null);
   const lastSizeRef = useRef<{ w: number; h: number } | null>(null);
@@ -359,15 +380,20 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       }
 
       const selectedVoiceName =
-        voiceStyle === 'nepali_female'
-          ? (lang === 'en' ? 'Zephyr' : 'Kore')
+        voiceStyle === 'cinematic_venom'
+          ? 'Fenrir'
+          : voiceStyle === 'nepali_kore'
+          ? 'Kore'
+          : voiceStyle === 'nepali_female'
+          ? 'Zephyr'
           : 'Charon';
 
       try {
         setVoiceStage(lang === 'en' ? 'Preparing voice reply...' : 'स्पष्ट नेपाली आवाज तयार गर्दैछ...');
+        const authHeaders = await getFirebaseAuthHeaders();
         const ttsResp = await safeFetchJson('/api/gemini/tts', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
           body: JSON.stringify({
             text: clean,
             language: lang,
@@ -533,9 +559,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           setVoiceStage('Gemini ले तपाईंको आवाज बुझ्दैछ...');
           setVoiceError('');
 
+          const authHeaders = await getFirebaseAuthHeaders();
           const trResp = await safeFetchJson('/api/gemini/transcribe', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders,
             body: JSON.stringify({
               audioBase64: base64,
               mimeType: cleanMime,
@@ -565,7 +592,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           const ctx = getActiveContext ? getActiveContext(transcript) : {};
           const cmdResp = await safeFetchJson('/api/gemini/voice-command', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders,
             body: JSON.stringify({
               transcript,
               preferredLanguage: preferredLang,
@@ -859,6 +886,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     try {
       // Call getUserMedia immediately in the click handler to preserve the browser's user-gesture token
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      markMicPermissionGranted();
       setIsMicPermissionError(false);
       setMicPermissionBlockedPermanent(false);
 
@@ -897,6 +925,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
     // Zero-API-Key Mode: use browser-native SpeechRecognition directly on user's mobile!
     if (!canUseGeminiAi) {
+      markMicPermissionGranted();
       startZeroKeySpeechRecognition();
       return;
     }
@@ -910,6 +939,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     try {
       stopRequestedRef.current = false;
       const stream = await acquireAudioStreamWithFallback();
+      markMicPermissionGranted();
       beginGeminiRecordingWithStream(stream);
     } catch (err: any) {
       await handleMicFailure(err);
@@ -936,12 +966,15 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     e.stopPropagation();
     stopAudioPlayback();
     setLastAudioBase64('');
-    const next: VoiceStylePref =
-      voiceStyle === 'nepali_male'
-        ? 'cinematic_hero'
-        : voiceStyle === 'cinematic_hero'
-        ? 'nepali_female'
-        : 'nepali_male';
+    const order: VoiceStylePref[] = [
+      'nepali_male',
+      'cinematic_venom',
+      'nepali_kore',
+      'cinematic_hero',
+      'nepali_female',
+    ];
+    const idx = order.indexOf(voiceStyle);
+    const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
     setVoiceStyle(next);
   };
 
@@ -1018,10 +1051,14 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     preferredLang === 'ne' ? 'ने' : preferredLang === 'en' ? 'EN' : 'ने/EN';
 
   const voiceStyleBadgeLabel =
-    voiceStyle === 'nepali_female'
-      ? 'महिला'
+    voiceStyle === 'cinematic_venom'
+      ? 'भेनोम'
+      : voiceStyle === 'nepali_kore'
+      ? 'Kore'
       : voiceStyle === 'cinematic_hero'
       ? 'गहिरो'
+      : voiceStyle === 'nepali_female'
+      ? 'महिला'
       : 'पुरुष';
 
   const isInsideIframe = (() => {
@@ -1094,13 +1131,17 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                 type="button"
                 onClick={cycleVoiceStyle}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                  voiceStyle === 'nepali_male' || !voiceStyle
+                  voiceStyle === 'cinematic_venom'
+                    ? 'bg-rose-950/90 text-rose-200 border-rose-500/60 hover:bg-rose-900'
+                    : voiceStyle === 'nepali_kore'
+                    ? 'bg-emerald-950/90 text-emerald-200 border-emerald-500/60 hover:bg-emerald-900'
+                    : voiceStyle === 'nepali_male' || !voiceStyle
                     ? 'bg-indigo-900/80 text-indigo-100 border-indigo-400/60 hover:bg-indigo-800'
                     : voiceStyle === 'cinematic_hero'
                     ? 'bg-amber-950/70 text-amber-200 border-amber-500/50 hover:bg-amber-900/80'
                     : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
                 }`}
-                title="आवाज शैली छान्नुहोस्: नेपाली पुरुष (डिफल्ट) / गहिरो वाचक / नेपाली महिला"
+                title="आवाज शैली छान्नुहोस्: नेपाली पुरुष / भेनोम (Venom) / Kore (स्पष्ट नेपाली) / गहिरो वाचक / नेपाली महिला"
               >
                 <Film className="w-3 h-3" />
                 <span>{voiceStyleBadgeLabel}</span>
@@ -1293,7 +1334,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           )}
 
           {voiceError && (
-            isMicPermissionError ? (
+            isMicPermissionError && !micGrantedPersistent ? (
               <div className="space-y-1.5" data-no-drag="true">
                 <button
                   type="button"

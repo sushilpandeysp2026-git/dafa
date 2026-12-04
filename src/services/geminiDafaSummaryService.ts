@@ -5,6 +5,7 @@ import { resolvePdfBuffer } from './pdfResolver.ts';
 import { slicePdfPages } from './pdfSlicer.ts';
 import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.ts';
 import {
+  hasCleanUpdafaSummary,
   hasCorruptedPdfCmap,
   isDirtyOrIncompleteDafaRecord,
   sanitizeDafaSummaryItem,
@@ -22,7 +23,7 @@ import {
   parseApiErrorMessage,
   pickHigherPriorityError,
 } from './geminiSmartSearchService.ts';
-import type { DafaSummaryItem, LegalRow } from '../types';
+import type { DafaSummaryItem, LegalRow, UpdafaSummaryItem } from '../types';
 
 const SUMMARY_MODEL = 'gemini-4-hydrogen';
 const FAST_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -121,6 +122,7 @@ export async function summarizeDafasBatchWithGemini(
     preferredModel?: string;
     preferredVertexai?: boolean;
     allowServerKey?: boolean;
+    mode?: 'full' | 'dafa' | 'updafa';
   }
 ): Promise<DafaSummaryItem[]> {
   const trimmedUserKey = String(authOptions?.userApiKey || '').trim();
@@ -164,17 +166,26 @@ export async function summarizeDafasBatchWithGemini(
     anusuchi_print_page: it.row.anusuchi_print_page || '',
   }));
 
-  const prompt = `You are a neutral, accurate Nepali Legal Information Assistant creating a master reference of individual statutory sections (धारा/दफा/नियम/निर्देशन/बुँदा/अनुसूची) sourced from official portals of Nepal (lawcommission.gov.np, dop.gov.np, supremecourt.gov.np).
+  const mode = authOptions?.mode === 'updafa' || authOptions?.mode === 'dafa' ? authOptions.mode : 'full';
+  const modeGuidance =
+    mode === 'updafa'
+      ? `FOCUS MODE: DEDICATED UPDAFA / SUB-SECTION BREAKDOWN. Every single row MUST receive thorough "updafaSummary" and "updafaItems" capturing ALL उपदफा (१), (२), (३)..., खण्ड (क), (ख)..., स्पष्टीकरण, र परन्तुक from the PDF.`
+      : `OUTPUT BOTH Dafa Summary AND dedicated Updafa / Sub-section Breakdown for every rowIndex.`;
+
+  const prompt = `You are a neutral, accurate Nepali Legal Information Assistant creating a master reference of individual statutory sections (धारा/दफा/नियम/निर्देशन/बुँदा/अनुसूची) AND their sub-clauses (उपदफा/खण्ड/परन्तुक) sourced from official portals of Nepal (lawcommission.gov.np, dop.gov.np, supremecourt.gov.np).
 
 Document: ${docDisplayName} (${pdfPath})
+${modeGuidance}
 Target Records to Summarize (${batchItems.length} entries):
 ${JSON.stringify(indexedTargets)}
 
 STRICT INSTRUCTIONS:
 1. Return one entry in the JSON array for EVERY rowIndex from 0 to ${batchItems.length - 1}.
 2. For each rowIndex, read the ENTIRE statutory provision including ALL sub-sections (उपदफा (१), (२), (३)...), clauses (खण्ड (क), (ख)...), and provisos (परन्तुक) on the corresponding PDF page(s) and write:
-   - "summaryNepali": Clear, accurate summary in 100% pure Nepali Devanagari Unicode (max 2400 characters) that states the core purpose first AND explicitly breaks down every important उपदफा (१), (२), (३)... or खण्ड (क), (ख)... on clean lines where sub-sections exist in the section/article.
-   - "keyObligations": 2 to 6 crisp bullet points (max 15 items) in 100% pure Nepali Devanagari capturing sub-section obligations, responsible officials/committees, conditions, statutory deadlines (हदम्याद), fees, and penalties (दण्ड/सजाय).
+   - "summaryNepali": Clear, accurate overall summary in 100% pure Nepali Devanagari Unicode (max 2400 characters) explaining the core legal provision cleanly.
+   - "keyObligations": 2 to 6 crisp bullet points (max 15 items) in 100% pure Nepali Devanagari capturing key duties, responsible officials/committees, conditions, deadlines (हदम्याद), fees, and penalties.
+   - "updafaSummary": Detailed structured Nepali summary specifically explaining EVERY उपदफा (१), (२)..., खण्ड (क), (ख)..., परन्तुक, र स्पष्टीकरण on clean lines. If the section is a single-paragraph provision with NO separate उपदफा numbering in the law text, write clearly: "यस दफामा छुट्टै उपदफा विभाजन नभई सम्पूर्ण कानूनी व्यवस्था एउटै मूल पाठमा निहित छ: <clear concise summary in >= 40 chars>".
+   - "updafaItems": JSON array of objects { "label": "उपदफा (१)" or "खण्ड (क)" or "मूल प्रावधान", "title": "छोटो शीर्षक", "summaryNepali": "स्पष्ट नेपाली सारांश", "obligations": ["मुख्य दायित्व/शर्त"] } covering EVERY sub-clause (or one "मूल प्रावधान" entry if single-paragraph).
 3. FORBIDDEN:
    - NEVER output English words, self-corrections ("Note:", "Wait", "Let's", "However", "Done"), or internal thought commentary.
    - NEVER output watermark excuse text or refusal messages. If exact text spans adjacent pages, read the context visually/textually across pages accurately.
@@ -190,6 +201,22 @@ STRICT INSTRUCTIONS:
         keyObligations: {
           type: Type.ARRAY,
           items: { type: Type.STRING },
+        },
+        updafaSummary: { type: Type.STRING },
+        updafaItems: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              label: { type: Type.STRING },
+              title: { type: Type.STRING },
+              summaryNepali: { type: Type.STRING },
+              obligations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+            },
+          },
         },
       },
     },
@@ -289,7 +316,15 @@ STRICT INSTRUCTIONS:
 
       const rawText = (response.text ?? '[]').trim();
       const parsed = JSON.parse(rawText);
-      const byIndex = new Map<number, { summaryNepali: string; keyObligations: string[] }>();
+      const byIndex = new Map<
+        number,
+        {
+          summaryNepali: string;
+          keyObligations: string[];
+          updafaSummary: string;
+          updafaItems: UpdafaSummaryItem[];
+        }
+      >();
       if (Array.isArray(parsed)) {
         for (const entry of parsed) {
           if (typeof entry?.rowIndex === 'number') {
@@ -297,6 +332,24 @@ STRICT INSTRUCTIONS:
               summaryNepali: String(entry.summaryNepali || '').trim(),
               keyObligations: Array.isArray(entry.keyObligations)
                 ? entry.keyObligations.map((x: any) => String(x || '').trim()).filter(Boolean)
+                : [],
+              updafaSummary: String(entry.updafaSummary || '').trim(),
+              updafaItems: Array.isArray(entry.updafaItems)
+                ? entry.updafaItems
+                    .filter((u: any) => u && typeof u === 'object')
+                    .map((u: any) => ({
+                      label: String(u.label || '').trim(),
+                      ...(u.title ? { title: String(u.title).trim() } : {}),
+                      summaryNepali: String(u.summaryNepali || '').trim(),
+                      ...(Array.isArray(u.obligations)
+                        ? {
+                            obligations: u.obligations
+                              .map((o: any) => String(o || '').trim())
+                              .filter(Boolean),
+                          }
+                        : {}),
+                    }))
+                    .filter((u: UpdafaSummaryItem) => Boolean(u.summaryNepali))
                 : [],
             });
           }
@@ -307,9 +360,18 @@ STRICT INSTRUCTIONS:
       for (let idx = 0; idx < batchItems.length; idx++) {
         const it = batchItems[idx];
         const generated = byIndex.get(idx);
-        if (!generated?.summaryNepali) continue;
+        if (!generated) continue;
+        if (!generated.summaryNepali && !generated.updafaSummary && generated.updafaItems.length === 0) {
+          continue;
+        }
 
-        const rawSummary = generated.summaryNepali.slice(0, 2700);
+        const fallbackUpdafaFromItems =
+          !generated.updafaSummary && generated.updafaItems.length > 0
+            ? generated.updafaItems
+                .map(u => `${u.label}${u.title ? ` (${u.title})` : ''}: ${u.summaryNepali}`)
+                .join('\n')
+            : generated.updafaSummary;
+        const rawSummary = (generated.summaryNepali || fallbackUpdafaFromItems || '').slice(0, 2700);
         const cleaned = sanitizeDafaSummaryItem<DafaSummaryItem>({
           docId: it.docId,
           pdfPath: it.row.pdf_path || pdfPath,
@@ -321,12 +383,18 @@ STRICT INSTRUCTIONS:
           recordType: it.row.type || '',
           anusuchiId: it.row.anusuchi_id || '',
           anusuchiTitle: it.row.anusuchi_title || '',
-          summaryNepali: rawSummary.slice(0, 2700),
+          summaryNepali: rawSummary,
           keyObligations: (generated.keyObligations || []).slice(0, 15),
+          updafaSummary: (fallbackUpdafaFromItems || '').slice(0, 7500),
+          updafaItems: (generated.updafaItems || []).slice(0, 25),
           modelUsed: activeModel,
         });
 
-        if (!isDirtyOrIncompleteDafaRecord(cleaned)) {
+        const passesModeCheck =
+          mode === 'updafa'
+            ? hasCleanUpdafaSummary(cleaned)
+            : !isDirtyOrIncompleteDafaRecord(cleaned);
+        if (passesModeCheck) {
           validResults.push(cleaned);
         }
       }

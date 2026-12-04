@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useDeferredValue } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   FileText, Search, Download, FileSpreadsheet, Eye,
-  Sparkles, Columns, ArrowRight, FolderTree, RefreshCw, CheckCircle2
+  Sparkles, Columns, ArrowRight, FolderTree, RefreshCw, CheckCircle2, X
 } from 'lucide-react';
 import { LegalRow, DocumentSummary, StoredDafaSummaryRecord } from '../types';
 import type { DocSummaryCoverage, FolderSummaryCoverage } from '../utils/summaryCoverage';
@@ -251,7 +251,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   const [selectedSubfolder, setSelectedSubfolder] = useState<string>('all');
   const [selectedDoc, setSelectedDoc] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const deferredSearchTerm = useDeferredValue(searchTerm);
+  const [submittedSearchTerm, setSubmittedSearchTerm] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'दफा' | 'अनुसूची'>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(100);
@@ -281,19 +281,55 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
 
   // Precompute subfolder stats for instant subfolder pill rendering
   const subfolderStatsMap = useMemo(() => {
-    const map = new Map<string, { docCount: number; rowCount: number; completeCount: number }>();
+    const map = new Map<
+      string,
+      {
+        docCount: number;
+        rowCount: number;
+        completeCount: number;
+        pdfReadyCount: number;
+        dafaReadyCount: number;
+        updafaPendingRows: number;
+        detectedUpdafas: number;
+        pendingDetectedUpdafas: number;
+      }
+    >();
     for (const sf of subfolders) {
       const sfDocs = folderDocs.filter(d => d.subfolderName === sf);
       const sfRowsCount = folderRows.filter(r => r.subfolder_name === sf).length;
-      const sfCompleteCount = sfDocs.filter(d => docStatusByPath?.get(d.path)?.isComplete).length;
-      map.set(sf, { docCount: sfDocs.length, rowCount: sfRowsCount, completeCount: sfCompleteCount });
+      let completeCount = 0;
+      let pdfReadyCount = 0;
+      let dafaReadyCount = 0;
+      let updafaPendingRows = 0;
+      let detectedUpdafas = 0;
+      let pendingDetectedUpdafas = 0;
+      for (const d of sfDocs) {
+        const st = docStatusByPath?.get(d.path);
+        if (!st) continue;
+        if (st.isComplete) completeCount++;
+        if (st.pdfReady) pdfReadyCount++;
+        if (st.dafaReady) dafaReadyCount++;
+        updafaPendingRows += st.pendingUpdafas;
+        detectedUpdafas += st.detectedUpdafas;
+        pendingDetectedUpdafas += st.pendingDetectedUpdafas;
+      }
+      map.set(sf, {
+        docCount: sfDocs.length,
+        rowCount: sfRowsCount,
+        completeCount,
+        pdfReadyCount,
+        dafaReadyCount,
+        updafaPendingRows,
+        detectedUpdafas,
+        pendingDetectedUpdafas,
+      });
     }
     return map;
   }, [subfolders, folderDocs, folderRows, docStatusByPath]);
 
   // Filtered rows (searches titles + सारांश, ranked by relevance when searching)
   const filteredRows = useMemo(() => {
-    const trimmedSearch = deferredSearchTerm.trim();
+    const trimmedSearch = submittedSearchTerm.trim();
     const prepared = trimmedSearch ? prepareLegalQuery(trimmedSearch) : null;
 
     const matched = folderRows.filter(r => {
@@ -328,11 +364,11 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
     }
 
     return matched;
-  }, [folderRows, rowDafaMap, selectedSubfolder, selectedDoc, typeFilter, deferredSearchTerm]);
+  }, [folderRows, rowDafaMap, selectedSubfolder, selectedDoc, typeFilter, submittedSearchTerm]);
 
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [selectedSubfolder, selectedDoc, typeFilter, deferredSearchTerm]);
+  }, [selectedSubfolder, selectedDoc, typeFilter, submittedSearchTerm]);
 
   const effectivePageSize = pageSize === 0 ? Math.max(1, filteredRows.length) : pageSize;
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / effectivePageSize));
@@ -480,6 +516,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
     setSelectedSubfolder('all');
     setSelectedDoc('all');
     setSearchTerm('');
+    setSubmittedSearchTerm('');
     setTypeFilter('all');
   };
 
@@ -519,17 +556,13 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
           <div className="flex items-start justify-between gap-3">
             <h2 className={`text-xl sm:text-2xl font-bold tracking-tight flex flex-wrap items-center gap-2 ${styles.titleText}`}>
               <span>{folderName}</span>
-              {(folderStatus?.isFolderComplete || (folderStatus && folderStatus.completeDocs > 0)) && (
+              {folderStatus?.isFolderComplete && (
                 <span
-                  title="सारांश तयार"
+                  title="सारांश तयार (PDF + दफा + उपदफा पूरा)"
                   aria-label="सारांश तयार"
                   className="inline-flex items-center"
                 >
-                  <CheckCircle2
-                    className={`w-5 h-5 shrink-0 ${
-                      folderStatus.isFolderComplete ? 'text-emerald-600' : 'text-emerald-500'
-                    }`}
-                  />
+                  <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600" />
                 </span>
               )}
             </h2>
@@ -555,6 +588,58 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                   कुल रेकर्ड: <strong className="text-slate-900">{toDevaNum(folderRows.length)}</strong>
                 </span>
               </div>
+
+              {folderStatus && folderStatus.totalDocs > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
+                      folderStatus.isPdfFolderComplete
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {folderStatus.isPdfFolderComplete && (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    )}
+                    <span>
+                      PDF सारांश ({toDevaNum(folderStatus.pdfReadyDocs)}/{toDevaNum(folderStatus.totalDocs)})
+                    </span>
+                  </span>
+
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
+                      folderStatus.isDafaFolderComplete
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {folderStatus.isDafaFolderComplete && (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    )}
+                    <span>
+                      दफा सारांश ({toDevaNum(folderStatus.cleanDafas)}/{toDevaNum(folderStatus.totalRows)})
+                    </span>
+                  </span>
+
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
+                      folderStatus.isUpdafaFolderComplete
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-purple-50 text-purple-900 border-purple-200'
+                    }`}
+                  >
+                    {folderStatus.isUpdafaFolderComplete && (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    )}
+                    <span>
+                      उपदफा: भयो {toDevaNum(folderStatus.cleanUpdafas)} · बाँकी {toDevaNum(folderStatus.pendingUpdafas)}
+                      {folderStatus.detectedUpdafas > 0
+                        ? ` (PDF मा ${toDevaNum(folderStatus.detectedUpdafas)} उपदफा: भयो ${toDevaNum(folderStatus.completedDetectedUpdafas)} · बाँकी ${toDevaNum(folderStatus.pendingDetectedUpdafas)})`
+                        : ''}
+                    </span>
+                  </span>
+                </div>
+              )}
 
               {isAdminOrOwner && (
                 <div className="flex items-center gap-1.5 text-xs">
@@ -673,27 +758,40 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
               सबै सब-फोल्डरहरू ({toDevaNum(folderDocs.length)} PDFs)
             </button>
             {subfolders.map(sf => {
-              const sfStat = subfolderStatsMap.get(sf) || { docCount: 0, rowCount: 0, completeCount: 0 };
+              const sfStat = subfolderStatsMap.get(sf) || {
+                docCount: 0,
+                rowCount: 0,
+                completeCount: 0,
+                pdfReadyCount: 0,
+                dafaReadyCount: 0,
+                updafaPendingRows: 0,
+                detectedUpdafas: 0,
+                pendingDetectedUpdafas: 0,
+              };
               const sfAllDone = sfStat.docCount > 0 && sfStat.completeCount === sfStat.docCount;
+              const sfPdfDone = sfStat.docCount > 0 && sfStat.pdfReadyCount === sfStat.docCount;
+              const sfDafaDone = sfStat.docCount > 0 && sfStat.dafaReadyCount === sfStat.docCount;
               const isSelected = selectedSubfolder === sf;
               return (
                 <button
                   key={sf}
                   onClick={() => handleSubfolderClick(sf)}
                   title={
-                    sfAllDone || sfStat.completeCount > 0
-                      ? `${sf} — सारांश तयार`
-                      : sf
+                    sfAllDone
+                      ? `${sf} — सबै सारांश तयार (PDF + दफा + उपदफा पूरा)`
+                      : `${sf} — PDF ${toDevaNum(sfStat.pdfReadyCount)}/${toDevaNum(sfStat.docCount)}${sfPdfDone ? ' ✅' : ''} · दफा ${toDevaNum(sfStat.dafaReadyCount)}/${toDevaNum(sfStat.docCount)}${sfDafaDone ? ' ✅' : ''} · उपदफा बाँकी: ${toDevaNum(sfStat.updafaPendingRows)} दफा${sfStat.detectedUpdafas > 0 ? ` (${toDevaNum(sfStat.pendingDetectedUpdafas)} उपदफा बाँकी)` : ''}`
                   }
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
                     isSelected
                       ? `${styles.activeBtn} shadow-xs ring-2 ${styles.ring}`
                       : sfAllDone
                       ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100'
+                      : sfPdfDone || sfDafaDone
+                      ? 'bg-emerald-50/40 text-slate-800 border border-emerald-200/70 hover:bg-emerald-50'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  {(sfAllDone || sfStat.completeCount > 0) && (
+                  {(sfAllDone || sfPdfDone || sfDafaDone) && (
                     <span
                       className={`inline-flex items-center justify-center shrink-0 ${
                         isSelected ? 'bg-white rounded-full p-0.5' : ''
@@ -796,18 +894,55 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                     <span>
                       अनुसूची: <strong className="text-slate-700">{toDevaNum(docSchedulesCount)}</strong>
                     </span>
-                    {docStatus && !docStatus.isComplete && docStatus.isPartial && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-semibold text-indigo-700">
-                          {docStatus.pdfReady ? 'PDF✓ ' : ''}
-                          {docStatus.totalRows > 0
-                            ? `${toDevaNum(docStatus.cleanDafas)}/${toDevaNum(docStatus.totalRows)} दफा`
-                            : ''}
-                        </span>
-                      </>
-                    )}
                   </div>
+
+                  {docStatus && (
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] font-semibold pt-0.5 tabular-nums">
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border ${
+                          docStatus.pdfReady
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-50 text-slate-500 border-slate-200'
+                        }`}
+                      >
+                        {docStatus.pdfReady && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />}
+                        <span>PDF {docStatus.pdfReady ? '' : 'बाँकी'}</span>
+                      </span>
+
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border ${
+                          docStatus.dafaReady
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {docStatus.dafaReady && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />}
+                        <span>
+                          दफा {toDevaNum(docStatus.cleanDafas)}/{toDevaNum(docStatus.totalRows)}
+                        </span>
+                      </span>
+
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border ${
+                          docStatus.updafaReady
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-purple-50 text-purple-900 border-purple-200'
+                        }`}
+                        title={
+                          docStatus.detectedUpdafas > 0
+                            ? `PDF मा निकालिएका उपदफा: कुल ${toDevaNum(docStatus.detectedUpdafas)} (भयो: ${toDevaNum(docStatus.completedDetectedUpdafas)}, बाँकी: ${toDevaNum(docStatus.pendingDetectedUpdafas)})`
+                            : undefined
+                        }
+                      >
+                        {docStatus.updafaReady && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />}
+                        <span>
+                          {docStatus.detectedUpdafas > 0
+                            ? `उपदफा (${toDevaNum(docStatus.detectedUpdafas)}): भयो ${toDevaNum(docStatus.completedDetectedUpdafas)} · बाँकी ${toDevaNum(docStatus.pendingDetectedUpdafas)}`
+                            : `उपदफा: भयो ${toDevaNum(docStatus.cleanUpdafas)} · बाँकी ${toDevaNum(docStatus.pendingUpdafas)}`}
+                        </span>
+                      </span>
+                    </div>
+                  )}
 
                   {/* Compact Per-PDF Search Tool (Searches Strictly Inside This PDF Only) */}
                   <DocumentCardQuickSearch
@@ -867,21 +1002,51 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
           </select>
         </div>
 
-        {/* Live Search Input */}
+        {/* Search-on-Enter / Button Input */}
         <div className="flex-1 w-full relative">
           <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
             दफा, शीर्षक, अनुसूची वा सारांश खोज्नुहोस्
           </label>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="दफा नम्बर, शीर्षक, अनुसूची वा सारांश भित्रका शब्दहरू खोज्नुहोस्..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              setSubmittedSearchTerm(searchTerm);
+              setCurrentPage(1);
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="शब्द टाइप गरी Enter वा खोज्नुहोस् थिच्नुहोस्..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              />
+              {(searchTerm || submittedSearchTerm) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setSubmittedSearchTerm('');
+                    setCurrentPage(1);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="खोजी खाली गर्नुहोस्"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className={`inline-flex items-center gap-1 px-3 py-2 rounded-lg text-white text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors ${styles.activeBtn}`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>खोज्नुहोस्</span>
+            </button>
+          </form>
         </div>
 
         {/* Type Filter Buttons */}
@@ -961,7 +1126,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Excel</span>
             </button>
-            {(selectedDoc !== 'all' || selectedSubfolder !== 'all' || searchTerm || typeFilter !== 'all') && (
+            {(selectedDoc !== 'all' || selectedSubfolder !== 'all' || searchTerm || submittedSearchTerm || typeFilter !== 'all') && (
               <button
                 onClick={handleClearFilters}
                 className="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 cursor-pointer"
@@ -1056,7 +1221,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       {/* Column 4: Title Name (Merged) */}
                       {secSpan?.isFirst && (() => {
                         const displayTitle = getDisplaySectionTitle(row);
-                        const trimmedSearch = deferredSearchTerm.trim();
+                        const trimmedSearch = submittedSearchTerm.trim();
                         const dafaRec = trimmedSearch ? rowDafaMap.get(row) : undefined;
                         const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
                         const matchedInSum = Boolean(

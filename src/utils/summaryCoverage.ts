@@ -1,14 +1,18 @@
 import type {
   DocumentSummary,
   LegalRow,
+  PdfUpdafaInventoryRecord,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
+  UpdafaScanStatus,
 } from '../types';
 import {
+  buildCanonicalSectionKey,
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
 } from './summaryDocIds';
 import {
+  hasCleanUpdafaSummary,
   isDirtyOrIncompleteDafaRecord,
   isDirtyOrIncompletePdfRecord,
 } from './summarySanitizer';
@@ -17,9 +21,18 @@ import { canonicalPdfKey } from './urlUtils';
 export interface DocSummaryCoverage {
   pdfPath: string;
   pdfReady: boolean;
+  dafaReady: boolean;
+  updafaReady: boolean;
   cleanDafas: number;
+  cleanUpdafas: number;
   totalRows: number;
   pendingDafas: number;
+  pendingUpdafas: number;
+  updafaScanStatus: UpdafaScanStatus;
+  detectedUpdafas: number;
+  completedDetectedUpdafas: number;
+  pendingDetectedUpdafas: number;
+  sectionsWithUpdafas: number;
   isComplete: boolean;
   isPartial: boolean;
 }
@@ -30,8 +43,20 @@ export interface FolderSummaryCoverage {
   totalDocs: number;
   completeDocs: number;
   pdfReadyDocs: number;
+  dafaReadyDocs: number;
+  updafaReadyDocs: number;
   cleanDafas: number;
+  cleanUpdafas: number;
   totalRows: number;
+  pendingDafas: number;
+  pendingUpdafas: number;
+  detectedUpdafas: number;
+  completedDetectedUpdafas: number;
+  pendingDetectedUpdafas: number;
+  scannedDocs: number;
+  isPdfFolderComplete: boolean;
+  isDafaFolderComplete: boolean;
+  isUpdafaFolderComplete: boolean;
   isFolderComplete: boolean;
 }
 
@@ -42,10 +67,23 @@ export interface PortalSummaryCoverage {
   totalDocs: number;
   totalCompleteDocs: number;
   totalPdfReadyDocs: number;
+  totalDafaReadyDocs: number;
+  totalUpdafaReadyDocs: number;
   totalFolders: number;
   totalCompleteFolders: number;
+  totalPdfCompleteFolders: number;
+  totalDafaCompleteFolders: number;
+  totalUpdafaCompleteFolders: number;
   totalRows: number;
   totalCleanDafas: number;
+  totalPendingDafas: number;
+  totalCleanUpdafas: number;
+  totalPendingUpdafas: number;
+  totalDetectedUpdafas: number;
+  totalCompletedDetectedUpdafas: number;
+  totalPendingDetectedUpdafas: number;
+  scannedDocsCount: number;
+  ocrNeededDocsCount: number;
 }
 
 export function toDevaDigits(val: number | string): string {
@@ -53,11 +91,25 @@ export function toDevaDigits(val: number | string): string {
   return String(val).replace(/[0-9]/g, d => digits[parseInt(d, 10)]);
 }
 
+function countSavedRealUpdafaItems(rec?: StoredDafaSummaryRecord): number {
+  if (!rec || !hasCleanUpdafaSummary(rec)) return 0;
+  const items = Array.isArray(rec.updafaItems) ? rec.updafaItems : [];
+  if (items.length === 0) return 0;
+  let realCount = 0;
+  for (const it of items) {
+    const lbl = String(it?.label || '').trim();
+    if (!lbl || lbl === 'मूल प्रावधान' || /मूल प्रावधान/i.test(lbl)) continue;
+    realCount++;
+  }
+  return realCount;
+}
+
 export function computeSummaryCoverage(
   documents: DocumentSummary[],
   allRows: LegalRow[],
   cachedPdfSummaries: StoredPdfSummaryRecord[],
-  cachedDafaSummaries: StoredDafaSummaryRecord[]
+  cachedDafaSummaries: StoredDafaSummaryRecord[],
+  updafaInventory: PdfUpdafaInventoryRecord[] = []
 ): PortalSummaryCoverage {
   const pdfById = new Map<string, StoredPdfSummaryRecord>();
   const pdfByPath = new Map<string, StoredPdfSummaryRecord>();
@@ -90,13 +142,28 @@ export function computeSummaryCoverage(
   const dafaById = new Map<string, StoredDafaSummaryRecord>();
   const dafaByCanonicalRow = new Map<string, StoredDafaSummaryRecord>();
   for (const d of cachedDafaSummaries) {
-    dafaById.set(d.docId, d);
+    const prevById = dafaById.get(d.docId);
+    if (
+      !prevById ||
+      (isDirtyOrIncompleteDafaRecord(prevById) && !isDirtyOrIncompleteDafaRecord(d)) ||
+      (!hasCleanUpdafaSummary(prevById) && hasCleanUpdafaSummary(d))
+    ) {
+      dafaById.set(d.docId, d);
+    }
     if (!isDirtyOrIncompleteDafaRecord(d)) {
       const cRowKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
-      if (!dafaByCanonicalRow.has(cRowKey)) {
+      const prevCanon = dafaByCanonicalRow.get(cRowKey);
+      if (!prevCanon || (!hasCleanUpdafaSummary(prevCanon) && hasCleanUpdafaSummary(d))) {
         dafaByCanonicalRow.set(cRowKey, d);
       }
     }
+  }
+
+  const inventoryByCanonical = new Map<string, PdfUpdafaInventoryRecord>();
+  for (const inv of updafaInventory) {
+    if (!inv) continue;
+    const k = inv.docKey || canonicalPdfKey(inv.pdfName || inv.pdfPath);
+    if (k) inventoryByCanonical.set(k, inv);
   }
 
   const rowsByPath = new Map<string, LegalRow[]>();
@@ -131,8 +198,15 @@ export function computeSummaryCoverage(
 
   let totalCompleteDocs = 0;
   let totalPdfReadyDocs = 0;
+  let totalDafaReadyDocs = 0;
+  let totalUpdafaReadyDocs = 0;
   let totalRowsAll = 0;
   let totalCleanDafasAll = 0;
+  let totalCleanUpdafasAll = 0;
+  let totalDetectedUpdafasAll = 0;
+  let totalCompletedDetectedUpdafasAll = 0;
+  let scannedDocsCount = 0;
+  let ocrNeededDocsCount = 0;
 
   for (const docItem of uniqueDocsByPath.values()) {
     const cDocKey = canonicalPdfKey(docItem.filename || docItem.path);
@@ -147,19 +221,51 @@ export function computeSummaryCoverage(
       directRows && directRows.length > 0
         ? directRows
         : rowsByName.get(docItem.filename) || rowsByCanonical.get(cDocKey) || [];
+
+    const invRec = inventoryByCanonical.get(cDocKey);
+    const updafaScanStatus: UpdafaScanStatus = invRec?.scanStatus || 'unscanned';
+    if (updafaScanStatus === 'extracted') scannedDocsCount++;
+    else if (updafaScanStatus === 'ocr-needed' || updafaScanStatus === 'partial-ai') {
+      ocrNeededDocsCount++;
+    }
+
     let cleanDafas = 0;
+    let cleanUpdafas = 0;
+    let detectedUpdafas = 0;
+    let completedDetectedUpdafas = 0;
+    let sectionsWithUpdafas = 0;
+
     for (const r of docRows) {
+      const secKey = buildCanonicalSectionKey(r);
+      const canonRec = dafaByCanonicalRow.get(`${cDocKey}||${secKey}`);
+      const idRec = dafaById.get(buildDafaSummaryDocId(r));
       const rec =
-        dafaById.get(buildDafaSummaryDocId(r)) ||
-        dafaByCanonicalRow.get(
-          `${canonicalPdfKey(r.pdf_name)}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}||${(r.title_page || '').trim()}`
-        );
+        idRec && !isDirtyOrIncompleteDafaRecord(idRec)
+          ? hasCleanUpdafaSummary(idRec)
+            ? idRec
+            : canonRec && hasCleanUpdafaSummary(canonRec)
+            ? { ...idRec, updafaSummary: canonRec.updafaSummary, updafaItems: canonRec.updafaItems }
+            : idRec
+          : canonRec;
+
+      const invEntry = invRec?.perSectionCounts?.[secKey];
+      const savedRealCount = countSavedRealUpdafaItems(rec);
+      const rowDetectedUpdafas = Math.max(invEntry?.updafaCount || 0, savedRealCount);
+
+      if (rowDetectedUpdafas > 0) {
+        sectionsWithUpdafas++;
+        detectedUpdafas += rowDetectedUpdafas;
+      }
+
       if (rec && !isDirtyOrIncompleteDafaRecord(rec)) {
         cleanDafas++;
+        if (hasCleanUpdafaSummary(rec)) {
+          cleanUpdafas++;
+          completedDetectedUpdafas += rowDetectedUpdafas;
+        }
       }
     }
 
-    // Must have indexed rows (or non-zero rows) AND clean PDF summary AND 100% clean Dafas
     const totalRows = docRows.length;
     const pendingDafas =
       totalRows > 0
@@ -167,23 +273,48 @@ export function computeSummaryCoverage(
         : docItem.totalRows > 0
         ? docItem.totalRows
         : 0;
-    const isComplete = pdfReady || (totalRows > 0 && cleanDafas >= totalRows) || Boolean(pdfRec);
-    const isPartial = !isComplete && (pdfReady || cleanDafas > 0);
+    const pendingUpdafas =
+      totalRows > 0
+        ? Math.max(0, totalRows - cleanUpdafas)
+        : docItem.totalRows > 0
+        ? docItem.totalRows
+        : 0;
+    const pendingDetectedUpdafas = Math.max(0, detectedUpdafas - completedDetectedUpdafas);
+
+    // Independent stage completion flags + strict combined completion flag
+    const dafaReady = totalRows > 0 && cleanDafas >= totalRows;
+    const updafaReady = totalRows > 0 && cleanUpdafas >= totalRows;
+    const isComplete = pdfReady && dafaReady && updafaReady;
+    const isPartial = !isComplete && (pdfReady || cleanDafas > 0 || cleanUpdafas > 0);
 
     docStatusByPath.set(docItem.path, {
       pdfPath: docItem.path,
       pdfReady,
+      dafaReady,
+      updafaReady,
       cleanDafas,
+      cleanUpdafas,
       totalRows,
       pendingDafas,
+      pendingUpdafas,
+      updafaScanStatus,
+      detectedUpdafas,
+      completedDetectedUpdafas,
+      pendingDetectedUpdafas,
+      sectionsWithUpdafas,
       isComplete,
       isPartial,
     });
 
     if (isComplete) totalCompleteDocs++;
     if (pdfReady) totalPdfReadyDocs++;
+    if (dafaReady) totalDafaReadyDocs++;
+    if (updafaReady) totalUpdafaReadyDocs++;
     totalRowsAll += totalRows;
     totalCleanDafasAll += cleanDafas;
+    totalCleanUpdafasAll += cleanUpdafas;
+    totalDetectedUpdafasAll += detectedUpdafas;
+    totalCompletedDetectedUpdafasAll += completedDetectedUpdafas;
 
     let fStat = folderStatusByName.get(docItem.folderName);
     if (!fStat) {
@@ -193,8 +324,20 @@ export function computeSummaryCoverage(
         totalDocs: 0,
         completeDocs: 0,
         pdfReadyDocs: 0,
+        dafaReadyDocs: 0,
+        updafaReadyDocs: 0,
         cleanDafas: 0,
+        cleanUpdafas: 0,
         totalRows: 0,
+        pendingDafas: 0,
+        pendingUpdafas: 0,
+        detectedUpdafas: 0,
+        completedDetectedUpdafas: 0,
+        pendingDetectedUpdafas: 0,
+        scannedDocs: 0,
+        isPdfFolderComplete: false,
+        isDafaFolderComplete: false,
+        isUpdafaFolderComplete: false,
         isFolderComplete: false,
       };
       folderStatusByName.set(docItem.folderName, fStat);
@@ -202,14 +345,35 @@ export function computeSummaryCoverage(
     fStat.totalDocs++;
     if (isComplete) fStat.completeDocs++;
     if (pdfReady) fStat.pdfReadyDocs++;
+    if (dafaReady) fStat.dafaReadyDocs++;
+    if (updafaReady) fStat.updafaReadyDocs++;
     fStat.cleanDafas += cleanDafas;
+    fStat.cleanUpdafas += cleanUpdafas;
     fStat.totalRows += totalRows;
+    fStat.pendingDafas += pendingDafas;
+    fStat.pendingUpdafas += pendingUpdafas;
+    fStat.detectedUpdafas += detectedUpdafas;
+    fStat.completedDetectedUpdafas += completedDetectedUpdafas;
+    fStat.pendingDetectedUpdafas += pendingDetectedUpdafas;
+    if (updafaScanStatus === 'extracted') fStat.scannedDocs++;
   }
 
   let totalCompleteFolders = 0;
+  let totalPdfCompleteFolders = 0;
+  let totalDafaCompleteFolders = 0;
+  let totalUpdafaCompleteFolders = 0;
   for (const fStat of folderStatusByName.values()) {
+    fStat.isPdfFolderComplete = fStat.totalDocs > 0 && fStat.pdfReadyDocs === fStat.totalDocs;
+    fStat.isDafaFolderComplete = fStat.totalDocs > 0 && fStat.dafaReadyDocs === fStat.totalDocs;
+    fStat.isUpdafaFolderComplete =
+      fStat.totalDocs > 0 && fStat.updafaReadyDocs === fStat.totalDocs;
     fStat.isFolderComplete = fStat.totalDocs > 0 && fStat.completeDocs === fStat.totalDocs;
+
     if (fStat.isFolderComplete) totalCompleteFolders++;
+    if (fStat.isPdfFolderComplete) totalPdfCompleteFolders++;
+    if (fStat.isDafaFolderComplete) totalDafaCompleteFolders++;
+    if (fStat.isUpdafaFolderComplete) totalUpdafaCompleteFolders++;
+
     if (fStat.folderId) {
       folderStatusById.set(fStat.folderId, fStat);
     }
@@ -222,9 +386,25 @@ export function computeSummaryCoverage(
     totalDocs: uniqueDocsByPath.size,
     totalCompleteDocs,
     totalPdfReadyDocs,
+    totalDafaReadyDocs,
+    totalUpdafaReadyDocs,
     totalFolders: folderStatusByName.size,
     totalCompleteFolders,
+    totalPdfCompleteFolders,
+    totalDafaCompleteFolders,
+    totalUpdafaCompleteFolders,
     totalRows: totalRowsAll,
     totalCleanDafas: totalCleanDafasAll,
+    totalPendingDafas: Math.max(0, totalRowsAll - totalCleanDafasAll),
+    totalCleanUpdafas: totalCleanUpdafasAll,
+    totalPendingUpdafas: Math.max(0, totalRowsAll - totalCleanUpdafasAll),
+    totalDetectedUpdafas: totalDetectedUpdafasAll,
+    totalCompletedDetectedUpdafas: totalCompletedDetectedUpdafasAll,
+    totalPendingDetectedUpdafas: Math.max(
+      0,
+      totalDetectedUpdafasAll - totalCompletedDetectedUpdafasAll
+    ),
+    scannedDocsCount,
+    ocrNeededDocsCount,
   };
 }

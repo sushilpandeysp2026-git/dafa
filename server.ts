@@ -76,10 +76,12 @@ import getSummariesApiHandler from './api/get-summaries.ts';
 import saveSummaryApiHandler from './api/save-summary.ts';
 import dailyBackupApiHandler from './api/daily-backup.ts';
 import userGeminiKeyApiHandler from './api/user-gemini-key.ts';
+import updafaInventoryApiHandler from './api/updafa-inventory.ts';
 import {
   getUserSavedGeminiKeySecret,
   verifyFirebaseTokenAndResolveRole,
 } from './src/services/tursoGitHubStore.ts';
+import { scanAllPdfsUpdafaInventory } from './src/services/updafaInventoryService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -333,12 +335,13 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
   }
 });
 
-// 3. Gemini AI Batch Dafa Summary Endpoint
+// 3. Gemini AI Batch Dafa & Updafa Summary Endpoint
 app.post('/api/gemini/summarize-dafas', async (req, res) => {
   try {
     const body = req.body || {};
-    const { pdfPath, items, useFastFallback } = body;
+    const { pdfPath, items, useFastFallback, mode } = body;
     const creds = await resolveUserGeminiCredentials(req, body);
+    const safeMode = mode === 'updafa' || mode === 'dafa' ? mode : 'full';
     const results = await summarizeDafasBatchWithGemini(
       String(pdfPath || ''),
       items || [],
@@ -348,11 +351,12 @@ app.post('/api/gemini/summarize-dafas', async (req, res) => {
         preferredModel: creds.preferredModel,
         preferredVertexai: creds.preferredVertexai,
         allowServerKey: creds.allowServerKey,
+        mode: safeMode,
       }
     );
     res.json({ success: true, results });
   } catch (err: any) {
-    sendGeminiErrorJson(res, err, 'दफा सारांश तयार गर्न असफल भयो।');
+    sendGeminiErrorJson(res, err, 'दफा / उपदफा सारांश तयार गर्न असफल भयो।');
   }
 });
 
@@ -424,9 +428,10 @@ app.post('/api/gemini/tts', async (req, res) => {
       : undefined;
     const safeStyle =
       voiceStyle === 'nepali_male' ||
+      voiceStyle === 'cinematic_venom' ||
+      voiceStyle === 'nepali_kore' ||
       voiceStyle === 'cinematic_hero' ||
-      voiceStyle === 'nepali_female' ||
-      voiceStyle === 'cinematic_venom'
+      voiceStyle === 'nepali_female'
         ? voiceStyle
         : 'nepali_male';
     const audioBase64 = await generateSpeechTtsWithGemini(String(text || ''), {
@@ -962,6 +967,37 @@ app.post('/api/repo-pdfs/save-rows', async (req, res) => {
   } catch (err: any) {
     const msg = err?.message || '१०-स्तम्भ डेटा सेभ गर्न सकिएन।';
     const status = msg.includes('Sign-In') || msg.includes('टोकन') ? 401 : 400;
+    return res.status(status).json({ success: false, error: msg });
+  }
+});
+
+// 4f. Updafa Inventory Count & Scan Endpoints (Turso + JSON)
+app.all('/api/updafa-inventory', async (req, res) => {
+  return updafaInventoryApiHandler(req, res);
+});
+
+app.post('/api/updafa-inventory/scan', async (req, res) => {
+  try {
+    const caller = await verifyBearerFirebaseUser(req.headers.authorization);
+    if (!caller.isAdminOrOwner) {
+      return res.status(403).json({
+        success: false,
+        error: 'उपदफा संख्या स्क्यान गर्ने अनुमति Owner वा Admin लाई मात्र छ।',
+      });
+    }
+    const body = req.body || {};
+    const result = await scanAllPdfsUpdafaInventory({
+      targetPdfPath: body.targetPdfPath ? String(body.targetPdfPath) : undefined,
+      includeOcrWithAi: Boolean(body.includeOcrWithAi),
+      skipGitHubSync: Boolean(body.skipGitHubSync),
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    const msg = err?.message || 'उपदफा संख्या स्क्यान गर्न सकिएन।';
+    const status =
+      msg.includes('Sign-In') || msg.includes('टोकन') || msg.includes('प्रमाणीकरण')
+        ? 401
+        : 500;
     return res.status(status).json({ success: false, error: msg });
   }
 });

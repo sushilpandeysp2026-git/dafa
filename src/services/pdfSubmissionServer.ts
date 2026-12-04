@@ -33,6 +33,7 @@ import { buildDafaSummaryDocId } from '../utils/summaryDocIds.ts';
 import {
   sanitizeNepaliSummaryText,
   sanitizeObligationsList,
+  sanitizeUpdafaItemsList,
 } from '../utils/summarySanitizer.ts';
 import type {
   DafaSummaryItem,
@@ -42,6 +43,7 @@ import type {
   PdfSubmissionRecord,
   PdfSubmissionType,
   StoredDafaSummaryRecord,
+  UpdafaSummaryItem,
 } from '../types';
 
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
@@ -1896,6 +1898,10 @@ export async function saveCustomLegalRowsForPdf(params: {
       summary?: string;
       key_obligations?: string[];
       keyObligations?: string[];
+      updafa_summary?: string;
+      updafaSummary?: string;
+      updafa_items?: UpdafaSummaryItem[];
+      updafaItems?: UpdafaSummaryItem[];
     }
   >;
 }): Promise<{
@@ -1953,8 +1959,22 @@ export async function saveCustomLegalRowsForPdf(params: {
     };
 
     const rawSummary = String(r.summary_ne || r.summaryNepali || r.summary || '').trim();
-    if (rawSummary.length >= 8) {
-      const cleanedSummary = sanitizeNepaliSummaryText(rawSummary) || rawSummary.slice(0, 5000);
+    const rawUpdafaSummary = String(r.updafa_summary || r.updafaSummary || '').trim();
+    const rawUpdafaItems = Array.isArray(r.updafa_items)
+      ? r.updafa_items
+      : Array.isArray(r.updafaItems)
+      ? r.updafaItems
+      : [];
+    const cleanedUpdafaSummary = rawUpdafaSummary
+      ? (sanitizeNepaliSummaryText(rawUpdafaSummary) || rawUpdafaSummary).slice(0, 5000)
+      : '';
+    const cleanedUpdafaItems = sanitizeUpdafaItemsList(rawUpdafaItems);
+
+    if (rawSummary.length >= 8 || cleanedUpdafaSummary.length >= 8 || cleanedUpdafaItems.length > 0) {
+      const cleanedSummary =
+        rawSummary.length >= 8
+          ? sanitizeNepaliSummaryText(rawSummary) || rawSummary.slice(0, 5000)
+          : 'सारांश उपलब्ध छ।';
       const rawObs = Array.isArray(r.key_obligations)
         ? r.key_obligations
         : Array.isArray(r.keyObligations)
@@ -1973,6 +1993,8 @@ export async function saveCustomLegalRowsForPdf(params: {
         anusuchiTitle: row.anusuchi_title,
         summaryNepali: cleanedSummary.slice(0, 5000),
         keyObligations: sanitizeObligationsList(rawObs.map(x => String(x || ''))),
+        ...(cleanedUpdafaSummary ? { updafaSummary: cleanedUpdafaSummary } : {}),
+        ...(cleanedUpdafaItems.length > 0 ? { updafaItems: cleanedUpdafaItems } : {}),
         modelUsed: 'external-ai-json',
       });
     }

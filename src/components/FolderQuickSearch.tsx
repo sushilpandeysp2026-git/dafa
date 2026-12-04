@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useDeferredValue } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Search,
   X,
@@ -202,7 +202,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [useExternalInternet, setUseExternalInternet] = useState(false);
   const [limit, setLimit] = useState(8);
 
@@ -226,7 +226,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   }, [folderRows, cachedDafaMap]);
 
   const searchResult = useMemo(() => {
-    const trimmed = deferredQuery.trim();
+    const trimmed = submittedQuery.trim();
     if (!trimmed) {
       return {
         matches: [] as LegalRow[],
@@ -261,7 +261,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       pdfCount: new Set(finalRows.map(r => r.pdf_path || r.pdf_name)).size,
       totalMatches: finalRows.length,
     };
-  }, [folderRows, rowDafaMap, deferredQuery]);
+  }, [folderRows, rowDafaMap, submittedQuery]);
 
   const displayedMatches = useMemo(
     () => searchResult.matches.slice(0, limit),
@@ -356,11 +356,20 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = query.trim();
+    setSubmittedQuery(trimmed);
+    setLimit(8);
+    if (!trimmed) {
+      setAiResult(null);
+      setAiError('');
+      return;
+    }
     void runFolderAiSearch();
   };
 
   const handleClear = () => {
     setQuery('');
+    setSubmittedQuery('');
     setAiResult(null);
     setAiError('');
     setLastAiSignature('');
@@ -368,6 +377,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   };
 
   const hasQuery = query.trim().length > 0;
+  const hasSubmittedQuery = submittedQuery.trim().length > 0;
   const primaryMatchedRow = searchResult.matches[0];
 
   return (
@@ -384,16 +394,17 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             value={query}
             onChange={e => {
               setQuery(e.target.value);
-              setLimit(8);
               setAiError('');
               if (!e.target.value.trim()) {
+                setSubmittedQuery('');
                 setAiResult(null);
+                setLastAiSignature('');
               }
             }}
             placeholder={placeholder}
             className={`w-full pl-8 pr-7 py-1.5 text-xs rounded-md border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${s.inputFocus}`}
           />
-          {hasQuery && (
+          {(hasQuery || hasSubmittedQuery) && (
             <button
               type="button"
               onClick={handleClear}
@@ -474,7 +485,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       )}
 
       {/* Compact Folder AI Result Card */}
-      {aiResult && !aiLoading && hasQuery && (
+      {aiResult && !aiLoading && hasSubmittedQuery && (
         <div
           className={`rounded-lg border p-3 space-y-2 ${
             aiResult.mode === 'pdf-and-internet'
@@ -631,7 +642,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       )}
 
       {/* Folder-Only Structure Matches Tray */}
-      {hasQuery && (!aiResult || aiResult.mode === 'pdf-only' || searchResult.totalMatches > 0) && (
+      {hasSubmittedQuery && (!aiResult || aiResult.mode === 'pdf-only' || searchResult.totalMatches > 0) && (
         <div className={`rounded-lg border ${s.resultAccent} bg-white/95 p-2.5 space-y-2`}>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums">
@@ -654,7 +665,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
 
           {searchResult.totalMatches === 0 ? (
             <div className="rounded bg-slate-50 border border-slate-200 p-2.5 text-center text-[11px] text-slate-600">
-              “{query}” सँग मिल्दो सामग्री यस फोल्डरमा फेला परेन।
+              “{submittedQuery}” सँग मिल्दो सामग्री यस फोल्डरमा फेला परेन।
               {!useExternalInternet && ' बाह्य इन्टरनेटबाट पनि खोज्न "बाह्य इन्टरनेट" मा टिक लगाएर "खोज्नुहोस्" थिच्नुहोस्।'}
             </div>
           ) : (
@@ -673,7 +684,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const hasCleanSummary = Boolean(cleanSumText);
-                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(deferredQuery, cleanSumText));
+                const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
                 const highlightText = isAnu
                   ? [anuId, anuTitle].filter(Boolean).join(' ')
                   : [secId, secTitle].filter(Boolean).join(' ');
@@ -710,7 +721,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                         <div className="rounded bg-white border border-slate-200 px-2 py-1 text-[11px] text-slate-800 leading-relaxed">
                           <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                           <span>
-                            {splitTextForHighlight(dafaRec.summaryNepali, deferredQuery).map((part, pIdx) =>
+                            {splitTextForHighlight(dafaRec.summaryNepali, submittedQuery).map((part, pIdx) =>
                               part.match ? (
                                 <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                   {part.text}

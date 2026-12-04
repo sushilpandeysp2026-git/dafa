@@ -28,6 +28,7 @@ import {
   DafaSummaryItem,
   DocumentSummary,
   LegalRow,
+  PdfUpdafaInventoryRecord,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
 } from '../types';
@@ -48,6 +49,7 @@ import { canonicalPdfKey, compareNumericPrefixes, isAnusuchiRow } from '../utils
 import { safeFetchJson } from '../utils/safeFetchJson';
 import {
   computePendingFirestoreSyncRecords,
+  hasCleanUpdafaSummary,
   isDirtyOrIncompleteDafaRecord,
   isDirtyOrIncompletePdfRecord,
   mirrorRepeatedDocumentSummaries,
@@ -81,6 +83,9 @@ interface MasterSummaryHubModalProps {
   isOwner?: boolean;
   isAdminOrOwner?: boolean;
   onRowsSaved?: (pdfPath: string, rows: LegalRow[], updatedEntry?: ApprovedRepoDocumentEntry) => void;
+  updafaInventory?: PdfUpdafaInventoryRecord[];
+  onScanUpdafaInventory?: (opts?: { includeOcrWithAi?: boolean; targetPdfPath?: string }) => Promise<any>;
+  scanningUpdafaInventory?: boolean;
 }
 
 function toDevaNum(val: number | string): string {
@@ -109,6 +114,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   isOwner = false,
   isAdminOrOwner = false,
   onRowsSaved,
+  updafaInventory = [],
+  onScanUpdafaInventory,
+  scanningUpdafaInventory = false,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'batch' | 'browse' | 'import'>('batch');
   const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string>('');
@@ -128,11 +136,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   const [selectedDocPath, setSelectedDocPath] = useState<string>(documents[0]?.path || '');
   const [skipCached, setSkipCached] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [submittedSearchTerm, setSubmittedSearchTerm] = useState<string>('');
   const [browseType, setBrowseType] = useState<'pdfs' | 'dafas'>('dafas');
 
   // Batch runner state
   const [running, setRunning] = useState<boolean>(false);
-  const [runningKind, setRunningKind] = useState<'all' | 'pdf' | 'dafa' | null>(null);
+  const [runningKind, setRunningKind] = useState<'all' | 'pdf' | 'dafa' | 'updafa' | null>(null);
   const [progressCurrent, setProgressCurrent] = useState<number>(0);
   const [progressTotal, setProgressTotal] = useState<number>(0);
   const [statusText, setStatusText] = useState<string>('');
@@ -332,6 +341,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     return map;
   }, [cachedDafaSummaries]);
 
+  const cachedUpdafaByCanonical = useMemo(() => {
+    const map = new Map<string, StoredDafaSummaryRecord>();
+    for (const d of cachedDafaSummaries) {
+      if (!hasCleanUpdafaSummary(d)) continue;
+      const k = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
+      if (!map.has(k)) map.set(k, d);
+    }
+    return map;
+  }, [cachedDafaSummaries]);
+
   const hasCleanPdfSummary = (pdfPath: string, docId?: string, pdfName?: string): boolean => {
     const byId =
       (docId ? cachedPdfMap.get(docId) : undefined) ||
@@ -354,8 +373,20 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     return false;
   };
 
+  const hasCleanUpdafaOnly = (docId: string, row?: LegalRow): boolean => {
+    const direct = cachedDafaMap.get(docId);
+    if (direct && hasCleanUpdafaSummary(direct)) return true;
+    if (row) {
+      const k = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
+      const canon = cachedUpdafaByCanonical.get(k);
+      if (canon && hasCleanUpdafaSummary(canon)) return true;
+    }
+    return false;
+  };
+
   const cleanPdfPathsRef = useRef<Set<string>>(new Set());
   const cleanDafaIdsRef = useRef<Set<string>>(new Set());
+  const cleanUpdafaIdsRef = useRef<Set<string>>(new Set());
   const skipCachedRef = useRef<boolean>(skipCached);
   skipCachedRef.current = skipCached;
 
@@ -369,12 +400,17 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     cleanPdfPathsRef.current = pdfSet;
 
     const dafaSet = new Set<string>();
+    const updafaSet = new Set<string>();
     for (const [id, rec] of cachedDafaMap.entries()) {
       if (!isDirtyOrIncompleteDafaRecord(rec)) {
         dafaSet.add(id);
       }
+      if (hasCleanUpdafaSummary(rec)) {
+        updafaSet.add(id);
+      }
     }
     cleanDafaIdsRef.current = dafaSet;
+    cleanUpdafaIdsRef.current = updafaSet;
   });
 
   const pendingBatchDocs = useMemo(() => {
@@ -387,11 +423,23 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     return targetRows.filter(row => !hasCleanDafaSummary(buildDafaSummaryDocId(row), row));
   }, [targetRows, skipCached, cachedDafaMap, cachedDafaByCanonical]);
 
+  const pendingBatchUpdafaRows = useMemo(() => {
+    if (!skipCached) return targetRows;
+    return targetRows.filter(row => !hasCleanUpdafaOnly(buildDafaSummaryDocId(row), row));
+  }, [targetRows, skipCached, cachedDafaMap, cachedUpdafaByCanonical]);
+
   const rawFirestoreDafaMap = useMemo(() => {
     const map = new Map<string, StoredDafaSummaryRecord>();
     (rawFirestoreDafaSummaries || []).forEach(d => map.set(d.docId, d));
     return map;
   }, [rawFirestoreDafaSummaries]);
+
+  const mergedExistingDafaMap = useMemo(() => {
+    const map = new Map<string, StoredDafaSummaryRecord>();
+    rawFirestoreDafaMap.forEach((v, k) => map.set(k, v));
+    cachedDafaMap.forEach((v, k) => map.set(k, v));
+    return map;
+  }, [rawFirestoreDafaMap, cachedDafaMap]);
 
   const rowByDocId = useMemo(() => {
     const map = new Map<string, LegalRow>();
@@ -405,9 +453,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         documents,
         allRows,
         cachedPdfSummaries,
-        cachedDafaSummaries
+        cachedDafaSummaries,
+        updafaInventory
       ),
-    [documents, allRows, cachedPdfSummaries, cachedDafaSummaries]
+    [documents, allRows, cachedPdfSummaries, cachedDafaSummaries, updafaInventory]
   );
 
   const importDocStatusByPath = useMemo(() => {
@@ -415,9 +464,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       string,
       {
         pdfReady: boolean;
+        dafaReady: boolean;
+        updafaReady: boolean;
         cleanDafas: number;
+        cleanUpdafas: number;
         totalDafas: number;
         pendingDafas: number;
+        pendingUpdafas: number;
+        detectedUpdafas: number;
+        completedDetectedUpdafas: number;
+        pendingDetectedUpdafas: number;
         isFullyDone: boolean;
       }
     >();
@@ -426,9 +482,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       if (cov) {
         map.set(docItem.path, {
           pdfReady: cov.pdfReady,
+          dafaReady: cov.dafaReady,
+          updafaReady: cov.updafaReady,
           cleanDafas: cov.cleanDafas,
+          cleanUpdafas: cov.cleanUpdafas,
           totalDafas: cov.totalRows,
           pendingDafas: cov.pendingDafas,
+          pendingUpdafas: cov.pendingUpdafas,
+          detectedUpdafas: cov.detectedUpdafas,
+          completedDetectedUpdafas: cov.completedDetectedUpdafas,
+          pendingDetectedUpdafas: cov.pendingDetectedUpdafas,
           isFullyDone: cov.isComplete,
         });
       }
@@ -518,6 +581,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     return clean;
   }, [importDocAllRows, cachedDafaMap, cachedDafaByCanonical]);
 
+  const importDocCleanUpdafaCount = useMemo(() => {
+    let clean = 0;
+    for (const r of importDocAllRows) {
+      if (hasCleanUpdafaOnly(buildDafaSummaryDocId(r), r)) clean++;
+    }
+    return clean;
+  }, [importDocAllRows, cachedDafaMap, cachedUpdafaByCanonical]);
+
   const importHasNoIndexedRows = useMemo(() => {
     return importDocAllRows.length === 0;
   }, [importDocAllRows.length]);
@@ -531,9 +602,11 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       }))
       .filter(entry => {
         if (!importSkipCachedDafas) return true;
-        return !hasCleanDafaSummary(entry.docId, entry.row);
+        const dafaDone = hasCleanDafaSummary(entry.docId, entry.row);
+        if (!importIncludeSubclauses) return !dafaDone;
+        return !dafaDone || !hasCleanUpdafaOnly(entry.docId, entry.row);
       });
-  }, [importDocAllRows, importSkipCachedDafas, cachedDafaMap, cachedDafaByCanonical]);
+  }, [importDocAllRows, importSkipCachedDafas, importIncludeSubclauses, cachedDafaMap, cachedDafaByCanonical, cachedUpdafaByCanonical]);
 
   const importTargetBreakdownLabel = useMemo(() => {
     if (importHasNoIndexedRows) {
@@ -694,6 +767,24 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       ? 'मूल व्यवस्थाको १–२ वाक्यको सार...\n• उपदफा (१): पहिलो उपदफाको स्पष्ट प्रावधान...\n• उपदफा (२): दोस्रो उपदफा, खण्ड (क), (ख)... र परन्तुकको विवरण...'
       : 'यस प्रावधानको २–३ वाक्यको स्पष्ट, आधिकारिक र शुद्ध नेपाली युनिकोड सारांश...';
 
+    const sampleUpdafaSummaryText =
+      '• उपदफा (१): पहिलो उपदफाको स्पष्ट प्रावधान...\n• उपदफा (२): दोस्रो उपदफा, खण्ड (क), (ख)... र परन्तुकको विवरण...';
+
+    const sampleUpdafaItems = [
+      {
+        label: '(१)',
+        title: 'पहिलो उपदफा',
+        summaryNepali: 'पहिलो उपदफाको मुख्य कानुनी व्यवस्था र प्रक्रिया।',
+        obligations: ['मुख्य दायित्व वा शर्त'],
+      },
+      {
+        label: '(२)',
+        title: 'दोस्रो उपदफा',
+        summaryNepali: 'दोस्रो उपदफा वा अपवाद र परन्तुकको व्यवस्था।',
+        obligations: ['समयसीमा वा प्रक्रिया'],
+      },
+    ];
+
     const dafaSample = isNewPdfExtraction
       ? [
           {
@@ -706,6 +797,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             anusuchiTitle: '',
             summaryNepali: sampleDafaSummaryText,
             keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
+            ...(importIncludeSubclauses
+              ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
+              : {}),
           },
           {
             docId: `${cBase}_dafa_2`,
@@ -719,6 +813,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               ? 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा:\n• खण्ड (क): ...\n• खण्ड (ख): ...'
               : 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा...',
             keyObligations: ['परिभाषित प्रमुख शब्दहरू'],
+            ...(importIncludeSubclauses
+              ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
+              : {}),
           },
         ]
       : targetDafaPayload.slice(0, 1).map(d => ({
@@ -726,6 +823,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           sectionId: d.sectionId || d.anusuchiId,
           summaryNepali: sampleDafaSummaryText,
           keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
+          ...(importIncludeSubclauses
+            ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
+            : {}),
         }));
 
     const legalRowsSample = [
@@ -800,10 +900,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       '५. स्क्यान वा CMap फन्ट समस्या भएमा: यदि संलग्न PDF स्क्यान गरिएको (इमेज-आधारित) छ वा टेक्स्ट निकाल्दा अक्षर बिग्रिएको देखिन्छ वा वाटरमार्क छ भने पनि पृष्ठ इमेज/OCR बाट वास्तविक नेपाली कानुनी पाठ पढेर सही सारांश लेख्नुहोस्। "उपलब्ध सामग्रीमा समावेश छैन", "शीर्षकअनुसार मात्र" वा "ढाँचा उपलब्ध छैन" जस्ता खाली बहाना कदापि नलेख्नुहोस्।',
       isNewPdfExtraction
         ? `६. डाउनलोड गर्न मिल्ने .json फाइल: तयार भएको सम्पूर्ण वैध UTF-8 (ensure_ascii=False) JSON डाटालाई "${suggestedImportJsonFilename}" नामको सिधै डाउनलोड गर्न मिल्ने .json फाइल (वा एउटै पूर्ण \`\`\`json कोड ब्लकमा) दिनुहोस्।`
-        : '६. टोकन बचत ढाँचा: "dafaSummaries" का प्रत्येक रेकर्डमा तलको नमूना अनुसार केवल "docId", "sectionId", "summaryNepali" र "keyObligations" मात्र राख्नुहोस् (प्रत्येक वस्तुमा लामो pdfPath/titleName दोहोर्‍याउनु पर्दैन — पोर्टलले docId बाट स्वतः मिलाउँछ)।',
+        : '६. टोकन बचत ढाँचा: "dafaSummaries" का प्रत्येक रेकर्डमा तलको नमूना अनुसार "docId", "sectionId", "summaryNepali", "keyObligations" र उपदफाका लागि "updafaSummary" / "updafaItems" राख्नुहोस् (प्रत्येक वस्तुमा लामो pdfPath/titleName दोहोर्‍याउनु पर्दैन — पोर्टलले docId बाट स्वतः मिलाउँछ)।',
       ...(importIncludeSubclauses
         ? [
-            '७. दफा र उपदफा दुवैको अनिवार्य सारांश: प्रत्येक दफा/धाराको "summaryNepali" र PDF सारांशको "importantSections[].summary" भित्र मूल व्यवस्थासँगै त्यस दफामा रहेका सबै उपदफा (१), (२), (३)..., खण्ड (क), (ख)... तथा परन्तुक (Proviso) लाई छुट्टाछुट्टै लाइनमा (\\n• उपदफा (१): ..., \\n• उपदफा (२): ...) स्पष्ट खुलाएर लेख्नुहोस्। कुनै पनि उपदफा नछोड्नुहोस्।',
+            '७. दफा र उपदफा दुवैको अनिवार्य सारांश: प्रत्येक दफा/धारामा "summaryNepali" सँगै छुट्टै "updafaSummary" र "updafaItems" एरे (उपदफा (१), (२), (३)... वा खण्ड (क), (ख)... यदि दफामा उपदफा छैन भने "यस दफामा छुट्टै उपदफा छैन — एकल प्रावधान।" उल्लेख गरी) अनिवार्य लेख्नुहोस्, ताकि Turso मा PDF सारांश, दफा सारांश र उपदफा सारांश तीनवटै पूरा होस्।',
           ]
         : []),
     ];
@@ -885,7 +985,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         for (const item of parsedRaw) {
           if (item && typeof item === 'object') {
             if ('overview' in item || 'keyPoints' in item) rawPdfs.push(item);
-            else if ('summaryNepali' in item || 'summary' in item) rawDafas.push(item);
+            else if (
+              'summaryNepali' in item ||
+              'summary' in item ||
+              'updafaSummary' in item ||
+              'updafa_summary' in item ||
+              'updafaItems' in item ||
+              'updafa_items' in item
+            ) {
+              rawDafas.push(item);
+            }
           }
         }
       } else if (parsedRaw && typeof parsedRaw === 'object') {
@@ -893,9 +1002,20 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         else if (Array.isArray(parsedRaw.pdf_summaries)) rawPdfs = parsedRaw.pdf_summaries;
         if (Array.isArray(parsedRaw.dafaSummaries)) rawDafas = parsedRaw.dafaSummaries;
         else if (Array.isArray(parsedRaw.dafa_summaries)) rawDafas = parsedRaw.dafa_summaries;
+        else if (Array.isArray(parsedRaw.updafaSummaries)) rawDafas = parsedRaw.updafaSummaries;
+        else if (Array.isArray(parsedRaw.updafa_summaries)) rawDafas = parsedRaw.updafa_summaries;
         if (rawPdfs.length === 0 && rawDafas.length === 0) {
           if ('overview' in parsedRaw || 'keyPoints' in parsedRaw) rawPdfs = [parsedRaw];
-          else if ('summaryNepali' in parsedRaw || 'summary' in parsedRaw) rawDafas = [parsedRaw];
+          else if (
+            'summaryNepali' in parsedRaw ||
+            'summary' in parsedRaw ||
+            'updafaSummary' in parsedRaw ||
+            'updafa_summary' in parsedRaw ||
+            'updafaItems' in parsedRaw ||
+            'updafa_items' in parsedRaw
+          ) {
+            rawDafas = [parsedRaw];
+          }
         }
       }
 
@@ -1076,10 +1196,25 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           continue;
         }
 
-        if (importSkipCachedDafas && hasCleanDafaSummary(docId, matchedRow)) {
+        const existingRec = mergedExistingDafaMap.get(docId);
+        const incomingHasUpdafa = Boolean(
+          String(d.updafaSummary || d.updafa_summary || '').trim() ||
+            (Array.isArray(d.updafaItems) && d.updafaItems.length > 0) ||
+            (Array.isArray(d.updafa_items) && d.updafa_items.length > 0)
+        );
+        if (
+          importSkipCachedDafas &&
+          hasCleanDafaSummary(docId, matchedRow) &&
+          (!incomingHasUpdafa || hasCleanUpdafaOnly(docId, matchedRow))
+        ) {
           skippedAlreadySaved++;
           continue;
         }
+
+        const rawIncomingDafaText = String(d.summaryNepali || d.summary || '').trim();
+        const rawIncomingObligations = Array.isArray(d.keyObligations)
+          ? d.keyObligations.map((x: any) => String(x || ''))
+          : [];
 
         const sanitizedDafa = sanitizeDafaSummaryItem<DafaSummaryItem>({
           docId: String(docId),
@@ -1100,14 +1235,23 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           recordType: String(matchedRow?.type || d.recordType || 'दफा'),
           anusuchiId: String(matchedRow?.anusuchi_id || d.anusuchiId || ''),
           anusuchiTitle: String(matchedRow?.anusuchi_title || d.anusuchiTitle || ''),
-          summaryNepali: String(d.summaryNepali || d.summary || ''),
-          keyObligations: Array.isArray(d.keyObligations)
-            ? d.keyObligations.map((x: any) => String(x || ''))
-            : [],
+          summaryNepali: rawIncomingDafaText || existingRec?.summaryNepali || '',
+          keyObligations:
+            rawIncomingObligations.length > 0
+              ? rawIncomingObligations
+              : existingRec?.keyObligations || [],
+          updafaSummary: String(
+            d.updafaSummary || d.updafa_summary || existingRec?.updafaSummary || ''
+          ),
+          updafaItems: Array.isArray(d.updafaItems || d.updafa_items)
+            ? d.updafaItems || d.updafa_items
+            : existingRec?.updafaItems || [],
           modelUsed: String(d.modelUsed || 'external-ai'),
         });
 
-        if (isDirtyOrIncompleteDafaRecord(sanitizedDafa)) {
+        const dafaCleanOk = !isDirtyOrIncompleteDafaRecord(sanitizedDafa);
+        const updafaCleanOk = hasCleanUpdafaSummary(sanitizedDafa);
+        if (!dafaCleanOk && !updafaCleanOk) {
           skippedInvalid++;
           continue;
         }
@@ -1118,9 +1262,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         const savedDafas = await saveDafaSummariesAcrossFoldersToTurso({
           items: dafaItemsToSave,
           allRows: activeAllRows,
-          existingMap: rawFirestoreDafaMap,
+          existingMap: mergedExistingDafaMap,
         });
-        savedDafas.forEach(item => cleanDafaIdsRef.current.add(item.docId));
+        savedDafas.forEach(item => {
+          if (!isDirtyOrIncompleteDafaRecord(item)) cleanDafaIdsRef.current.add(item.docId);
+          if (hasCleanUpdafaSummary(item)) cleanUpdafaIdsRef.current.add(item.docId);
+        });
         onDafasSaved(savedDafas);
         importedDafas = savedDafas.length;
       }
@@ -1209,7 +1356,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   }, [cachedDafaSummaries, dafaMetaByDocId]);
 
   const filteredBrowsePdfs = useMemo(() => {
-    const q = searchTerm.trim();
+    const q = submittedSearchTerm.trim();
     const sorted = [...cachedPdfSummaries].sort((a, b) =>
       compareNumericPrefixes(a.pdfName, b.pdfName)
     );
@@ -1226,10 +1373,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         q
       )
     );
-  }, [cachedPdfSummaries, searchTerm]);
+  }, [cachedPdfSummaries, submittedSearchTerm]);
 
   const filteredBrowseDafas = useMemo(() => {
-    const q = searchTerm.trim();
+    const q = submittedSearchTerm.trim();
     const scoped =
       browsePdfFilter === 'all'
         ? sortedCachedDafas
@@ -1244,6 +1391,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             d.anusuchiId,
             d.anusuchiTitle,
             d.summaryNepali,
+            d.updafaSummary || '',
+            ...(Array.isArray(d.updafaItems)
+              ? d.updafaItems.map(u => `${u.label || ''} ${u.title || ''} ${u.summaryNepali || ''}`)
+              : []),
             ...(Array.isArray(d.keyObligations) ? d.keyObligations : []),
             d.pdfName,
           ].join(' '),
@@ -1251,7 +1402,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         )
       )
       .slice(0, 200);
-  }, [sortedCachedDafas, searchTerm, browsePdfFilter]);
+  }, [sortedCachedDafas, submittedSearchTerm, browsePdfFilter]);
 
   if (!isOpen) return null;
 
@@ -1623,9 +1774,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           const saved = await saveDafaSummariesAcrossFoldersToTurso({
             items,
             allRows,
-            existingMap: rawFirestoreDafaMap,
+            existingMap: mergedExistingDafaMap,
           });
-          saved.forEach(s => cleanDafaIdsRef.current.add(s.docId));
+          saved.forEach(s => {
+            if (!isDirtyOrIncompleteDafaRecord(s)) cleanDafaIdsRef.current.add(s.docId);
+            if (hasCleanUpdafaSummary(s)) cleanUpdafaIdsRef.current.add(s.docId);
+          });
           onDafasSaved(saved);
           savedDafasCount += items.length;
           setProgressCurrent(savedDafasCount);
@@ -1738,6 +1892,272 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     };
   };
 
+  const runBatchUpdafaInternal = async (
+    manageRunningState: boolean
+  ): Promise<{ stopped: boolean; hardStopped: boolean; savedCount: number; failedCount: number }> => {
+    const byPdf = new Map<string, { docId: string; row: LegalRow; indexInPdf: number; totalInPdf: number }[]>();
+    const totalPerPdf = new Map<string, number>();
+    let totalToProcess = 0;
+
+    const rowsByPdfSorted = new Map<string, LegalRow[]>();
+    targetRows.forEach(row => {
+      if (!rowsByPdfSorted.has(row.pdf_path)) rowsByPdfSorted.set(row.pdf_path, []);
+      rowsByPdfSorted.get(row.pdf_path)!.push(row);
+    });
+
+    for (const [pdfPath, list] of rowsByPdfSorted.entries()) {
+      const sortedList = [...list].sort(
+        (a, b) => (a.order_index ?? Number.MAX_SAFE_INTEGER) - (b.order_index ?? Number.MAX_SAFE_INTEGER)
+      );
+      const totalInPdf = sortedList.length;
+      totalPerPdf.set(pdfPath, totalInPdf);
+
+      sortedList.forEach((row, idx) => {
+        const docId = buildDafaSummaryDocId(row);
+        if (skipCachedRef.current && (hasCleanUpdafaOnly(docId, row) || cleanUpdafaIdsRef.current.has(docId))) return;
+        if (!byPdf.has(pdfPath)) byPdf.set(pdfPath, []);
+        byPdf.get(pdfPath)!.push({
+          docId,
+          row,
+          indexInPdf: idx + 1,
+          totalInPdf,
+        });
+        totalToProcess++;
+      });
+    }
+
+    if (totalToProcess === 0) {
+      setStatusText('छानिएका सबै दफाहरूको सफा उपदफा सारांश पहिले नै उपलब्ध छन्!');
+      appendBatchLog('छानिएका सबै उपदफा सारांश पहिले नै अपडेट छन्।', 'success');
+      return { stopped: false, hardStopped: false, savedCount: 0, failedCount: 0 };
+    }
+
+    if (manageRunningState) {
+      stopFlagRef.current = false;
+      setRunning(true);
+      setRunningKind('updafa');
+      setBatchLogs([]);
+    }
+    setProgressCurrent(0);
+    setProgressTotal(totalToProcess);
+
+    let savedUpdafasCount = 0;
+    let failedBatches = 0;
+    let hardStopped = false;
+    const BATCH_SIZE = 5;
+    const interDelayMs = (poolKeysCount ?? 1) >= 3 ? 150 : 400;
+
+    type UpdafaQueueEntry = { docId: string; row: LegalRow; indexInPdf: number; totalInPdf: number };
+
+    const processUpdafaChunk = async (
+      pdfPath: string,
+      pdfFile: string,
+      pdfTotal: number,
+      rawChunk: UpdafaQueueEntry[],
+      useFastFallback: boolean,
+      splitDepth: number
+    ): Promise<void> => {
+      const chunk = skipCachedRef.current
+        ? rawChunk.filter(entry => !cleanUpdafaIdsRef.current.has(entry.docId))
+        : rawChunk;
+      if (stopFlagRef.current || hardStopped || chunk.length === 0) return;
+
+      const startPos = chunk[0].indexInPdf;
+      const endPos = chunk[chunk.length - 1].indexInPdf;
+      const rangeLabel = startPos === endPos ? `उपदफा ${startPos}/${pdfTotal}` : `उपदफा ${startPos}–${endPos}/${pdfTotal}`;
+      let rateLimitRetries = 0;
+
+      while (!stopFlagRef.current && !hardStopped) {
+        setStatusText(
+          `${rangeLabel} (सेभ ${toDevaNum(savedUpdafasCount)} / ${toDevaNum(totalToProcess)}${
+            useFastFallback ? ' • फास्ट मोड' : ''
+          }): ${pdfFile}`
+        );
+
+        try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (currentUser) {
+            const idToken = await currentUser.getIdToken();
+            if (idToken) headers.Authorization = `Bearer ${idToken}`;
+          }
+          const { ok: httpOk, status, data } = await safeFetchJson('/api/gemini/summarize-dafas', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              pdfPath,
+              items: chunk.map(e => ({ docId: e.docId, row: e.row })),
+              useFastFallback,
+              mode: 'updafa',
+            }),
+          });
+
+          if (!httpOk || !data.success || !Array.isArray(data.results)) {
+            const effectiveStatus = data?.upstreamStatus ?? status;
+
+            if (effectiveStatus === 429 && rateLimitRetries < 3) {
+              rateLimitRetries++;
+              appendBatchLog(
+                `${rangeLabel}: सबै Gemini Key अस्थायी कोटा सीमामा पुगे — पुनः प्रयास (${rateLimitRetries}/3)`,
+                'warn'
+              );
+              const resumed = await waitWithStop(
+                14,
+                `कोटा सीमा (429) — स्वतः पुनः प्रयास (${toDevaNum(rateLimitRetries)}/३)`
+              );
+              if (!resumed) return;
+              continue;
+            }
+
+            if (effectiveStatus === 503 || effectiveStatus === 504 || effectiveStatus === 500) {
+              const reason =
+                effectiveStatus === 504
+                  ? 'Gemini अनुरोध समय सीमा (504 Timeout) नाघ्यो'
+                  : 'Gemini सर्भरमा अस्थायी चाप (503/500) छ';
+
+              if (chunk.length > 1) {
+                const mid = Math.ceil(chunk.length / 2);
+                appendBatchLog(
+                  `${rangeLabel}: ${reason} — सानो समूह (${mid} + ${chunk.length - mid}) मा बाँडेर पुनः प्रयास हुँदैछ`,
+                  'warn'
+                );
+                await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, chunk.slice(0, mid), true, splitDepth + 1);
+                if (!stopFlagRef.current && !hardStopped) {
+                  await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, chunk.slice(mid), true, splitDepth + 1);
+                }
+                return;
+              }
+
+              if (!useFastFallback) {
+                appendBatchLog(
+                  `${rangeLabel}: ${reason} — छिटो मोडबाट पुनः प्रयास हुँदैछ`,
+                  'warn'
+                );
+                const resumed = await waitWithStop(2, 'छिटो मोडमा पुनः प्रयास');
+                if (!resumed) return;
+                await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, chunk, true, splitDepth);
+                return;
+              }
+
+              if (rateLimitRetries < 2) {
+                rateLimitRetries++;
+                appendBatchLog(`${rangeLabel}: ${reason} — पुनः प्रयास (${rateLimitRetries}/2)`, 'warn');
+                const resumed = await waitWithStop(8, `${reason} — पुनः प्रयास`);
+                if (!resumed) return;
+                continue;
+              }
+            }
+
+            failedBatches++;
+            setBatchError(`${pdfFile}: ${data.error || 'उपदफा सारांश असफल'}`);
+            appendBatchLog(`${rangeLabel} छोडियो (${data.error || 'त्रुटि'})`, 'error');
+            if (effectiveStatus === 403) {
+              hardStopped = true;
+            }
+            return;
+          }
+
+          const items: DafaSummaryItem[] = data.results;
+          const gotIds = new Set(items.map(it => it.docId));
+          const saved = await saveDafaSummariesAcrossFoldersToTurso({
+            items,
+            allRows,
+            existingMap: mergedExistingDafaMap,
+          });
+          saved.forEach(s => {
+            if (hasCleanUpdafaSummary(s)) cleanUpdafaIdsRef.current.add(s.docId);
+          });
+          onDafasSaved(saved);
+          savedUpdafasCount += items.length;
+          setProgressCurrent(savedUpdafasCount);
+
+          chunk.forEach(entry => {
+            if (gotIds.has(entry.docId)) {
+              const label = entry.row.section_id || entry.row.anusuchi_id || '';
+              const title = entry.row.title_name || entry.row.anusuchi_title || '';
+              appendBatchLog(
+                `updafa ${entry.indexInPdf}/${entry.totalInPdf} • ${label} ${title}`.trim(),
+                'success'
+              );
+            }
+          });
+
+          const missingEntries = chunk.filter(entry => !gotIds.has(entry.docId));
+          if (missingEntries.length > 0 && !stopFlagRef.current && !hardStopped) {
+            await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, missingEntries, true, splitDepth + 1);
+          }
+          return;
+        } catch (err: any) {
+          const msg = String(err?.message || '');
+          const isTransientProxy =
+            msg.includes('HTML') ||
+            msg.includes('Timeout') ||
+            msg.includes('खाली जवाफ') ||
+            msg.toLowerCase().includes('fetch');
+
+          if (isTransientProxy && chunk.length > 1) {
+            const mid = Math.ceil(chunk.length / 2);
+            await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, chunk.slice(0, mid), true, splitDepth + 1);
+            if (!stopFlagRef.current && !hardStopped) {
+              await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, chunk.slice(mid), true, splitDepth + 1);
+            }
+            return;
+          }
+
+          if (isTransientProxy && !useFastFallback) {
+            const resumed = await waitWithStop(3, 'छिटो मोडमा पुनः प्रयास');
+            if (!resumed) return;
+            await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, chunk, true, splitDepth);
+            return;
+          }
+
+          failedBatches++;
+          setBatchError(msg || 'नेटवर्क त्रुटि');
+          appendBatchLog(`${rangeLabel} अवरुद्ध (${msg || 'त्रुटि'})`, 'error');
+          return;
+        }
+      }
+    };
+
+    outerLoop: for (const [pdfPath, entries] of byPdf.entries()) {
+      const pdfFile = pdfPath.split('/').pop() || pdfPath;
+      const pdfTotal = totalPerPdf.get(pdfPath) || entries.length;
+      const firstPos = entries[0]?.indexInPdf ?? 1;
+      appendBatchLog(
+        `उपदफा सारांश ${firstPos}/${pdfTotal} बाट सुरु हुँदैछ (${pdfFile})`,
+        'info'
+      );
+
+      for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+        if (stopFlagRef.current || hardStopped) break outerLoop;
+        const slice = entries.slice(i, i + BATCH_SIZE);
+        await processUpdafaChunk(pdfPath, pdfFile, pdfTotal, slice, false, 0);
+        await refreshPoolStatus();
+        await new Promise(r => setTimeout(r, interDelayMs));
+      }
+    }
+
+    if (manageRunningState) {
+      setRunning(false);
+      setRunningKind(null);
+      if (!stopFlagRef.current) {
+        if (savedUpdafasCount > 0 && failedBatches === 0) {
+          setStatusText(`सफलतापूर्वक ${toDevaNum(savedUpdafasCount)} उपदफा सारांश Turso मास्टर स्टोरमा सेभ गरियो!`);
+        } else if (savedUpdafasCount > 0) {
+          setStatusText(`${toDevaNum(savedUpdafasCount)} उपदफा सारांश सेभ भयो, तर केही ब्याच असफल भए।`);
+        } else {
+          setStatusText('उपदफा सारांश प्रक्रिया असफल भयो — तलको त्रुटि विवरण हेर्नुहोस्।');
+        }
+      }
+    }
+
+    return {
+      stopped: stopFlagRef.current,
+      hardStopped,
+      savedCount: savedUpdafasCount,
+      failedCount: failedBatches,
+    };
+  };
+
   const handleRunBatchPdfSummaries = async () => {
     setBatchError('');
     if (skipCached && pendingBatchDocs.length === 0) {
@@ -1774,6 +2194,25 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       return;
     }
     await runBatchDafaInternal(true);
+  };
+
+  const handleRunBatchUpdafaSummaries = async () => {
+    setBatchError('');
+    if (skipCached && pendingBatchUpdafaRows.length === 0) {
+      setStatusText(
+        'छानिएका सबै दफाहरूको सफा उपदफा सारांश पहिले नै सुरक्षित छन् — "पहिले नै तयार भएका छोड्नुहोस्" सक्रिय भएकाले पुनः बनाइएन ✅'
+      );
+      return;
+    }
+    await refreshPoolStatus();
+    const ok = await ensureSignedIn();
+    if (!ok) {
+      setBatchError(
+        'Turso मास्टर स्टोरमा सेभ गर्ने अनुमति प्रमाणित Owner वा Admin लाई मात्र छ।'
+      );
+      return;
+    }
+    await runBatchUpdafaInternal(true);
   };
 
   const handleSyncVerifiedRepairsToFirestore = async () => {
@@ -1832,7 +2271,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           setStatusText(
             `दफा सारांश Turso मा अपडेट हुँदैछ (${toDevaNum(i + slice.length)}/${toDevaNum(dafasToSync.length)})`
           );
-          const saved = await saveDafaSummariesBatchToTurso(slice, rawFirestoreDafaMap);
+          const saved = await saveDafaSummariesBatchToTurso(slice, mergedExistingDafaMap);
           onDafasSaved(saved);
           synced += saved.length;
           setProgressCurrent(synced);
@@ -1856,9 +2295,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
 
   const handleRunAllSummaries = async () => {
     setBatchError('');
-    if (skipCached && pendingBatchDocs.length === 0 && pendingBatchRows.length === 0) {
+    if (
+      skipCached &&
+      pendingBatchDocs.length === 0 &&
+      pendingBatchRows.length === 0 &&
+      pendingBatchUpdafaRows.length === 0
+    ) {
       setStatusText(
-        'छानिएका सबै PDF र दफा सारांशहरू पहिले नै Turso मास्टर स्टोरमा सुरक्षित छन् — "पहिले नै तयार भएका छोड्नुहोस्" सक्रिय भएकाले पुनः बनाइएन ✅'
+        'छानिएका सबै PDF, दफा र उपदफा सारांशहरू पहिले नै Turso मास्टर स्टोरमा सुरक्षित छन् — "पहिले नै तयार भएका छोड्नुहोस्" सक्रिय भएकाले पुनः बनाइएन ✅'
       );
       return;
     }
@@ -1878,30 +2322,34 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
 
     const pdfRes = await runBatchPdfInternal(false);
     let dafaRes = { stopped: false, hardStopped: false, savedCount: 0, failedCount: 0 };
+    let updafaRes = { stopped: false, hardStopped: false, savedCount: 0, failedCount: 0 };
 
     if (!pdfRes.stopped && !pdfRes.hardStopped) {
       dafaRes = await runBatchDafaInternal(false);
+    }
+    if (!pdfRes.stopped && !pdfRes.hardStopped && !dafaRes.stopped && !dafaRes.hardStopped) {
+      updafaRes = await runBatchUpdafaInternal(false);
     }
 
     setRunning(false);
     setRunningKind(null);
 
     if (!stopFlagRef.current) {
-      const totalSaved = pdfRes.savedCount + dafaRes.savedCount;
-      if (pdfRes.hardStopped || dafaRes.hardStopped) {
+      const totalSaved = pdfRes.savedCount + dafaRes.savedCount + updafaRes.savedCount;
+      if (pdfRes.hardStopped || dafaRes.hardStopped || updafaRes.hardStopped) {
         setStatusText(
-          `प्रक्रिया आंशिक रूपमा रोकियो (${toDevaNum(pdfRes.savedCount)} PDF र ${toDevaNum(
+          `प्रक्रिया आंशिक रूपमा रोकियो (${toDevaNum(pdfRes.savedCount)} PDF, ${toDevaNum(
             dafaRes.savedCount
-          )} दफा सेभ भयो)। बाँकी पछि निरन्तर गर्न सकिन्छ।`
+          )} दफा र ${toDevaNum(updafaRes.savedCount)} उपदफा सेभ भयो)। बाँकी पछि निरन्तर गर्न सकिन्छ।`
         );
       } else if (totalSaved > 0) {
         setStatusText(
-          `सबै सारांश पूरा भयो! ${toDevaNum(pdfRes.savedCount)} PDF र ${toDevaNum(
+          `सबै सारांश पूरा भयो! ${toDevaNum(pdfRes.savedCount)} PDF, ${toDevaNum(
             dafaRes.savedCount
-          )} दफा सारांश Turso मास्टर स्टोरमा सेभ गरियो।`
+          )} दफा र ${toDevaNum(updafaRes.savedCount)} उपदफा सारांश Turso मास्टर स्टोरमा सेभ गरियो।`
         );
-      } else if (pdfRes.failedCount === 0 && dafaRes.failedCount === 0) {
-        setStatusText('छानिएका सबै PDF र दफा सारांशहरू पहिले नै Turso मास्टर स्टोरमा सुरक्षित छन्!');
+      } else if (pdfRes.failedCount === 0 && dafaRes.failedCount === 0 && updafaRes.failedCount === 0) {
+        setStatusText('छानिएका सबै PDF, दफा र उपदफा सारांशहरू पहिले नै Turso मास्टर स्टोरमा सुरक्षित छन्!');
       } else {
         setStatusText('सारांश प्रक्रिया असफल भयो — तलको त्रुटि विवरण हेर्नुहोस्।');
       }
@@ -1993,30 +2441,122 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
 
         {/* Live Store Stats Bar */}
         <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 space-y-1.5 text-[11px]">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            <div className="bg-white rounded-lg border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold text-slate-500 truncate">सफा PDF सारांश</div>
-                <div className="text-xs sm:text-sm font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
-                  {toDevaNum(portalCoverage.totalPdfReadyDocs)} / {toDevaNum(uniqueDocs.length)} PDF
-                </div>
-              </div>
-              <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
-            </div>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+            {(() => {
+              const allPdfsComplete =
+                uniqueDocs.length > 0 && portalCoverage.totalPdfReadyDocs >= uniqueDocs.length;
+              const allDafasComplete =
+                allRows.length > 0 && portalCoverage.totalCleanDafas >= allRows.length;
+              const allUpdafasComplete =
+                allRows.length > 0 && portalCoverage.totalPendingUpdafas === 0;
+              return (
+                <>
+                  <div
+                    className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 ${
+                      allPdfsComplete
+                        ? 'bg-emerald-50/70 border-emerald-300'
+                        : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[10px] font-bold truncate flex items-center gap-1 ${
+                          allPdfsComplete ? 'text-emerald-800' : 'text-slate-500'
+                        }`}
+                      >
+                        <span>PDF सारांश</span>
+                        {allPdfsComplete && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                      </div>
+                      <div
+                        className={`text-xs sm:text-sm font-extrabold tabular-nums whitespace-nowrap ${
+                          allPdfsComplete ? 'text-emerald-900' : 'text-slate-900'
+                        }`}
+                      >
+                        {toDevaNum(portalCoverage.totalPdfReadyDocs)} / {toDevaNum(uniqueDocs.length)} PDF
+                      </div>
+                    </div>
+                    {allPdfsComplete ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
+                    )}
+                  </div>
 
-            <div className="bg-white rounded-lg border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] font-bold text-slate-500 truncate">सफा दफा/अनुसूची सारांश</div>
-                <div className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">
-                  {toDevaNum(portalCoverage.totalCleanDafas)} / {toDevaNum(allRows.length)}
-                </div>
-              </div>
-              <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
-            </div>
+                  <div
+                    className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 ${
+                      allDafasComplete
+                        ? 'bg-emerald-50/70 border-emerald-300'
+                        : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[10px] font-bold truncate flex items-center gap-1 ${
+                          allDafasComplete ? 'text-emerald-800' : 'text-slate-500'
+                        }`}
+                      >
+                        <span>दफा/अनुसूची सारांश</span>
+                        {allDafasComplete && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                      </div>
+                      <div className="text-xs sm:text-sm font-extrabold text-emerald-800 tabular-nums whitespace-nowrap">
+                        {toDevaNum(portalCoverage.totalCleanDafas)} / {toDevaNum(allRows.length)}
+                        {portalCoverage.totalPendingDafas > 0 && (
+                          <span className="ml-1 text-[10px] font-bold text-amber-700">
+                            (बाँकी {toDevaNum(portalCoverage.totalPendingDafas)})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {allDafasComplete ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                  </div>
+
+                  <div
+                    className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 ${
+                      allUpdafasComplete
+                        ? 'bg-emerald-50/70 border-emerald-300'
+                        : 'bg-white border-purple-200'
+                    }`}
+                    title={
+                      portalCoverage.totalDetectedUpdafas > 0
+                        ? `PDF हरूबाट निकालिएका वास्तविक उपदफा: कुल ${toDevaNum(portalCoverage.totalDetectedUpdafas)} (भयो ${toDevaNum(portalCoverage.totalCompletedDetectedUpdafas)}, बाँकी ${toDevaNum(portalCoverage.totalPendingDetectedUpdafas)})`
+                        : 'उपदफा सारांश स्थिति'
+                    }
+                  >
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[10px] font-bold truncate flex items-center gap-1 ${
+                          allUpdafasComplete ? 'text-emerald-800' : 'text-purple-700'
+                        }`}
+                      >
+                        <span>उपदफा सारांश</span>
+                        {allUpdafasComplete && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                      </div>
+                      <div className="text-[11px] sm:text-xs font-extrabold text-purple-900 tabular-nums whitespace-nowrap">
+                        भयो {toDevaNum(portalCoverage.totalCleanUpdafas)} · बाँकी {toDevaNum(portalCoverage.totalPendingUpdafas)}
+                      </div>
+                      {portalCoverage.totalDetectedUpdafas > 0 && (
+                        <div className="text-[9.5px] font-semibold text-purple-700 tabular-nums truncate">
+                          PDF मा {toDevaNum(portalCoverage.totalDetectedUpdafas)}: भयो {toDevaNum(portalCoverage.totalCompletedDetectedUpdafas)} · बाँकी {toDevaNum(portalCoverage.totalPendingDetectedUpdafas)}
+                        </div>
+                      )}
+                    </div>
+                    {allUpdafasComplete ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="bg-emerald-50/70 rounded-lg border border-emerald-200 px-2.5 py-1.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold text-emerald-800 truncate">पूर्ण सारांश तयार ✅</div>
+                <div className="text-[10px] font-bold text-emerald-800 truncate">पूर्ण सारांश (३ चरण) ✅</div>
                 <div className="text-xs sm:text-sm font-extrabold text-emerald-900 tabular-nums whitespace-nowrap">
                   {toDevaNum(portalCoverage.totalCompleteDocs)}/{toDevaNum(portalCoverage.totalDocs)} PDF ·{' '}
                   {toDevaNum(portalCoverage.totalCompleteFolders)}/{toDevaNum(portalCoverage.totalFolders)} फोल्डर
@@ -2025,16 +2565,44 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             </div>
 
-            <div className="bg-white rounded-lg border border-slate-200 px-2 py-1.5 flex items-center justify-between gap-1.5">
+            <div className="bg-white rounded-lg border border-slate-200 px-2 py-1.5 flex flex-wrap items-center justify-between gap-1">
+              {onScanUpdafaInventory && (
+                <button
+                  type="button"
+                  disabled={scanningUpdafaInventory || running}
+                  onClick={async () => {
+                    setStatusText('सबै PDF बाट वास्तविक उपदफा (१)(२)... संख्या निकालिँदैछ...');
+                    const res = await onScanUpdafaInventory({ includeOcrWithAi: false });
+                    if (res?.ok) {
+                      setStatusText(
+                        `उपदफा गणना पूरा ✅: ${toDevaNum(res.totalDetectedUpdafas || 0)} उपदफा पत्ता लागे`
+                      );
+                    } else {
+                      setStatusText(res?.error || 'उपदफा गणना गर्दा समस्या आयो');
+                    }
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-bold text-[10.5px] cursor-pointer"
+                  title="सबै PDF भित्र वास्तविक उपदफा (१), (२), (३)... कति छन् स्क्यान गरी Turso मा सेभ गर्नुहोस्"
+                >
+                  <Search className={`w-3 h-3 ${scanningUpdafaInventory ? 'animate-pulse' : ''}`} />
+                  <span>
+                    {scanningUpdafaInventory
+                      ? 'उपदफा निकालिँदै...'
+                      : portalCoverage.totalDetectedUpdafas > 0
+                        ? `उपदफा पुनः निकाल्नुहोस् (${toDevaNum(portalCoverage.totalDetectedUpdafas)})`
+                        : 'पहिले उपदफा संख्या निकाल्नुहोस्'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={async () => {
-                  setStatusText('Turso + GitHub बाट सबै ताजा PDF र दफा सारांश रिकभर हुँदैछ...');
+                  setStatusText('Turso + GitHub बाट सबै ताजा PDF, दफा र उपदफा सारांश रिकभर हुँदैछ...');
                   await onRefreshStore(true);
                   setStatusText('Turso + GitHub बाट ताजा सारांश सफलतापूर्वक रिकभर/लोड गरियो ✅');
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer"
-                title="Turso + GitHub बाट ताजा PDF र दफा सारांश रिकभर गर्नुहोस्"
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[10.5px] cursor-pointer"
+                title="Turso + GitHub बाट ताजा सारांश रिकभर गर्नुहोस्"
               >
                 <RefreshCw className="w-3 h-3" />
                 <span>रिकभर</span>
@@ -2042,16 +2610,32 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               <button
                 type="button"
                 onClick={handleExportMasterBackup}
-                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-bold text-[10.5px] cursor-pointer"
                 title="सुरक्षित राख्नका लागि पूरा Master JSON डाउनलोड गर्नुहोस्"
               >
                 <Download className="w-3 h-3" />
                 <span>JSON</span>
               </button>
+              {onScanUpdafaInventory && portalCoverage.ocrNeededDocsCount > 0 && (
+                <button
+                  type="button"
+                  disabled={scanningUpdafaInventory || running}
+                  onClick={async () => {
+                    setStatusText('स्क्यान गरिएका छवि PDF हरूमा Gemini AI OCR बाट उपदफा निकालिँदैछ...');
+                    await onScanUpdafaInventory({ includeOcrWithAi: true });
+                    setStatusText('AI OCR उपदफा गणना पूरा भयो ✅');
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] cursor-pointer"
+                  title="Text निकाल्न नसकिएका छवि PDF हरूमा Gemini AI OCR चलाउनुहोस्"
+                >
+                  <Sparkles className="w-2.5 h-2.5" />
+                  <span>+ AI OCR ({toDevaNum(portalCoverage.ocrNeededDocsCount)} स्क्यान PDF)</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Per-folder quick completion strip with green ticks */}
+          {/* Per-folder quick completion strip with independent PDF✓ / Dafa✓ green ticks + Updafa done/remaining */}
           <div className="flex flex-wrap items-center gap-1 text-[10px]">
             <span className="font-bold text-slate-600 mr-0.5">फोल्डर स्थिति:</span>
             {uniqueFolders.map(folderName => {
@@ -2059,26 +2643,34 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               const complete = fStat?.completeDocs || 0;
               const total = fStat?.totalDocs || 0;
               const isDone = Boolean(fStat?.isFolderComplete);
+              const isPdfDone = Boolean(fStat?.isPdfFolderComplete);
+              const isDafaDone = Boolean(fStat?.isDafaFolderComplete);
               const shortTitle = folderName.split(' ').slice(0, 2).join(' ');
               return (
                 <span
                   key={folderName}
-                  title={`${folderName}: ${toDevaNum(complete)}/${toDevaNum(total)} PDF पूरा (${toDevaNum(fStat?.cleanDafas || 0)}/${toDevaNum(fStat?.totalRows || 0)} दफा)`}
+                  title={`${folderName}: PDF ${toDevaNum(fStat?.pdfReadyDocs || 0)}/${toDevaNum(total)} · दफा ${toDevaNum(fStat?.cleanDafas || 0)}/${toDevaNum(fStat?.totalRows || 0)} · उपदफा भयो ${toDevaNum(fStat?.cleanUpdafas || 0)} / बाँकी ${toDevaNum(fStat?.pendingUpdafas || 0)}${fStat?.detectedUpdafas ? ` (PDF मा ${toDevaNum(fStat.detectedUpdafas)}: भयो ${toDevaNum(fStat.completedDetectedUpdafas)} / बाँकी ${toDevaNum(fStat.pendingDetectedUpdafas)})` : ''}`}
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold ${
                     isDone
                       ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : isPdfDone || isDafaDone
+                      ? 'bg-emerald-50/70 text-emerald-900 border-emerald-200'
                       : complete > 0
-                      ? 'bg-white text-slate-800 border-emerald-200'
+                      ? 'bg-amber-50 text-amber-900 border-amber-200'
                       : 'bg-white text-slate-500 border-slate-200'
                   }`}
                 >
-                  {isDone && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />}
-                  {!isDone && complete > 0 && (
-                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
+                  {(isDone || isPdfDone || isDafaDone) && (
+                    <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
                   )}
                   <span>{shortTitle}</span>
+                  {!isDone && (isPdfDone || isDafaDone) && (
+                    <span className="text-[9px] font-bold text-emerald-700">
+                      {[isPdfDone ? 'PDF✓' : '', isDafaDone ? 'दफा✓' : ''].filter(Boolean).join(' ')}
+                    </span>
+                  )}
                   <span className="font-mono text-[9.5px] opacity-85">
-                    ({toDevaNum(complete)}/{toDevaNum(total)})
+                    ({toDevaNum(fStat?.cleanUpdafas || 0)}/{toDevaNum(fStat?.pendingUpdafas || 0)} बाँकी)
                   </span>
                 </span>
               );
@@ -2132,22 +2724,63 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                   <Sparkles className="w-4 h-4 text-purple-600" />
                   <span>बाह्य AI (ChatGPT, Claude, DeepSeek) मास्टर प्रम्प्ट तथा JSON ब्याच इम्पोर्ट</span>
                 </div>
-                {selectedImportDoc && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span
-                      className={`px-2 py-0.5 rounded-md font-bold ${
-                        importDocHasCleanPdfSummary
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      PDF सारांश: {importDocHasCleanPdfSummary ? 'सेभ छ ✅' : 'बाँकी'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md font-bold bg-indigo-100 text-indigo-800">
-                      दफा: {toDevaNum(importDocCleanDafaCount)} / {toDevaNum(importDocAllRows.length)} सेभ
-                    </span>
-                  </div>
-                )}
+                {selectedImportDoc && (() => {
+                  const selectedCov = importDocStatusByPath.get(selectedImportDoc.path);
+                  const dafaComplete =
+                    importDocAllRows.length > 0 &&
+                    importDocCleanDafaCount >= importDocAllRows.length;
+                  const updafaPendingCount = Math.max(
+                    0,
+                    importDocAllRows.length - importDocCleanUpdafaCount
+                  );
+                  const updafaComplete =
+                    importDocAllRows.length > 0 && updafaPendingCount === 0;
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
+                          importDocHasCleanPdfSummary
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {importDocHasCleanPdfSummary && (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                        )}
+                        <span>PDF सारांश: {importDocHasCleanPdfSummary ? 'तयार ✅' : 'बाँकी'}</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
+                          dafaComplete
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-indigo-100 text-indigo-800'
+                        }`}
+                      >
+                        {dafaComplete && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                        <span>
+                          दफा: {toDevaNum(importDocCleanDafaCount)} / {toDevaNum(importDocAllRows.length)}
+                          {dafaComplete ? ' ✅' : ` (बाँकी ${toDevaNum(Math.max(0, importDocAllRows.length - importDocCleanDafaCount))})`}
+                        </span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
+                          updafaComplete
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-purple-100 text-purple-800'
+                        }`}
+                      >
+                        {updafaComplete && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                        <span>
+                          उपदफा: भयो {toDevaNum(importDocCleanUpdafaCount)} · बाँकी{' '}
+                          {toDevaNum(updafaPendingCount)}
+                          {selectedCov && selectedCov.detectedUpdafas > 0
+                            ? ` [PDF मा ${toDevaNum(selectedCov.detectedUpdafas)}: भयो ${toDevaNum(selectedCov.completedDetectedUpdafas)} · बाँकी ${toDevaNum(selectedCov.pendingDetectedUpdafas)}]`
+                            : ''}
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <p className="text-slate-600 leading-relaxed">
@@ -2206,15 +2839,22 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       >
                         {docsInImportFolder.map(docItem => {
                           const st = importDocStatusByPath.get(docItem.path);
+                          const readyParts: string[] = [];
+                          if (st?.pdfReady) readyParts.push('PDF✓');
+                          if (st?.dafaReady) readyParts.push('दफा✓');
+                          const pendingParts: string[] = [];
+                          if (!st?.pdfReady) pendingParts.push('PDF');
+                          if ((st?.pendingDafas || 0) > 0) pendingParts.push(`${toDevaNum(st?.pendingDafas || 0)} दफा`);
+                          if ((st?.pendingUpdafas || 0) > 0) {
+                            const updLabel =
+                              st && st.detectedUpdafas > 0
+                                ? `उपदफा भयो ${toDevaNum(st.completedDetectedUpdafas)}/बाँकी ${toDevaNum(st.pendingDetectedUpdafas)}`
+                                : `उपदफा भयो ${toDevaNum(st?.cleanUpdafas || 0)}/बाँकी ${toDevaNum(st?.pendingUpdafas || 0)}`;
+                            pendingParts.push(updLabel);
+                          }
                           const statusSuffix = st?.isFullyDone
                             ? '✅ पूरा तयार'
-                            : `बाँकी: ${!st?.pdfReady ? 'PDF' : ''}${
-                                !st?.pdfReady && (st?.pendingDafas || 0) > 0 ? ' + ' : ''
-                              }${
-                                (st?.pendingDafas || 0) > 0
-                                  ? `${toDevaNum(st?.pendingDafas || 0)} दफा`
-                                  : ''
-                              }`;
+                            : `${readyParts.length > 0 ? `${readyParts.join(' ')} · ` : ''}बाँकी: ${pendingParts.join(' + ') || 'बाँकी'}`;
                           return (
                             <option key={docItem.path} value={docItem.path}>
                               {docItem.filename} ({statusSuffix})
@@ -2566,22 +3206,24 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         बाँकी प्रक्रिया हुने:{' '}
                         <strong className="text-emerald-700">
                           {toDevaNum(pendingBatchDocs.length)} PDF
-                        </strong>{' '}
-                        र{' '}
+                        </strong>
+                        ,{' '}
                         <strong className="text-emerald-700">
                           {toDevaNum(pendingBatchRows.length)} दफा
                         </strong>{' '}
+                        र{' '}
+                        <strong className="text-purple-700">
+                          {toDevaNum(pendingBatchUpdafaRows.length)} उपदफा
+                        </strong>{' '}
                         <span className="text-slate-500">
-                          (कुल {toDevaNum(targetDocs.length)} PDF / {toDevaNum(targetRows.length)} दफा मध्ये{' '}
-                          {toDevaNum(targetDocs.length - pendingBatchDocs.length)} PDF र{' '}
-                          {toDevaNum(targetRows.length - pendingBatchRows.length)} दफा पहिले नै तयार भएकाले छोडिनेछन्)
+                          (कुल {toDevaNum(targetDocs.length)} PDF / {toDevaNum(targetRows.length)} दफा-उपदफा मध्ये पूरा भइसकेका छोडिनेछन्)
                         </span>
                       </>
                     ) : (
                       <>
                         पुनः तयार हुने (सबै):{' '}
                         <strong>{toDevaNum(targetDocs.length)} PDF कागजात</strong> र{' '}
-                        <strong>{toDevaNum(targetRows.length)} दफा/धारा/अनुसूची रेकर्डहरू</strong>
+                        <strong>{toDevaNum(targetRows.length)} दफा/उपदफा रेकर्डहरू</strong>
                       </>
                     )}
                   </div>
@@ -2644,26 +3286,32 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       {skipCached
                         ? `बाँकी सारांश एकैपटक बनाउनुहोस् (${toDevaNum(pendingBatchDocs.length)} PDF + ${toDevaNum(
                             pendingBatchRows.length
-                          )} दफा)`
-                        : `सबै सारांश एकैपटक बनाउनुहोस् (PDF + सबै ${toDevaNum(targetRows.length)} दफा)`}
+                          )} दफा + ${toDevaNum(pendingBatchUpdafaRows.length)} उपदफा)`
+                        : `सबै सारांश एकैपटक बनाउनुहोस् (PDF + ${toDevaNum(targetRows.length)} दफा र उपदफा)`}
                     </span>
                   </div>
                   <p className="text-slate-300 text-[11px] leading-relaxed">
-                    पहिले बाँकी सबै PDF को सारांश र लगत्तै सबै बाँकी दफा/अनुसूचीहरूको सारांश स्वतः पालैपालो Turso मास्टर स्टोरमा सेभ गर्छ।
+                    पहिले बाँकी PDF, त्यसपछि दफा/अनुसूची र अन्त्यमा उपदफा (१)(२)... सारांश स्वतः पालैपालो Turso मास्टर स्टोरमा सेभ गर्छ।
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={
                     running ||
-                    (skipCached && pendingBatchDocs.length === 0 && pendingBatchRows.length === 0)
+                    (skipCached &&
+                      pendingBatchDocs.length === 0 &&
+                      pendingBatchRows.length === 0 &&
+                      pendingBatchUpdafaRows.length === 0)
                   }
                   onClick={() => void handleRunAllSummaries()}
                   className="shrink-0 py-2.5 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                 >
                   <Play className="w-4 h-4" />
                   <span>
-                    {skipCached && pendingBatchDocs.length === 0 && pendingBatchRows.length === 0
+                    {skipCached &&
+                    pendingBatchDocs.length === 0 &&
+                    pendingBatchRows.length === 0 &&
+                    pendingBatchUpdafaRows.length === 0
                       ? 'पहिले नै सबै तयार छ ✅'
                       : 'सबै सारांश सुरु गर्नुहोस्'}
                   </span>
@@ -2671,16 +3319,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               </div>
 
               {/* Individual Action Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
                   <div className="flex items-center gap-2 font-bold text-indigo-950 text-sm">
                     <FileText className="w-4 h-4 text-indigo-600" />
                     <span>
-                      १. PDF कागजातको सारांश मात्र ({toDevaNum(pendingBatchDocs.length)} बाँकी)
+                      १. PDF सारांश मात्र ({toDevaNum(pendingBatchDocs.length)} बाँकी)
                     </span>
                   </div>
                   <p className="text-slate-600 leading-relaxed">
-                    प्रत्येक लक्षित PDF को पूर्ण कार्यकारी सारांश (Overview, Key Points, Important Sections, Deadlines) तयार गरी Turso मास्टर स्टोरमा सेभ गर्छ।
+                    प्रत्येक लक्षित PDF को पूर्ण कार्यकारी सारांश (Overview, Key Points, Important Sections, Deadlines) तयार गरी Turso मा सेभ गर्छ।
                   </p>
                   <button
                     type="button"
@@ -2692,7 +3340,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     <span>
                       {skipCached && pendingBatchDocs.length === 0
                         ? 'सबै PDF सारांश तयार छन् ✅'
-                        : `PDF सारांश Batch सुरु गर्नुहोस् (${toDevaNum(pendingBatchDocs.length)})`}
+                        : `PDF Batch सुरु (${toDevaNum(pendingBatchDocs.length)})`}
                     </span>
                   </button>
                 </div>
@@ -2701,11 +3349,11 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                   <div className="flex items-center gap-2 font-bold text-emerald-950 text-sm">
                     <Sparkles className="w-4 h-4 text-emerald-600" />
                     <span>
-                      २. प्रत्येक दफा (Every Dafa) सारांश मात्र ({toDevaNum(pendingBatchRows.length)} बाँकी)
+                      २. दफा सारांश मात्र ({toDevaNum(pendingBatchRows.length)} बाँकी)
                     </span>
                   </div>
                   <p className="text-slate-600 leading-relaxed">
-                    सबै दफा/धारा/नियम/अनुसूचीलाई दफा १ बाट सुरु गरी ५–५ को समूहमा Gemini बाट नेपाली सारांश तयार पारी तुरुन्तै Turso मास्टर स्टोरमा सेभ गर्छ। समय सीमा (504) आएमा स्वतः सानो समूह र छिटो मोडबाट पूरा गर्छ।
+                    सबै दफा/धारा/नियम/अनुसूचीलाई दफा १ बाट सुरु गरी ५–५ को समूहमा Gemini बाट नेपाली सारांश तयार पारी Turso मा सेभ गर्छ।
                   </p>
                   <button
                     type="button"
@@ -2717,7 +3365,37 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     <span>
                       {skipCached && pendingBatchRows.length === 0
                         ? 'सबै दफा सारांश तयार छन् ✅'
-                        : `प्रत्येक दफा सारांश Batch सुरु गर्नुहोस् (${toDevaNum(pendingBatchRows.length)})`}
+                        : `दफा Batch सुरु (${toDevaNum(pendingBatchRows.length)})`}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-3">
+                  <div className="flex items-center gap-2 font-bold text-purple-950 text-sm">
+                    <Layers className="w-4 h-4 text-purple-600" />
+                    <span>
+                      ३. उपदफा सारांश मात्र (भयो {toDevaNum(Math.max(0, targetRows.length - pendingBatchUpdafaRows.length))} · बाँकी {toDevaNum(pendingBatchUpdafaRows.length)})
+                    </span>
+                  </div>
+                  <p className="text-slate-600 leading-relaxed">
+                    प्रत्येक दफा भित्रका उपदफा (१), (२), (३)... र खण्ड (क), (ख)... को छुट्टाछुट्टै सारांश तयार गरी Turso मा सेभ गर्छ।
+                    {portalCoverage.totalDetectedUpdafas > 0 && (
+                      <span className="block mt-1 font-semibold text-purple-800">
+                        PDF स्क्यान अनुसार: कुल {toDevaNum(portalCoverage.totalDetectedUpdafas)} उपदफा · भयो {toDevaNum(portalCoverage.totalCompletedDetectedUpdafas)} · बाँकी {toDevaNum(portalCoverage.totalPendingDetectedUpdafas)}
+                      </span>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={running || (skipCached && pendingBatchUpdafaRows.length === 0)}
+                    onClick={() => void handleRunBatchUpdafaSummaries()}
+                    className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                  >
+                    <Play className="w-4 h-4" />
+                    <span>
+                      {skipCached && pendingBatchUpdafaRows.length === 0
+                        ? 'सबै उपदफा सारांश तयार छन् ✅'
+                        : `उपदफा Batch सुरु (बाँकी ${toDevaNum(pendingBatchUpdafaRows.length)})`}
                     </span>
                   </button>
                 </div>
@@ -2740,6 +3418,8 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                                 ? 'पूर्ण Batch'
                                 : runningKind === 'pdf'
                                 ? 'PDF Batch'
+                                : runningKind === 'updafa'
+                                ? 'उपदफा Batch'
                                 : 'दफा Batch'
                             } चलिरहेको छ (${toDevaNum(pct)}%)`
                           : 'स्थिति'}
@@ -2808,16 +3488,44 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           ) : (
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={e => setSearchTerm(e.target.value)}
-                    placeholder="मास्टर स्टोरमा सुरक्षित PDF वा दफा सारांश खोज्नुहोस्..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
+                <form
+                  onSubmit={e => {
+                    e.preventDefault();
+                    setSubmittedSearchTerm(searchTerm);
+                  }}
+                  className="flex items-center gap-1.5 flex-1"
+                >
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={e => setSearchTerm(e.target.value)}
+                      placeholder="मास्टर स्टोरमा सुरक्षित PDF, दफा वा उपदफा खोज्नुहोस् (Enter वा खोज्नुहोस्)..."
+                      className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500"
+                    />
+                    {(searchTerm || submittedSearchTerm) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setSubmittedSearchTerm('');
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                        title="खोजी खाली गर्नुहोस्"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>खोज्नुहोस्</span>
+                  </button>
+                </form>
                 {browseType === 'dafas' && (
                   <select
                     value={browsePdfFilter}
@@ -2968,6 +3676,23 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                           </div>
                         </div>
                         <p className="text-slate-700 leading-relaxed">{d.summaryNepali}</p>
+                        {(d.updafaSummary || (d.updafaItems && d.updafaItems.length > 0)) && (
+                          <div className="mt-2 rounded-lg bg-purple-50/70 border border-purple-200 px-3 py-2 text-[11px] text-purple-950 space-y-1">
+                            <div className="font-bold text-purple-800">उपदफा सारांश:</div>
+                            {d.updafaSummary && (
+                              <p className="whitespace-pre-line leading-relaxed">{d.updafaSummary}</p>
+                            )}
+                            {Array.isArray(d.updafaItems) && d.updafaItems.length > 0 && (
+                              <ul className="list-disc pl-4 space-y-0.5">
+                                {d.updafaItems.map((u, uIdx) => (
+                                  <li key={`${u.label}_${uIdx}`}>
+                                    <strong>{u.label}{u.title ? ` (${u.title})` : ''}:</strong> {u.summaryNepali}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

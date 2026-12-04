@@ -347,10 +347,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 onClick={() => void onSignIn()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition-colors cursor-pointer"
-                title="Google Sign-In"
+                title="Google Sign-In (Owner र User दुवैका लागि)"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>Sign-In</span>
+                <span>Google Sign-In</span>
               </button>
             )}
             {currentUser && onSignOut && (

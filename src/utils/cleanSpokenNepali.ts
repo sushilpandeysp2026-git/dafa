@@ -1,7 +1,6 @@
 // Specialized text sanitizer for natural, fluent Nepali TTS & SpeechSynthesis.
-// Strictly strips all asterisks (*), dots (.), bullets (•), markdown symbols, and translates
-// common English tech/legal terms into natural fluent Devanagari so TTS never speaks
-// "dot", "asterisk", "bullet", "slash", or broken punctuation.
+// Strictly eliminates ALL spoken artifacts: "Sunya" (शुन्य/०), "dot" (डट),
+// "dasmalab" (दशमलव), "asterisk" (एस्टेरिक), "bullet", "slash", and broken punctuation.
 
 const ASCII_TO_DEVA_DIGITS: Record<string, string> = {
   '0': '०',
@@ -22,14 +21,14 @@ function convertAsciiDigitsToDevanagari(text: string): string {
 
 /**
  * Cleans any text into crystal-clear, fluent spoken Nepali.
- * Eliminates all "dot", "asterisk", "bullet" pronunciations.
+ * Guarantees ZERO "Sunya", "dot", "dasmalab", or "asterisk" pronunciations.
  */
 export function cleanSpokenNepali(rawText: string): string {
   if (!rawText) return '';
 
   let text = String(rawText);
 
-  // 1. Remove raw URLs and code blocks completely
+  // 1. Remove raw URLs, HTML tags, and code blocks completely
   text = text.replace(/https?:\/\/\S+/gi, ' ');
   text = text.replace(/```[\s\S]*?```/g, ' ');
   text = text.replace(/`[^`]+`/g, ' ');
@@ -47,41 +46,56 @@ export function cleanSpokenNepali(rawText: string): string {
   text = text.replace(/[-]{3,}/g, ' ');
   text = text.replace(/[=]{3,}/g, ' ');
 
-  // 5. Expand Nepali abbreviations and sub-clauses so TTS never says "डट" or "dot" or "कन्ट्रोल"
-  // Expand subclauses like "दफा १(क)" -> "दफा १ उपदफा क"
+  // 5. Scrub standalone literal spoken artifact words if present in text
+  text = text.replace(/\b(asterisk|asterisks|bullet\s*point|dot\s+dot)\b/gi, ' ');
+
+  // 6. Remove Devanagari abbreviation sign (॰ U+0970) and parenthesized/standalone zero markers like (०) or ०.
+  text = text.replace(/॰/g, ' ');
+  text = text.replace(/\(\s*[०0]\s*\)/g, ' ');
+  text = text.replace(/^\s*[०0]\s*[.)\-:]\s+/gm, ' ');
+
+  // 7. Expand subclauses naturally (e.g. "दफा १(क)" -> "दफा १ उपदफा क")
   text = text.replace(/([०-९\d]+)\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, '$1 उपदफा $2');
-  text = text.replace(/\bउपदफा\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, 'उपदफा $1');
-  text = text.replace(/\bखण्ड\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, 'खण्ड $1');
+  text = text.replace(/(^|[\s,।])उपदफा\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, '$1उपदफा $2');
+  text = text.replace(/(^|[\s,।])खण्ड\s*\(\s*([क-हa-z०-९\d]+)\s*\)/gi, '$1खण्ड $2');
 
-  // Decimal numbers like "१.५" or "2.5" -> "१ दशमलव ५"
-  text = text.replace(/([०-९\d]+)\.([०-९\d]+)/g, '$1 दशमलव $2');
+  // 8. Handle numbered sections with dots cleanly WITHOUT saying "दशमलव", "डट", or trailing "शुन्य"
+  // e.g., "१.०" -> "१", "१२.१" -> "१२ को १", "१.२.३" -> "१ को २ को ३"
+  text = text.replace(/([०-९\d]+)\.[0०]+(?![०-९\d])/g, '$1');
+  text = text.replace(/([०-९\d]+)\.([०-९\d]+)\.([०-९\d]+)/g, '$1 को $2 को $3');
+  text = text.replace(/([०-९\d]+)\.([०-९\d]+)/g, '$1 को $2');
 
-  // Abbreviations
-  text = text.replace(/\bपृ[\.०]\s*(\d+|[०-९]+)/gi, 'पृष्ठ $1');
-  text = text.replace(/\bपृ[\.०]/gi, 'पृष्ठ ');
-  text = text.replace(/\bनं[\.०]\s*(\d+|[०-९]+)/gi, 'नम्बर $1');
-  text = text.replace(/\bनं[\.०]/gi, 'नम्बर ');
-  text = text.replace(/\bक्र[\.०]\s*सं[\.०]/gi, 'क्रम सङ्ख्या ');
-  text = text.replace(/\bद[\.०]\s*(\d+|[०-९]+)/gi, 'दफा $1');
-  text = text.replace(/\bदफा[\.०]/gi, 'दफा ');
-  text = text.replace(/\bधारा[\.०]/gi, 'धारा ');
-  text = text.replace(/\bऐ[\.०]/gi, 'ऐन ');
-  text = text.replace(/\bवि[\.०]\s*सं[\.०]/gi, 'विक्रम संवत् ');
-  text = text.replace(/\bई[\.०]\s*सं[\.०]/gi, 'इस्वी संवत् ');
-  text = text.replace(/\bआ[\.०]\s*व[\.०]/gi, 'आर्थिक वर्ष ');
-  text = text.replace(/\bने[\.०]\s*का[\.०]\s*प[\.०]/gi, 'नेपाल कानुन पत्रिका ');
-  text = text.replace(/\bप्रा[\.०]\s*लि[\.०]/gi, 'प्राइभेट लिमिटेड ');
-  text = text.replace(/\bमु[\.०]\s*नं[\.०]/gi, 'मुद्दा नम्बर ');
-  text = text.replace(/\bफै[\.०]\s*नं[\.०]/gi, 'फैसला नम्बर ');
-  text = text.replace(/\bअनु[\.०]/gi, 'अनुसूची ');
-  text = text.replace(/\bन[\.०]\s*पा[\.०]/gi, 'नगरपालिका ');
-  text = text.replace(/\bगा[\.०]\s*पा[\.०]/gi, 'गाउँपालिका ');
-  text = text.replace(/\bजि[\.०]/gi, 'जिल्ला ');
-  text = text.replace(/\bरू[\.०]|\bरु[\.०]/gi, 'रुपैयाँ ');
-  text = text.replace(/\bप्रा[\.०]/gi, 'प्रावधान ');
-  text = text.replace(/\bसं[\.०]/gi, 'संवत् ');
+  // 9. Expand Nepali abbreviations using Unicode-safe boundary matching
+  // (JS \b does NOT match Devanagari, which previously left stray "०" pronounced as "Sunya"!)
+  const PRE = '(^|[\\s,।(\\[\\"\'“‘])';
+  text = text.replace(new RegExp(`${PRE}पृ[\\.०]*\\s*(\\d+|[०-९]+)`, 'gi'), '$1पृष्ठ $2');
+  text = text.replace(new RegExp(`${PRE}पृ[\\.०]+(?=$|[\\s,।)\\]])`, 'gi'), '$1पृष्ठ ');
+  text = text.replace(new RegExp(`${PRE}नं[\\.०]*\\s*(\\d+|[०-९]+)`, 'gi'), '$1नम्बर $2');
+  text = text.replace(new RegExp(`${PRE}नं[\\.०]+(?=$|[\\s,।)\\]])`, 'gi'), '$1नम्बर ');
+  text = text.replace(new RegExp(`${PRE}क्र[\\.०]*\\s*सं[\\.०]+`, 'gi'), '$1क्रम सङ्ख्या ');
+  text = text.replace(new RegExp(`${PRE}द[\\.०]+\\s*(\\d+|[०-९]+)`, 'gi'), '$1दफा $2');
+  text = text.replace(new RegExp(`${PRE}दफा[\\.०]+`, 'gi'), '$1दफा ');
+  text = text.replace(new RegExp(`${PRE}धारा[\\.०]+`, 'gi'), '$1धारा ');
+  text = text.replace(new RegExp(`${PRE}ऐ[\\.०]+`, 'gi'), '$1ऐन ');
+  text = text.replace(new RegExp(`${PRE}वि[\\.०]*\\s*सं[\\.०]*`, 'gi'), '$1विक्रम संवत् ');
+  text = text.replace(new RegExp(`${PRE}ई[\\.०]*\\s*सं[\\.०]*`, 'gi'), '$1इस्वी संवत् ');
+  text = text.replace(new RegExp(`${PRE}आ[\\.०]*\\s*व[\\.०]*`, 'gi'), '$1आर्थिक वर्ष ');
+  text = text.replace(new RegExp(`${PRE}ने[\\.०]*\\s*का[\\.०]*\\s*प[\\.०]*`, 'gi'), '$1नेपाल कानुन पत्रिका ');
+  text = text.replace(new RegExp(`${PRE}प्रा[\\.०]*\\s*लि[\\.०]*`, 'gi'), '$1प्राइभेट लिमिटेड ');
+  text = text.replace(new RegExp(`${PRE}मु[\\.०]*\\s*नं[\\.०]*`, 'gi'), '$1मुद्दा नम्बर ');
+  text = text.replace(new RegExp(`${PRE}फै[\\.०]*\\s*नं[\\.०]*`, 'gi'), '$1फैसला नम्बर ');
+  text = text.replace(new RegExp(`${PRE}अनु[\\.०]+`, 'gi'), '$1अनुसूची ');
+  text = text.replace(new RegExp(`${PRE}न[\\.०]*\\s*पा[\\.०]+`, 'gi'), '$1नगरपालिका ');
+  text = text.replace(new RegExp(`${PRE}गा[\\.०]*\\s*पा[\\.०]+`, 'gi'), '$1गाउँपालिका ');
+  text = text.replace(new RegExp(`${PRE}जि[\\.०]+`, 'gi'), '$1जिल्ला ');
+  text = text.replace(new RegExp(`${PRE}(?:रू|रु)[\\.०]+`, 'gi'), '$1रुपैयाँ ');
+  text = text.replace(new RegExp(`${PRE}प्रा[\\.०]+`, 'gi'), '$1प्रावधान ');
+  text = text.replace(new RegExp(`${PRE}सं[\\.०]+`, 'gi'), '$1संवत् ');
 
-  // 6. Common English tech/legal terms into natural fluent Devanagari
+  // Remove any leftover Devanagari word-ending laaghab zero like "का०प०" or "मा०वि०"
+  text = text.replace(/([\u0900-\u0963\u0970-\u097F])०(?=$|[\s,।)0-9०-९])/g, '$1 ');
+
+  // 10. Common English tech/legal terms into natural fluent Devanagari
   text = text.replace(/\bPDF\b|\bpdf\b|\bPdf\b/gi, 'पिडिएफ');
   text = text.replace(/\bSection\b|\bSec\b/gi, 'दफा');
   text = text.replace(/\bArticle\b|\bArt\b/gi, 'धारा');
@@ -131,19 +145,19 @@ export function cleanSpokenNepali(rawText: string): string {
   text = text.replace(/\bLogin\b|\bSign[- ]?In\b/gi, 'साइन इन');
   text = text.replace(/\bLogout\b|\bSign[- ]?Out\b/gi, 'साइन आउट');
 
-  // 7. Remove all bullet markers & list decorators (CRITICAL: prevents "bullet", "dot", "dash" speech)
-  text = text.replace(/^[ \t]*[•·●○■◆▪▫★☆-][ \t]*/gm, ' ');
-  text = text.replace(/[•·●○■◆▪▫★☆]/g, ', ');
+  // 11. Remove all bullet markers & list decorators (prevents "bullet", "dot", "dash")
+  text = text.replace(/^[ \t]*[•·●○■◆▪▫★☆※❖➤►▸▹-][ \t]*/gm, ' ');
+  text = text.replace(/[•·●○■◆▪▫★☆※❖➤►▸▹]/g, ', ');
 
-  // 8. Scrub ALL asterisks (*, **, ***) completely so TTS NEVER utters "asterisk" or "star"
-  text = text.replace(/\*+/g, ' ');
+  // 12. Scrub ALL asterisks (*, **, ***, ＊) completely so TTS NEVER utters "asterisk"
+  text = text.replace(/[\*＊]+/g, ' ');
 
-  // 9. Clean dashes (—, –, ---) into commas so speech pauses naturally
+  // 13. Clean dashes (—, –, ---) into commas so speech pauses naturally
   text = text.replace(/[\u2014\u2013]/g, ', ');
   text = text.replace(/\s+-\s+/g, ', ');
   text = text.replace(/[-_~^#]+/g, ' ');
 
-  // 10. Replace tech symbols with words or natural speech pauses
+  // 14. Replace tech symbols with words or natural speech pauses
   text = text.replace(/[&]/g, ' र ');
   text = text.replace(/[%]/g, ' प्रतिशत ');
   text = text.replace(/[+]/g, ' तथा ');
@@ -152,20 +166,22 @@ export function cleanSpokenNepali(rawText: string): string {
   text = text.replace(/[;]/g, ' । ');
   text = text.replace(/[()[\]{}<>«»"“”'‘’_~^@#]/g, ' ');
 
-  // 11. Eliminate all trailing/consecutive dots (e.g. "..." or "..") -> single Nepali full-stop
-  text = text.replace(/\.{2,}/g, ' । ');
+  // 15. Strip standalone leading zero digits ("० ५" or bare "०") that were used as list bullets
+  text = text.replace(/(?:^|\n)\s*[०0]+\s+(?=\S)/g, '\n');
 
-  // 12. Convert EVERY remaining period (.) into a Nepali purna-biram '।' so NO engine speaks "dot"
+  // 16. Eliminate ALL consecutive or single dots (.) so NO TTS engine can EVER say "dot"
+  text = text.replace(/\.{2,}/g, ' । ');
   text = text.replace(/\./g, ' । ');
 
-  // 13. Convert English ASCII digits to Devanagari numerals for native Nepali pronunciation
+  // 17. Convert remaining ASCII digits to Devanagari numerals for native Nepali pronunciation
   text = convertAsciiDigitsToDevanagari(text);
 
-  // 14. Normalize punctuation and whitespace
+  // 18. Normalize punctuation and whitespace
   text = text.replace(/[,،]\s*[,،]+/g, ', ');
   text = text.replace(/।\s*।+/g, ' । ');
   text = text.replace(/,\s*।/g, ' । ');
   text = text.replace(/।\s*,/g, ' । ');
+  text = text.replace(/^\s*[।,]+\s*/gm, '');
   text = text.replace(/[ \t]+/g, ' ');
   text = text.replace(/\n\s*\n+/g, ' ।\n');
 

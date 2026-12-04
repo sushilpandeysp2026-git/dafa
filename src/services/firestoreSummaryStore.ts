@@ -803,6 +803,11 @@ export async function saveDafaSummariesBatchToFirestore(
           anusuchiTitle: existingData ? existingData.anusuchiTitle : clampStr(item.anusuchiTitle, 600),
           summaryNepali: clampStr(item.summaryNepali || 'सारांश उपलब्ध छ।', 3000),
           keyObligations: (item.keyObligations || []).slice(0, 15).map(s => clampStr(s, 500)),
+          updafaSummary: clampStr(item.updafaSummary || existingData?.updafaSummary || '', 3000),
+          updafaItems: (item.updafaItems && item.updafaItems.length > 0
+            ? item.updafaItems
+            : existingData?.updafaItems || []
+          ).slice(0, 25),
           modelUsed: clampStr(item.modelUsed || 'gemini-4-hydrogen', 100),
           updatedByUid: user.uid,
           createdAt: existingData?.createdAt ?? serverTimestamp(),
@@ -837,6 +842,8 @@ export async function saveDafaSummariesBatchToFirestore(
           anusuchiTitle: clampStr(item.anusuchiTitle, 600),
           summaryNepali: clampStr(item.summaryNepali || 'सारांश उपलब्ध छ।', 3000),
           keyObligations: (item.keyObligations || []).slice(0, 15).map(s => clampStr(s, 500)),
+          updafaSummary: clampStr(item.updafaSummary || '', 3000),
+          updafaItems: (item.updafaItems || []).slice(0, 25),
           modelUsed: clampStr(item.modelUsed || 'gemini-4-hydrogen', 100),
           updatedByUid: user.uid,
           createdAt: new Date().toISOString() as any,

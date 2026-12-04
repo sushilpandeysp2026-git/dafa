@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { FolderTree, FileText, Search, ExternalLink, Sparkles, CheckCircle2 } from 'lucide-react';
+import { FolderTree, FileText, Search, ExternalLink, Sparkles, CheckCircle2, X } from 'lucide-react';
 import { DocumentSummary } from '../types';
 import { toGitHubRawUrl } from '../utils/urlUtils';
 import { FontSizeControls } from './FontSizeControls';
@@ -17,6 +17,14 @@ interface DirectoryViewProps {
   folderStatusByName?: Map<string, FolderSummaryCoverage>;
   totalCompleteDocs?: number;
   totalCompleteFolders?: number;
+  totalPdfReadyDocs?: number;
+  totalCleanDafas?: number;
+  totalCleanUpdafas?: number;
+  totalPendingUpdafas?: number;
+  totalRows?: number;
+  totalDetectedUpdafas?: number;
+  totalCompletedDetectedUpdafas?: number;
+  totalPendingDetectedUpdafas?: number;
   onSelectDoc: (filename: string) => void;
   onOpenPdf: (path: string, page: string) => void;
   onOpenMdSync?: (filename: string, page?: string) => void;
@@ -30,13 +38,69 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   folderStatusByName,
   totalCompleteDocs = 0,
   totalCompleteFolders = 0,
+  totalPdfReadyDocs,
+  totalCleanDafas,
+  totalCleanUpdafas,
+  totalPendingUpdafas,
+  totalRows,
+  totalDetectedUpdafas,
+  totalCompletedDetectedUpdafas,
+  totalPendingDetectedUpdafas,
   onSelectDoc,
   onOpenPdf,
   onOpenMdSync,
   onSummarizePdf,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [submittedSearchTerm, setSubmittedSearchTerm] = useState('');
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
+
+  const computedStageTotals = useMemo(() => {
+    let pdfDone = 0;
+    let dafaDone = 0;
+    let updafaDone = 0;
+    let updafaPending = 0;
+    let rowsTotal = 0;
+    let detected = 0;
+    let detectedDone = 0;
+    let detectedPending = 0;
+    documents.forEach(doc => {
+      const st = docStatusByPath?.get(doc.path);
+      if (st) {
+        if (st.pdfReady) pdfDone++;
+        dafaDone += st.cleanDafas;
+        updafaDone += st.cleanUpdafas;
+        updafaPending += st.pendingUpdafas;
+        rowsTotal += st.totalRows;
+        detected += st.detectedUpdafas;
+        detectedDone += st.completedDetectedUpdafas;
+        detectedPending += st.pendingDetectedUpdafas;
+      } else {
+        rowsTotal += doc.totalRows || 0;
+      }
+    });
+    return {
+      pdfReadyDocs: totalPdfReadyDocs ?? pdfDone,
+      cleanDafas: totalCleanDafas ?? dafaDone,
+      cleanUpdafas: totalCleanUpdafas ?? updafaDone,
+      pendingUpdafas: totalPendingUpdafas ?? updafaPending,
+      allRows: totalRows ?? rowsTotal,
+      detectedUpdafas: totalDetectedUpdafas ?? detected,
+      completedDetectedUpdafas: totalCompletedDetectedUpdafas ?? detectedDone,
+      pendingDetectedUpdafas: totalPendingDetectedUpdafas ?? detectedPending,
+    };
+  }, [
+    documents,
+    docStatusByPath,
+    totalPdfReadyDocs,
+    totalCleanDafas,
+    totalCleanUpdafas,
+    totalPendingUpdafas,
+    totalRows,
+    totalDetectedUpdafas,
+    totalCompletedDetectedUpdafas,
+    totalPendingDetectedUpdafas,
+  ]);
 
   const folders = useMemo(() => {
     const list = Array.from(new Set(documents.map(d => d.folderName)));
@@ -47,8 +111,8 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   const filteredDocs = useMemo(() => {
     return documents.filter(doc => {
       if (selectedFolder !== 'all' && doc.folderName !== selectedFolder) return false;
-      if (!searchTerm) return true;
-      const q = searchTerm.toLowerCase().trim();
+      const q = submittedSearchTerm.toLowerCase().trim();
+      if (!q) return true;
       return (
         doc.filename.toLowerCase().includes(q) ||
         doc.folderName.toLowerCase().includes(q) ||
@@ -56,7 +120,7 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
         doc.path.toLowerCase().includes(q)
       );
     });
-  }, [documents, selectedFolder, searchTerm]);
+  }, [documents, selectedFolder, submittedSearchTerm]);
 
   // Group by folder
   const groupedByFolder = useMemo(() => {
@@ -94,21 +158,68 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-start gap-3 text-xs shrink-0">
+          <div className="flex flex-wrap items-start gap-2.5 text-xs shrink-0">
             <div className="bg-indigo-50 border border-indigo-200/60 rounded-xl px-3 py-2 text-indigo-900">
-              <span className="block text-slate-500 text-[10px] uppercase font-bold">कुल फोल्डरहरू</span>
-              <span className="text-base font-bold">{toDevaDigits(folders.length)} वटा</span>
+              <span className="block text-slate-500 text-[10px] uppercase font-bold">कुल फोल्डर / PDF</span>
+              <span className="text-sm font-bold">
+                {toDevaDigits(folders.length)} फोल्डर · {toDevaDigits(documents.length)} PDF
+              </span>
             </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900">
-              <span className="block text-slate-500 text-[10px] uppercase font-bold">कुल PDF कागजात</span>
-              <span className="text-base font-bold">{toDevaDigits(documents.length)} वटा</span>
+            <div
+              className={`border rounded-xl px-3 py-2 ${
+                documents.length > 0 && computedStageTotals.pdfReadyDocs >= documents.length
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-slate-50 border-slate-200 text-slate-900'
+              }`}
+            >
+              <span className="block text-[10px] uppercase font-bold flex items-center gap-1">
+                {documents.length > 0 && computedStageTotals.pdfReadyDocs >= documents.length && (
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                )}
+                <span>PDF सारांश</span>
+              </span>
+              <span className="text-sm font-bold">
+                {toDevaDigits(computedStageTotals.pdfReadyDocs)} / {toDevaDigits(documents.length)}
+              </span>
+            </div>
+            <div
+              className={`border rounded-xl px-3 py-2 ${
+                computedStageTotals.allRows > 0 &&
+                computedStageTotals.cleanDafas >= computedStageTotals.allRows
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-slate-50 border-slate-200 text-slate-900'
+              }`}
+            >
+              <span className="block text-[10px] uppercase font-bold flex items-center gap-1">
+                {computedStageTotals.allRows > 0 &&
+                  computedStageTotals.cleanDafas >= computedStageTotals.allRows && (
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  )}
+                <span>दफा सारांश</span>
+              </span>
+              <span className="text-sm font-bold">
+                {toDevaDigits(computedStageTotals.cleanDafas)} / {toDevaDigits(computedStageTotals.allRows)}
+              </span>
+            </div>
+            <div className="bg-purple-50 border border-purple-200 rounded-xl px-3 py-2 text-purple-950">
+              <span className="block text-purple-700 text-[10px] uppercase font-bold">
+                उपदफा (भयो / बाँकी)
+              </span>
+              <span className="text-sm font-bold">
+                {toDevaDigits(computedStageTotals.cleanUpdafas)} भयो · {toDevaDigits(computedStageTotals.pendingUpdafas)} बाँकी
+              </span>
+              {computedStageTotals.detectedUpdafas > 0 && (
+                <span className="block text-[10px] text-purple-700 font-semibold">
+                  PDF मा {toDevaDigits(computedStageTotals.detectedUpdafas)}: भयो {toDevaDigits(computedStageTotals.completedDetectedUpdafas)} · बाँकी {toDevaDigits(computedStageTotals.pendingDetectedUpdafas)}
+                </span>
+              )}
             </div>
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-emerald-900">
               <span className="block text-emerald-700 text-[10px] uppercase font-bold flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                 <span>पूर्ण सारांश तयार</span>
               </span>
-              <span className="text-base font-bold">
+              <span className="text-sm font-bold">
                 {toDevaDigits(totalCompleteDocs)}/{toDevaDigits(documents.length)} PDF ·{' '}
                 {toDevaDigits(totalCompleteFolders)}/{toDevaDigits(folders.length)} फोल्डर
               </span>
@@ -119,16 +230,44 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
 
         {/* Filter bar */}
         <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center gap-3">
-          <div className="flex-1 w-full relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="PDF नाम, फोल्डर वा सबफोल्डर खोज्नुहोस्..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              setSubmittedSearchTerm(searchTerm);
+            }}
+            className="flex-1 w-full flex items-center gap-2"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="PDF नाम, फोल्डर वा सबफोल्डर खोज्नुहोस् (Enter वा खोज्नुहोस् थिच्नुहोस्)..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+              />
+              {(searchTerm || submittedSearchTerm) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setSubmittedSearchTerm('');
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="खोजी खाली गर्नुहोस्"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>खोज्नुहोस्</span>
+            </button>
+          </form>
 
           <div className="w-full sm:w-auto">
             <select
@@ -157,6 +296,34 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
             docs.filter(d => docStatusByPath?.get(d.path)?.isComplete).length;
           const totalInFolder = fStat?.totalDocs ?? docs.length;
           const isFolderComplete = totalInFolder > 0 && completeCount === totalInFolder;
+          const pdfReadyInFolder =
+            fStat?.pdfReadyDocs ?? docs.filter(d => docStatusByPath?.get(d.path)?.pdfReady).length;
+          const isPdfFolderDone =
+            fStat?.isPdfFolderComplete ?? (totalInFolder > 0 && pdfReadyInFolder === totalInFolder);
+          const cleanDafasInFolder =
+            fStat?.cleanDafas ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.cleanDafas || 0), 0);
+          const totalRowsInFolder =
+            fStat?.totalRows ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.totalRows ?? d.totalRows ?? 0), 0);
+          const isDafaFolderDone =
+            fStat?.isDafaFolderComplete ??
+            (totalRowsInFolder > 0 && cleanDafasInFolder >= totalRowsInFolder);
+          const cleanUpdafasInFolder =
+            fStat?.cleanUpdafas ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.cleanUpdafas || 0), 0);
+          const pendingUpdafasInFolder =
+            fStat?.pendingUpdafas ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.pendingUpdafas || 0), 0);
+          const detectedUpdafasInFolder =
+            fStat?.detectedUpdafas ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.detectedUpdafas || 0), 0);
+          const completedDetectedInFolder =
+            fStat?.completedDetectedUpdafas ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.completedDetectedUpdafas || 0), 0);
+          const pendingDetectedInFolder =
+            fStat?.pendingDetectedUpdafas ??
+            docs.reduce((sum, d) => sum + (docStatusByPath?.get(d.path)?.pendingDetectedUpdafas || 0), 0);
 
           return (
             <div
@@ -187,22 +354,49 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                   </div>
                 </div>
 
-                {completeCount > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${
-                      isFolderComplete
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold border ${
+                      isPdfFolderDone
                         ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                        : 'bg-white text-emerald-800 border-emerald-200'
+                        : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    {isPdfFolderDone && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
                     <span>
-                      {isFolderComplete
-                        ? `सबै सारांश पूरा (${toDevaDigits(completeCount)}/${toDevaDigits(totalInFolder)})`
-                        : `पूर्ण सारांश: ${toDevaDigits(completeCount)}/${toDevaDigits(totalInFolder)} PDF`}
+                      PDF सारांश {toDevaDigits(pdfReadyInFolder)}/{toDevaDigits(totalInFolder)}
                     </span>
                   </span>
-                )}
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold border ${
+                      isDafaFolderDone
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : 'bg-white text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {isDafaFolderDone && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                    <span>
+                      दफा सारांश {toDevaDigits(cleanDafasInFolder)}/{toDevaDigits(totalRowsInFolder)}
+                    </span>
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold border ${
+                      totalRowsInFolder > 0 && pendingUpdafasInFolder === 0
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : 'bg-purple-50 text-purple-900 border-purple-200'
+                    }`}
+                  >
+                    {totalRowsInFolder > 0 && pendingUpdafasInFolder === 0 && (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    )}
+                    <span>
+                      उपदफा: भयो {toDevaDigits(cleanUpdafasInFolder)} · बाँकी {toDevaDigits(pendingUpdafasInFolder)}
+                      {detectedUpdafasInFolder > 0
+                        ? ` (PDF मा ${toDevaDigits(detectedUpdafasInFolder)}: भयो ${toDevaDigits(completedDetectedInFolder)} · बाँकी ${toDevaDigits(pendingDetectedInFolder)})`
+                        : ''}
+                    </span>
+                  </span>
+                </div>
               </div>
 
               {/* Document list */}
@@ -211,6 +405,9 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                   const hasSubfolder = !!doc.subfolderName;
                   const docStatus = docStatusByPath?.get(doc.path);
                   const rawUrl = isAdminOrOwner ? toGitHubRawUrl(doc.path) : '';
+                  const docPdfDone = Boolean(docStatus?.pdfReady);
+                  const docDafaDone = Boolean(docStatus?.dafaReady);
+                  const docUpdafaDone = Boolean(docStatus?.updafaReady);
                   return (
                     <div
                       key={doc.path}
@@ -221,29 +418,66 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
                       }`}
                     >
                       <div className="flex items-start gap-3 min-w-0">
-                        {docStatus?.isComplete ? (
-                          <span title="सारांश पूरा तयार छ" className="shrink-0 mt-0.5 inline-flex">
+                        {docStatus?.isComplete || docPdfDone || docDafaDone ? (
+                          <span
+                            title={
+                              docStatus?.isComplete
+                                ? 'PDF + दफा + उपदफा सबै तयार छ'
+                                : 'PDF वा दफा सारांश तयार छ'
+                            }
+                            className="shrink-0 mt-0.5 inline-flex"
+                          >
                             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                           </span>
                         ) : (
                           <FileText className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                         )}
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-slate-900 text-sm hover:text-indigo-600 transition-colors truncate">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900 text-sm hover:text-indigo-600 transition-colors truncate mr-1">
                               {doc.filename}
                             </span>
-                            {docStatus?.isComplete ? (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                <span>सारांश पूरा ({toDevaDigits(docStatus.cleanDafas)}/{toDevaDigits(docStatus.totalRows)})</span>
-                              </span>
-                            ) : docStatus?.isPartial ? (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
-                                {docStatus.pdfReady ? 'PDF ✓ · ' : ''}
-                                {toDevaDigits(docStatus.cleanDafas)}/{toDevaDigits(docStatus.totalRows)} दफा
-                              </span>
-                            ) : null}
+                            {docStatus && (
+                              <>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                    docPdfDone
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  {docPdfDone && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />}
+                                  <span>PDF {docPdfDone ? 'तयार' : 'बाँकी'}</span>
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                    docDafaDone
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                      : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  }`}
+                                >
+                                  {docDafaDone && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />}
+                                  <span>
+                                    दफा {toDevaDigits(docStatus.cleanDafas)}/{toDevaDigits(docStatus.totalRows)}
+                                  </span>
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                    docUpdafaDone
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                      : 'bg-purple-50 text-purple-800 border-purple-200'
+                                  }`}
+                                >
+                                  {docUpdafaDone && <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />}
+                                  <span>
+                                    उपदफा: भयो {toDevaDigits(docStatus.cleanUpdafas)} · बाँकी {toDevaDigits(docStatus.pendingUpdafas)}
+                                    {docStatus.detectedUpdafas > 0
+                                      ? ` (${toDevaDigits(docStatus.completedDetectedUpdafas)}/${toDevaDigits(docStatus.detectedUpdafas)})`
+                                      : ''}
+                                  </span>
+                                </span>
+                              </>
+                            )}
                           </div>
                           
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 mt-1 font-mono text-[11px]">

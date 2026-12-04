@@ -42,7 +42,12 @@ import type {
   StoredPdfSummaryRecord,
 } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import {
+  hasGrantedMicPermission,
+  markMicPermissionGranted,
+  subscribeMicPermissionState,
+} from '../utils/micPermission';
 import {
   useVoiceLanguagePreference,
   useVoiceReplyPreference,
@@ -206,6 +211,22 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const [audioCacheById, setAudioCacheById] = useState<Record<string, string>>({});
   const [isMicRecording, setIsMicRecording] = useState<boolean>(false);
   const [isMicTranscribing, setIsMicTranscribing] = useState<boolean>(false);
+  const [micGrantedPersistent, setMicGrantedPersistent] = useState<boolean>(() =>
+    hasGrantedMicPermission()
+  );
+
+  useEffect(() => {
+    return subscribeMicPermissionState(granted => {
+      setMicGrantedPersistent(granted);
+      if (granted) {
+        setIsChatMicPermissionError(false);
+        setChatMicBlockedPermanent(false);
+        setChatError(prev =>
+          /माइक्रोफोन अनुमति|Microphone Permission/i.test(prev) ? '' : prev
+        );
+      }
+    });
+  }, []);
 
   // Standalone Google Search Grounding tab state
   const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery);
@@ -303,12 +324,15 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
   const cycleVoiceStyle = () => {
     stopSpeaking();
-    const next: VoiceStylePref =
-      voiceStyle === 'nepali_male'
-        ? 'cinematic_hero'
-        : voiceStyle === 'cinematic_hero'
-        ? 'nepali_female'
-        : 'nepali_male';
+    const order: VoiceStylePref[] = [
+      'nepali_male',
+      'cinematic_venom',
+      'nepali_kore',
+      'cinematic_hero',
+      'nepali_female',
+    ];
+    const idx = order.indexOf(voiceStyle);
+    const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
     setVoiceStyle(next);
   };
 
@@ -356,15 +380,20 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     }
 
     const selectedVoiceName =
-      voiceStyle === 'nepali_female'
-        ? (lang === 'en' ? 'Zephyr' : 'Kore')
+      voiceStyle === 'cinematic_venom'
+        ? 'Fenrir'
+        : voiceStyle === 'nepali_kore'
+        ? 'Kore'
+        : voiceStyle === 'nepali_female'
+        ? 'Zephyr'
         : 'Charon';
 
     setTtsLoadingId(msgId);
     try {
+      const authHeaders = await getFirebaseAuthHeaders();
       const ttsResp = await safeFetchJson('/api/gemini/tts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           text: cleanText,
           language: lang,
@@ -463,9 +492,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         return;
       }
 
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           history: historyPayload,
           message: text,
@@ -542,9 +572,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
             ? rawDataUrl.slice(rawDataUrl.indexOf(',') + 1).trim()
             : rawDataUrl.trim();
           const cleanMime = String(effectiveMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+          const authHeaders = await getFirebaseAuthHeaders();
           const trResp = await safeFetchJson('/api/gemini/transcribe', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: authHeaders,
             body: JSON.stringify({
               audioBase64: base64,
               mimeType: cleanMime,
@@ -650,6 +681,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      markMicPermissionGranted();
       setIsChatMicPermissionError(false);
       setChatMicBlockedPermanent(false);
       if (!canUseGeminiAi) {
@@ -688,6 +720,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     // Zero-API-Key Mode: use browser-native SpeechRecognition directly on user's mobile!
     if (!canUseGeminiAi) {
+      markMicPermissionGranted();
       startChatZeroKeyRecognition();
       return;
     }
@@ -711,6 +744,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           throw innerErr;
         }
       }
+      markMicPermissionGranted();
       startChatGeminiRecordingWithStream(stream);
     } catch (err: any) {
       await handleChatMicFailure(err);
@@ -762,9 +796,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         return;
       }
 
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/search-grounding', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           query: q,
           contextTitle: activeContext?.pdfName,
@@ -1086,17 +1121,25 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   type="button"
                   onClick={cycleVoiceStyle}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
-                    voiceStyle === 'nepali_male' || !voiceStyle
+                    voiceStyle === 'cinematic_venom'
+                      ? 'bg-rose-950 text-rose-100 border-rose-600 hover:bg-rose-900'
+                      : voiceStyle === 'nepali_kore'
+                      ? 'bg-emerald-950 text-emerald-100 border-emerald-600 hover:bg-emerald-900'
+                      : voiceStyle === 'nepali_male' || !voiceStyle
                       ? 'bg-indigo-900 text-indigo-100 border-indigo-700 hover:bg-indigo-800'
                       : voiceStyle === 'cinematic_hero'
                       ? 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
                       : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
                   }`}
-                  title="आवाज शैली बदल्नुहोस्: नेपाली पुरुष (डिफल्ट) / गहिरो वाचक / नेपाली महिला"
+                  title="आवाज शैली बदल्नुहोस्: नेपाली पुरुष / भेनोम (Venom) / Kore (स्पष्ट नेपाली) / गहिरो वाचक / नेपाली महिला"
                 >
                   <Film className="w-3.5 h-3.5" />
                   <span>
-                    {voiceStyle === 'nepali_female'
+                    {voiceStyle === 'cinematic_venom'
+                      ? 'आवाज: भेनोम (Venom)'
+                      : voiceStyle === 'nepali_kore'
+                      ? 'आवाज: Kore (नेपाली)'
+                      : voiceStyle === 'nepali_female'
                       ? 'आवाज: नेपाली महिला'
                       : voiceStyle === 'cinematic_hero'
                       ? 'आवाज: गहिरो वाचक'
@@ -1294,7 +1337,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
               )}
 
               {chatError && (
-                isChatMicPermissionError ? (
+                isChatMicPermissionError && !micGrantedPersistent ? (
                   <div className="space-y-1.5">
                     <button
                       type="button"

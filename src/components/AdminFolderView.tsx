@@ -128,6 +128,8 @@ interface AdminFolderViewProps {
     tursoConfigured?: boolean;
   };
   onRefreshSummaryStore?: (force?: boolean) => Promise<void>;
+  onScanUpdafaInventory?: (opts?: { includeOcrWithAi?: boolean; targetPdfPath?: string }) => Promise<any>;
+  scanningUpdafaInventory?: boolean;
 }
 
 export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
@@ -183,6 +185,8 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   isOwner = false,
   ownerInfo,
   onRefreshSummaryStore,
+  onScanUpdafaInventory,
+  scanningUpdafaInventory = false,
 }) => {
   const [internalSubWindow, setInternalSubWindow] = useState<AdminSubWindow>('new-version');
   const subWindow = activeSubWindow || internalSubWindow;
@@ -1091,29 +1095,120 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div className="text-slate-500 text-[11px]">कुल PDF कागजात</div>
-              <div className="text-lg font-bold text-slate-900">{toDevaDigits(summaryCoverage.totalDocs)}</div>
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
-              <div className="text-emerald-700 text-[11px]">पूर्ण सारांश PDF</div>
-              <div className="text-lg font-bold text-emerald-900">
-                {toDevaDigits(summaryCoverage.totalCompleteDocs)}
-              </div>
-            </div>
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5">
-              <div className="text-indigo-700 text-[11px]">सफा दफा सारांश</div>
-              <div className="text-lg font-bold text-indigo-900">
-                {toDevaDigits(summaryCoverage.totalCleanDafas)} / {toDevaDigits(summaryCoverage.totalRows)}
-              </div>
-            </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
-              <div className="text-amber-800 text-[11px]">पूर्ण फोल्डर</div>
-              <div className="text-lg font-bold text-amber-950">
-                {toDevaDigits(summaryCoverage.totalCompleteFolders)} / {toDevaDigits(summaryCoverage.totalFolders)}
-              </div>
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            {(() => {
+              const allPdfsComplete =
+                summaryCoverage.totalDocs > 0 &&
+                summaryCoverage.totalPdfReadyDocs >= summaryCoverage.totalDocs;
+              const allDafasComplete =
+                summaryCoverage.totalRows > 0 &&
+                summaryCoverage.totalCleanDafas >= summaryCoverage.totalRows;
+              const allUpdafasComplete =
+                summaryCoverage.totalRows > 0 && summaryCoverage.totalPendingUpdafas === 0;
+              return (
+                <>
+                  <div
+                    className={`rounded-xl border p-3.5 ${
+                      allPdfsComplete
+                        ? 'border-emerald-300 bg-emerald-50/70'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-semibold flex items-center gap-1 ${
+                        allPdfsComplete ? 'text-emerald-800' : 'text-slate-500'
+                      }`}
+                    >
+                      <span>PDF सारांश</span>
+                      {allPdfsComplete && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                    </div>
+                    <div className="text-lg font-bold text-slate-900">
+                      {toDevaDigits(summaryCoverage.totalPdfReadyDocs)} / {toDevaDigits(summaryCoverage.totalDocs)}
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      {allPdfsComplete
+                        ? 'सबै PDF तयार ✅'
+                        : `बाँकी: ${toDevaDigits(Math.max(0, summaryCoverage.totalDocs - summaryCoverage.totalPdfReadyDocs))} PDF`}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-xl border p-3.5 ${
+                      allDafasComplete
+                        ? 'border-emerald-300 bg-emerald-50/70'
+                        : 'border-indigo-200 bg-indigo-50/50'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-semibold flex items-center gap-1 ${
+                        allDafasComplete ? 'text-emerald-800' : 'text-indigo-700'
+                      }`}
+                    >
+                      <span>दफा सारांश</span>
+                      {allDafasComplete && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                    </div>
+                    <div
+                      className={`text-lg font-bold ${
+                        allDafasComplete ? 'text-emerald-900' : 'text-indigo-900'
+                      }`}
+                    >
+                      {toDevaDigits(summaryCoverage.totalCleanDafas)} / {toDevaDigits(summaryCoverage.totalRows)}
+                    </div>
+                    <div className="text-[10px] text-slate-600 mt-0.5">
+                      {allDafasComplete
+                        ? 'सबै दफा तयार ✅'
+                        : `बाँकी: ${toDevaDigits(summaryCoverage.totalPendingDafas)} दफा`}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-xl border p-3.5 ${
+                      allUpdafasComplete
+                        ? 'border-emerald-300 bg-emerald-50/70'
+                        : 'border-purple-200 bg-purple-50/50'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-semibold flex items-center gap-1 ${
+                        allUpdafasComplete ? 'text-emerald-800' : 'text-purple-700'
+                      }`}
+                    >
+                      <span>उपदफा (कति भयो / बाँकी)</span>
+                      {allUpdafasComplete && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                    </div>
+                    <div className="text-sm sm:text-base font-bold text-purple-900 mt-0.5">
+                      भयो: {toDevaDigits(summaryCoverage.totalCleanUpdafas)} · बाँकी:{' '}
+                      {toDevaDigits(summaryCoverage.totalPendingUpdafas)}
+                    </div>
+                    {summaryCoverage.totalDetectedUpdafas > 0 && (
+                      <div className="text-[10px] font-semibold text-purple-800 mt-0.5">
+                        PDF मा कुल {toDevaDigits(summaryCoverage.totalDetectedUpdafas)}: भयो{' '}
+                        {toDevaDigits(summaryCoverage.totalCompletedDetectedUpdafas)} · बाँकी{' '}
+                        {toDevaDigits(summaryCoverage.totalPendingDetectedUpdafas)}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+                    <div className="text-emerald-700 text-[11px] font-semibold">पूर्ण सारांश PDF ✅</div>
+                    <div className="text-lg font-bold text-emerald-900">
+                      {toDevaDigits(summaryCoverage.totalCompleteDocs)} / {toDevaDigits(summaryCoverage.totalDocs)}
+                    </div>
+                    <div className="text-[10px] text-emerald-700 mt-0.5">PDF + दफा + उपदफा</div>
+                  </div>
+
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
+                    <div className="text-amber-800 text-[11px] font-semibold">पूर्ण फोल्डर ✅</div>
+                    <div className="text-lg font-bold text-amber-950">
+                      {toDevaDigits(summaryCoverage.totalCompleteFolders)} / {toDevaDigits(summaryCoverage.totalFolders)}
+                    </div>
+                    <div className="text-[10px] text-amber-800 mt-0.5">
+                      स्क्यान PDF: {toDevaDigits(summaryCoverage.scannedDocsCount)}/{toDevaDigits(summaryCoverage.totalDocs)}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           {/* Connected Turso + GitHub Master Store & Seed Sync */}
@@ -1142,17 +1237,52 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                 <div className="text-xs text-slate-700">
                   लाइभ Turso मा सुरक्षित:{' '}
                   <strong>{toDevaDigits(rawFirestorePdfCount)}</strong> / {toDevaDigits(seedPdfCount)} PDF सारांश ·{' '}
-                  <strong>{toDevaDigits(rawFirestoreDafaCount)}</strong> / {toDevaDigits(seedDafaCount)} दफा सारांश
+                  <strong>{toDevaDigits(rawFirestoreDafaCount)}</strong> / {toDevaDigits(seedDafaCount)} दफा ·{' '}
+                  <strong>{toDevaDigits(summaryCoverage.totalCleanUpdafas)}</strong> भयो /{' '}
+                  <strong>{toDevaDigits(summaryCoverage.totalPendingUpdafas)}</strong> बाँकी उपदफा
+                  {summaryCoverage.totalDetectedUpdafas > 0 && (
+                    <>
+                      {' '}· PDF मा कुल <strong>{toDevaDigits(summaryCoverage.totalDetectedUpdafas)}</strong> वास्तविक उपदफा
+                    </>
+                  )}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onScanUpdafaInventory && (
+                  <button
+                    type="button"
+                    disabled={scanningUpdafaInventory || recoveringFromFirestore || syncingToFirestore}
+                    onClick={() => void onScanUpdafaInventory({ includeOcrWithAi: false })}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-bold text-xs cursor-pointer shrink-0"
+                    title="सबै PDF भित्र कति वास्तविक उपदफा (१)(२)(३)... छन् स्क्यान गरी Turso मा सेभ गर्नुहोस्"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${scanningUpdafaInventory ? 'animate-pulse' : ''}`} />
+                    <span>
+                      {scanningUpdafaInventory
+                        ? 'उपदफा निकालिँदै...'
+                        : 'पहिले उपदफा संख्या निकाल्नुहोस्'}
+                    </span>
+                  </button>
+                )}
+                {onScanUpdafaInventory && summaryCoverage.ocrNeededDocsCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={scanningUpdafaInventory || recoveringFromFirestore || syncingToFirestore}
+                    onClick={() => void onScanUpdafaInventory({ includeOcrWithAi: true })}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold text-xs cursor-pointer shrink-0"
+                    title="स्क्यान गरिएका छवि PDF हरूमा Gemini AI OCR द्वारा उपदफा संख्या निकाल्नुहोस्"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>+ AI OCR ({toDevaDigits(summaryCoverage.ocrNeededDocsCount)})</span>
+                  </button>
+                )}
                 {onRecoverFromFirestore && (
                   <button
                     type="button"
                     disabled={recoveringFromFirestore || syncingToFirestore}
                     onClick={() => void onRecoverFromFirestore()}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-bold text-xs cursor-pointer shrink-0"
-                    title="Turso र GitHub बाट सबै PDF र दफा सारांश ताजा लोड गर्नुहोस्"
+                    title="Turso र GitHub बाट सबै PDF, दफा र उपदफा सारांश ताजा लोड गर्नुहोस्"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${recoveringFromFirestore ? 'animate-spin' : ''}`} />
                     <span>
@@ -1172,10 +1302,10 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     <RefreshCw className={`w-3.5 h-3.5 ${syncingToFirestore ? 'animate-spin' : ''}`} />
                     <span>
                       {syncingToFirestore
-                        ? 'सिंक हुँदैछ...'
+                        ? 'Turso मा Transfer हुँदैछ...'
                         : isOwner
-                          ? '३-तर्फी सिंक (Turso + GitHub + Firestore)'
-                          : 'सबै डेटा Turso + GitHub मा सेभ गर्नुहोस्'}
+                          ? 'सबै डेटा Turso मा Transfer (PDF + दफा + उपदफा + Metadata)'
+                          : 'सबै डेटा Turso + GitHub मा Transfer गर्नुहोस्'}
                     </span>
                   </button>
                 )}

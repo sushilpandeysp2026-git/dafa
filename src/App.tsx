@@ -77,6 +77,7 @@ import {
   StoredPdfSummaryRecord,
   StoredDafaSummaryRecord,
   PdfSubmissionRecord,
+  PdfUpdafaInventoryRecord,
   OfficialSourcesMonitorResponse,
   GitHubRepoPdfDiffItem,
   ApprovedRepoDocumentEntry,
@@ -90,7 +91,9 @@ import {
   fetchAuthRoleFromServer,
   listAllCachedDafaSummaries,
   listAllCachedPdfSummaries,
+  listCachedUpdafaInventory,
   migrateSummariesAndMetadataToTurso,
+  triggerUpdafaInventoryScan,
 } from './services/tursoSummaryStore';
 import {
   buildRowSummarySearchText,
@@ -110,6 +113,7 @@ import {
 import { computeSummaryCoverage, toDevaDigits } from './utils/summaryCoverage';
 import { useAppBackNavigation } from './utils/useAppBackNavigation';
 import { safeFetchJson } from './utils/safeFetchJson';
+import { ensureMicPermissionGranted, syncMicPermissionStatus } from './utils/micPermission';
 import {
   filterUnsyncedGithubDiffs,
   markGithubPdfSyncedInStorage,
@@ -407,6 +411,8 @@ export default function App() {
 
   const [rawFirestorePdfSummaries, setRawFirestorePdfSummaries] = useState<StoredPdfSummaryRecord[]>([]);
   const [rawFirestoreDafaSummaries, setRawFirestoreDafaSummaries] = useState<StoredDafaSummaryRecord[]>([]);
+  const [updafaInventory, setUpdafaInventory] = useState<PdfUpdafaInventoryRecord[]>([]);
+  const [scanningUpdafaInventory, setScanningUpdafaInventory] = useState<boolean>(false);
   const [syncingToFirestore, setSyncingToFirestore] = useState<boolean>(false);
   const [recoveringFromFirestore, setRecoveringFromFirestore] = useState<boolean>(false);
   const [firestoreSyncStatus, setFirestoreSyncStatus] = useState<string>('');
@@ -449,14 +455,15 @@ export default function App() {
         documents,
         allRows,
         cachedPdfSummaries,
-        cachedDafaSummaries
+        cachedDafaSummaries,
+        updafaInventory
       ),
-    [documents, allRows, cachedPdfSummaries, cachedDafaSummaries]
+    [documents, allRows, cachedPdfSummaries, cachedDafaSummaries, updafaInventory]
   );
 
   const refreshMasterStore = useCallback(async (forceRefresh: boolean = false) => {
     try {
-      const [pdfs, dafas] = await Promise.all([
+      const [pdfs, dafas, inventory] = await Promise.all([
         listAllCachedPdfSummaries({
           forceRefresh,
           onBackgroundUpdate: updatedPdfs => setRawFirestorePdfSummaries(updatedPdfs),
@@ -465,15 +472,43 @@ export default function App() {
           forceRefresh,
           onBackgroundUpdate: updatedDafas => setRawFirestoreDafaSummaries(updatedDafas),
         }),
+        listCachedUpdafaInventory({ forceRefresh }),
       ]);
       setRawFirestorePdfSummaries(pdfs);
       setRawFirestoreDafaSummaries(dafas);
+      setUpdafaInventory(inventory);
       return { pdfsCount: pdfs.length, dafasCount: dafas.length };
     } catch {
       // Gracefully ignore offline/initial transient read failures
       return null;
     }
   }, []);
+
+  const handleScanUpdafaInventory = useCallback(
+    async (opts?: { includeOcrWithAi?: boolean; targetPdfPath?: string }) => {
+      if (scanningUpdafaInventory) return null;
+      setScanningUpdafaInventory(true);
+      setFirestoreSyncStatus(
+        opts?.includeOcrWithAi
+          ? 'सबै PDF र स्क्यान PDF हरूमा उपदफा संख्या (AI सहित) गणना गरिँदैछ...'
+          : 'सबै PDF बाट वास्तविक उपदफा संख्या निकालिँदैछ...'
+      );
+      try {
+        const res = await triggerUpdafaInventoryScan(opts);
+        setUpdafaInventory(res.records);
+        setFirestoreSyncStatus(
+          `उपदफा संख्या निकालियो ✅ कुल ${toDevaDigits(res.scannedDocsCount)} PDF मध्ये ${toDevaDigits(res.extractedTextDocsCount)} PDF बाट ${toDevaDigits(res.totalDetectedUpdafas)} उपदफा भेटिए${res.ocrNeededDocsCount > 0 ? ` (${toDevaDigits(res.ocrNeededDocsCount)} स्क्यान PDF बाँकी)` : ''}।`
+        );
+        return res;
+      } catch (err: any) {
+        setFirestoreSyncStatus(`उपदफा स्क्यान त्रुटि: ${err?.message || 'असफल भयो'}`);
+        return null;
+      } finally {
+        setScanningUpdafaInventory(false);
+      }
+    },
+    [scanningUpdafaInventory]
+  );
 
   const handleRecoverFromFirestore = useCallback(async () => {
     if (recoveringFromFirestore) return;
@@ -760,7 +795,9 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async user => {
       if (!active) return;
       setCurrentUser(user);
-      if (!user) {
+      if (user) {
+        void syncMicPermissionStatus();
+      } else {
         clearClientAuthRole();
       }
       const role = user ? await fetchAuthRoleFromServer(user) : null;
@@ -794,20 +831,26 @@ export default function App() {
         void refreshSubmissionsAndApproved(user, authorized);
       }
     });
-    void getRedirectResult(auth).catch((err: any) => {
-      if (!active) return;
-      const code = String(err?.code || '');
-      const host = typeof window !== 'undefined' ? window.location.hostname : '';
-      if (code === 'auth/unauthorized-domain') {
-        setAuthErrorMessage(
-          `यो डोमेन (${host}) Firebase Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
-        );
-      } else if (code && code !== 'auth/popup-closed-by-user') {
-        setAuthErrorMessage(
-          `Google Sign-In असफल भयो (${code}): ${err?.message || 'अज्ञात त्रुटि'}`
-        );
-      }
-    });
+    void getRedirectResult(auth)
+      .then(result => {
+        if (active && result?.user) {
+          void ensureMicPermissionGranted(true);
+        }
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        const code = String(err?.code || '');
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        if (code === 'auth/unauthorized-domain') {
+          setAuthErrorMessage(
+            `यो डोमेन (${host}) Firebase Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
+          );
+        } else if (code && code !== 'auth/popup-closed-by-user') {
+          setAuthErrorMessage(
+            `Google Sign-In असफल भयो (${code}): ${err?.message || 'अज्ञात त्रुटि'}`
+          );
+        }
+      });
     void refreshMasterStore();
     void refreshSubmissionsAndApproved(null, false);
     return () => {
@@ -868,6 +911,8 @@ export default function App() {
       const cred = await signInWithPopup(auth, googleProvider);
       setAuthErrorMessage('');
       if (cred.user) {
+        // Prompt and remember microphone access right after Google Sign-In so users aren't asked repeatedly
+        void ensureMicPermissionGranted(true);
         const role = await fetchAuthRoleFromServer(cred.user);
         setIsOwner(Boolean(role?.isOwner));
         setIsAdminOrOwner(Boolean(role?.isAdminOrOwner));
@@ -1284,20 +1329,20 @@ export default function App() {
     );
 
     if (!isOwner && pending.pdfsToSync.length === 0 && pending.dafasToSync.length === 0) {
-      setFirestoreSyncStatus('सबै PDF र दफा सारांशहरू पहिले नै Turso + GitHub मा सुरक्षित छन्।');
+      setFirestoreSyncStatus('सबै PDF, दफा, उपदफा सारांश र विवरण पहिले नै Turso + GitHub मा सुरक्षित छन्।');
       return;
     }
 
     setSyncingToFirestore(true);
     setFirestoreSyncStatus(
       isOwner
-        ? '३-तर्फी सिंक (Turso + GitHub data/summaries.json + Firestore) सुरु हुँदैछ...'
-        : `Turso + GitHub मा सिंक सुरु हुँदैछ (${toDevaDigits(pending.pdfsToSync.length)} PDF, ${toDevaDigits(pending.dafasToSync.length)} दफा)...`
+        ? '३-तर्फी Turso Transfer (PDF + दफा + उपदफा + PDF Metadata → Turso + GitHub + Firestore) सुरु हुँदैछ...'
+        : `Turso + GitHub मा Transfer सुरु हुँदैछ (${toDevaDigits(pending.pdfsToSync.length)} PDF, ${toDevaDigits(pending.dafasToSync.length)} दफा/उपदफा)...`
     );
 
     try {
-      const pdfsForTurso = pending.pdfsToSync;
-      const dafasForTurso = pending.dafasToSync;
+      const pdfsForTurso = isOwner ? mirroredForSync.pdfs : pending.pdfsToSync;
+      const dafasForTurso = isOwner ? mirroredForSync.dafas : pending.dafasToSync;
       let savedPdfCount = 0;
       let savedDafaCount = 0;
       let savedMetadataCount = 0;
@@ -1384,6 +1429,8 @@ export default function App() {
                 anusuchiTitle: d.anusuchiTitle,
                 summaryNepali: d.summaryNepali,
                 keyObligations: d.keyObligations || [],
+                updafaSummary: d.updafaSummary || '',
+                updafaItems: d.updafaItems || [],
                 modelUsed: d.modelUsed || 'gemini-4-hydrogen',
               })),
               undefined,
@@ -1391,7 +1438,7 @@ export default function App() {
             );
             fsDafaCount = dafaRes.length;
           }
-          firestoreNote = ` • Firestore ब्याकअप (${toDevaDigits(fsPdfCount)} PDF, ${toDevaDigits(fsDafaCount)} दफा) सिंक भयो ✅`;
+          firestoreNote = ` • Firestore ब्याकअप (${toDevaDigits(fsPdfCount)} PDF, ${toDevaDigits(fsDafaCount)} दफा/उपदफा) सिंक भयो ✅`;
         } catch (fsErr: any) {
           firestoreNote = ` • Firestore ब्याकअप आंशिक/सीमित (${fsErr?.message || 'quota/limit'})`;
         }
@@ -1400,7 +1447,7 @@ export default function App() {
       await refreshMasterStore(true);
       if (isMountedRef.current) {
         setFirestoreSyncStatus(
-          `सफलतापूर्वक Turso मा सेभ भयो (${toDevaDigits(savedPdfCount)} PDF, ${toDevaDigits(savedDafaCount)} दफा, ${toDevaDigits(savedMetadataCount)} PDF विवरण)${githubSynced ? ' र GitHub data/summaries.json + data/pdfs.json मा सिंक भयो' : ''}${firestoreNote}`
+          `सफलतापूर्वक Turso मा Transfer भयो (${toDevaDigits(savedPdfCount)} PDF, ${toDevaDigits(savedDafaCount)} दफा/उपदफा, ${toDevaDigits(savedMetadataCount)} PDF विवरण)${githubSynced ? ' र GitHub data/summaries.json + data/pdfs.json मा सिंक भयो' : ''}${firestoreNote}`
         );
       }
     } catch (err: any) {
@@ -1977,13 +2024,16 @@ export default function App() {
               const completeDocs = fStat?.completeDocs || 0;
               const totalDocs = fStat?.totalDocs || 0;
               const isDone = Boolean(fStat?.isFolderComplete);
+              const isPdfDone = Boolean(fStat?.isPdfFolderComplete);
+              const isDafaDone = Boolean(fStat?.isDafaFolderComplete);
+              const pendingUpdafasCount = fStat?.pendingUpdafas || 0;
               return (
                 <button
                   key={f.id}
                   onClick={() => switchTab(f.id)}
                   title={
                     totalDocs > 0
-                      ? `${f.folderName}: ${toDevaDigits(completeDocs)}/${toDevaDigits(totalDocs)} PDF सारांश तयार`
+                      ? `${f.folderName}: PDF ${toDevaDigits(fStat?.pdfReadyDocs || 0)}/${toDevaDigits(totalDocs)}${isPdfDone ? ' ✅' : ''} · दफा ${toDevaDigits(fStat?.cleanDafas || 0)}/${toDevaDigits(fStat?.totalRows || 0)}${isDafaDone ? ' ✅' : ''} · उपदफा ${toDevaDigits(fStat?.cleanUpdafas || 0)}/${toDevaDigits(fStat?.totalRows || 0)} (बाँकी: ${toDevaDigits(pendingUpdafasCount)})`
                       : f.folderName
                   }
                   className={`shrink-0 inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
@@ -1991,18 +2041,18 @@ export default function App() {
                       ? 'bg-slate-900 text-white'
                       : isDone
                       ? 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200'
+                      : isPdfDone || isDafaDone
+                      ? 'bg-emerald-50/40 text-slate-800 hover:bg-emerald-50 border border-emerald-200/70'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  {(isDone || completeDocs > 0) && (
+                  {(isDone || isPdfDone || isDafaDone) && (
                     <CheckCircle2
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        isDone
-                          ? isSelected
-                            ? 'text-emerald-400'
-                            : 'text-emerald-600'
-                          : isSelected
-                          ? 'text-emerald-300'
+                        isSelected
+                          ? 'text-emerald-400'
+                          : isDone
+                          ? 'text-emerald-600'
                           : 'text-emerald-500'
                       }`}
                     />
@@ -2213,6 +2263,8 @@ export default function App() {
                   onRefreshSummaryStore={async (force = true) => {
                     await refreshMasterStore(force);
                   }}
+                  onScanUpdafaInventory={handleScanUpdafaInventory}
+                  scanningUpdafaInventory={scanningUpdafaInventory}
                 />
               </Suspense>
             )}
@@ -2354,6 +2406,9 @@ export default function App() {
             isOwner={isOwner}
             isAdminOrOwner={isAdminOrOwner}
             onRowsSaved={handleExternalAiRowsSaved}
+            updafaInventory={updafaInventory}
+            onScanUpdafaInventory={handleScanUpdafaInventory}
+            scanningUpdafaInventory={scanningUpdafaInventory}
           />
         </Suspense>
       )}
