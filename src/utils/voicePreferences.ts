@@ -129,7 +129,7 @@ export type VoiceStylePref =
   | 'cinematic_venom'
   | 'cinematic_hero';
 
-export const VOICE_STYLE_STORAGE_KEY = 'nepal_legal_voice_style_v3';
+export const VOICE_STYLE_STORAGE_KEY = 'nepal_legal_voice_style_v4';
 const VOICE_STYLE_EVENT = 'nepal_legal_voice_style_changed_v1';
 
 export function isValidVoiceStyle(val: unknown): val is VoiceStylePref {
@@ -150,7 +150,7 @@ export function getStoredVoiceStyle(): VoiceStylePref {
   } catch {
     // ignore storage failures
   }
-  return 'nepali_documentary';
+  return 'cinematic_venom';
 }
 
 export function setStoredVoiceStyle(style: VoiceStylePref): void {

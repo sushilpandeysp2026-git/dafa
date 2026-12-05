@@ -146,6 +146,66 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ success: result.valid, ...result });
     }
 
+    if (action === 'tts') {
+      let ttsCreds = {
+        userApiKey: body?.userApiKey ? String(body.userApiKey).trim() : undefined,
+        preferredModel: body?.preferredModel ? String(body.preferredModel) : undefined,
+        preferredVertexai:
+          typeof body?.preferredVertexai === 'boolean' ? body.preferredVertexai : undefined,
+        allowServerKey: true,
+      };
+      try {
+        const resolved = await resolveUserGeminiCredentials(req, body);
+        ttsCreds = { ...ttsCreds, ...resolved, allowServerKey: true };
+      } catch {
+        // Fall back to server key for public TTS narration
+      }
+
+      const { text, style, language, voiceName, voiceStyle, ttsModel } = body;
+      const allowedVoices = [
+        'Charon',
+        'Fenrir',
+        'Puck',
+        'Orus',
+        'Alnilam',
+        'Enceladus',
+        'Umbriel',
+        'Schedar',
+        'Sadaltager',
+        'Algenib',
+        'Achird',
+        'Iapetus',
+        'Rasalgethi',
+        'Zubenelgenubi',
+      ] as const;
+      type MaleVoice = (typeof allowedVoices)[number];
+      const safeVoice: MaleVoice = allowedVoices.includes(String(voiceName || '') as MaleVoice)
+        ? (voiceName as MaleVoice)
+        : 'Charon';
+      const safeStyle =
+        voiceStyle === 'nepali_documentary' ||
+        voiceStyle === 'nepali_male' ||
+        voiceStyle === 'cinematic_venom' ||
+        voiceStyle === 'cinematic_hero'
+          ? voiceStyle
+          : 'nepali_documentary';
+      const safeTtsModel =
+        ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
+          ? ttsModel
+          : undefined;
+      const audioBase64 = await generateSpeechTtsWithGemini(String(text || '').slice(0, 3200), {
+        language: language === 'ne' || language === 'en' ? language : undefined,
+        voiceName: safeVoice,
+        voiceStyle: safeStyle,
+        style: style ? String(style) : undefined,
+        ttsModel: safeTtsModel,
+        userApiKey: ttsCreds.userApiKey,
+        preferredVertexai: ttsCreds.preferredVertexai,
+        allowServerKey: true,
+      });
+      return res.status(200).json({ success: true, audioBase64 });
+    }
+
     const creds = await resolveUserGeminiCredentials(req, body);
 
     if (action === 'transcribe') {
@@ -164,9 +224,25 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'tts') {
-      const allowedVoices = ['Charon', 'Puck', 'Fenrir'];
-      const safeVoice = allowedVoices.includes(String(body.voiceName || ''))
-        ? (body.voiceName as 'Charon' | 'Puck' | 'Fenrir')
+      const allowedVoices = [
+        'Charon',
+        'Fenrir',
+        'Puck',
+        'Orus',
+        'Alnilam',
+        'Enceladus',
+        'Umbriel',
+        'Schedar',
+        'Sadaltager',
+        'Algenib',
+        'Achird',
+        'Iapetus',
+        'Rasalgethi',
+        'Zubenelgenubi',
+      ] as const;
+      type MaleVoice = (typeof allowedVoices)[number];
+      const safeVoice: MaleVoice = allowedVoices.includes(String(body.voiceName || '') as MaleVoice)
+        ? (body.voiceName as MaleVoice)
         : 'Charon';
       const vs = body.voiceStyle;
       const safeStyle =
@@ -176,11 +252,16 @@ export default async function handler(req: any, res: any) {
         vs === 'cinematic_hero'
           ? vs
           : 'nepali_documentary';
-      const audioBase64 = await generateSpeechTtsWithGemini(String(body.text || '').slice(0, 1800), {
+      const safeTtsModel =
+        body.ttsModel === 'gemini-3.8-flash-tts' || body.ttsModel === 'gemini-3.8-flash-lite-tts'
+          ? body.ttsModel
+          : undefined;
+      const audioBase64 = await generateSpeechTtsWithGemini(String(body.text || '').slice(0, 3200), {
         language: body.language === 'ne' || body.language === 'en' ? body.language : undefined,
         voiceName: safeVoice,
         voiceStyle: safeStyle,
         style: body.style ? String(body.style) : undefined,
+        ttsModel: safeTtsModel,
         userApiKey: creds.userApiKey,
         preferredVertexai: creds.preferredVertexai,
         allowServerKey: true,

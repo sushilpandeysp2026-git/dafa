@@ -1611,8 +1611,24 @@ export default function App() {
 
   const getVoiceActiveContext = useCallback((transcript?: string) => {
     const mdDocObj = documents.find(d => d.filename === mdSyncDoc);
-    const activeRowSummary = activeModalRow
-      ? cachedDafaMap.get(buildDafaSummaryDocId(activeModalRow))?.summaryNepali || ''
+    const activeModalRec = activeModalRow
+      ? cachedDafaMap.get(buildDafaSummaryDocId(activeModalRow))
+      : undefined;
+    const activeRowSummary = activeModalRow && activeModalRec
+      ? [
+          activeModalRec.summaryNepali || '',
+          activeModalRec.updafaSummary || '',
+          ...(Array.isArray(activeModalRec.updafaItems)
+            ? activeModalRec.updafaItems.map(
+                u => `${u.label || ''} ${u.title || ''}: ${u.summaryNepali || ''}`
+              )
+            : []),
+          ...(Array.isArray(activeModalRec.keyObligations) && activeModalRec.keyObligations.length > 0
+            ? [`मुख्य बुँदा: ${activeModalRec.keyObligations.join('; ')}`]
+            : []),
+        ]
+          .filter(Boolean)
+          .join('\n')
       : '';
 
     let matchedRowSnippets: string[] = [];
@@ -1631,13 +1647,35 @@ export default function App() {
       );
       matchedRowSnippets = scored.slice(0, 6).map(({ row: r, rec }) => {
         const isAnu = isAnusuchiRow(r);
-        const secId = isAnu ? r.anusuchi_id || 'अनुसूची' : `${r.type || 'दफा'} ${r.section_id || ''}`.trim();
+        const isConst = /संविधान|संबिधान|constitution/i.test(
+          `${r.pdf_name || ''} ${r.pdf_path || ''} ${r.folder_name || ''}`
+        );
+        const secUnit = isConst ? 'धारा' : r.type || 'दफा';
+        const secId = isAnu ? r.anusuchi_id || 'अनुसूची' : `${secUnit} ${r.section_id || ''}`.trim();
         const secTitle = (isAnu ? r.anusuchi_title || r.title_name : r.title_name || r.anusuchi_title || '').trim();
         const secLabel = `${secId}${secTitle ? ` — ${secTitle}` : ''}`.trim();
         const pg = r.title_page || r.anusuchi_print_page || '1';
-        const rawSum = rec?.summaryNepali || buildRowSummarySearchText(rec) || 'शीर्षक विवरण उपलब्ध छ।';
-        const summarySnippet = rawSum.replace(/\s+/g, ' ').trim().slice(0, 240);
-        return `[${r.folder_name} -> ${r.pdf_name}, पृ.${pg}] ${secLabel}: ${summarySnippet}`;
+        const updafaLines = Array.isArray(rec?.updafaItems)
+          ? rec.updafaItems
+              .map(u => `${u.label || ''} ${u.title || ''}: ${u.summaryNepali || ''}`.trim())
+              .filter(Boolean)
+          : [];
+        const rawSum =
+          [
+            rec?.summaryNepali || '',
+            rec?.updafaSummary || '',
+            ...updafaLines,
+            ...(rec?.keyObligations || []),
+          ]
+            .filter(Boolean)
+            .join(' | ') ||
+          buildRowSummarySearchText(rec) ||
+          'शीर्षक विवरण उपलब्ध छ।';
+        const cleanDocName = r.pdf_name
+          .replace(/\.pdf$/i, '')
+          .replace(/[\s,]*\(?[12०-२][0-9०-९]{3}[-–/][0-9०-९]{1,2}[-–/][0-9०-९]{1,2}\)?/g, '')
+          .trim();
+        return `[${r.folder_name} -> ${cleanDocName}, पृ.${pg}] ${secLabel}: ${rawSum.replace(/\s+/g, ' ').trim().slice(0, 1400)}`;
       });
     }
 

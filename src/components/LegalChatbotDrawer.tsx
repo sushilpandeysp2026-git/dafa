@@ -56,12 +56,14 @@ import {
 } from '../utils/voicePreferences';
 import {
   pickSupportedRecorderMime,
-  playTtsWavBase64,
+  playTtsWavBase64AndWait,
   speakWithBrowserFallback,
+  splitSpeechChunks,
   stopAllVoicePlayback,
   stripMarkdownForSpeech,
   unlockVoiceAudioPlayback,
 } from '../utils/voiceAudioPlayer';
+import { cleanSpokenNepali, isConstitutionDocument } from '../utils/cleanSpokenNepali';
 import {
   answerLocalLegalQuestion,
   isBrowserSpeechRecognitionSupported,
@@ -247,6 +249,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const micStreamRef = useRef<MediaStream | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
   const speechSessionRef = useRef<BrowserSpeechSession | null>(null);
+  const ttsSequenceRef = useRef<number>(0);
 
   useEffect(() => {
     if (!isOpen) {
@@ -318,17 +321,19 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   };
 
   const stopSpeaking = () => {
+    ttsSequenceRef.current += 1;
     stopAllVoicePlayback();
     setSpeakingMessageId('');
+    setTtsLoadingId('');
   };
 
   const cycleVoiceStyle = () => {
     stopSpeaking();
     const order: VoiceStylePref[] = [
-      'nepali_documentary',
-      'nepali_male',
       'cinematic_venom',
+      'nepali_documentary',
       'cinematic_hero',
+      'nepali_male',
     ];
     const idx = order.indexOf(voiceStyle);
     const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
@@ -336,7 +341,13 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   };
 
   const speakAssistantText = async (msgId: string, rawText: string) => {
-    const cleanText = stripMarkdownForSpeech(rawText).slice(0, 1400);
+    const cleanText = cleanSpokenNepali(stripMarkdownForSpeech(rawText), {
+      isConstitution: isConstitutionDocument({
+        pdfName: activeContext?.pdfName,
+        folderName: activeContext?.folderName,
+        textSample: rawText,
+      }),
+    });
     if (!cleanText) return;
 
     if (speakingMessageId === msgId) {
@@ -345,10 +356,26 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     }
 
     stopSpeaking();
+    const seqId = ++ttsSequenceRef.current;
+    const isCancelled = () => ttsSequenceRef.current !== seqId;
     const lang = detectReplyLang(cleanText);
 
-    // Zero-API-key mobile mode: speak directly with device SpeechSynthesis
-    if (!canUseGeminiAi) {
+    const cacheKey = `${msgId}::${voiceStyle}`;
+    const cached = audioCacheById[cacheKey];
+    if (cached) {
+      const outcome = await playTtsWavBase64AndWait(cached, {
+        voiceStyle,
+        onStart: () => setSpeakingMessageId(msgId),
+        isCancelled,
+      });
+      if (!isCancelled() && outcome === 'ended') {
+        setSpeakingMessageId(prev => (prev === msgId ? '' : prev));
+        return;
+      }
+      if (isCancelled() || outcome === 'stopped' || outcome === 'blocked') {
+        setSpeakingMessageId(prev => (prev === msgId ? '' : prev));
+        return;
+      }
       speakWithBrowserFallback(cleanText, lang, {
         voiceStyle,
         onStart: () => setSpeakingMessageId(msgId),
@@ -358,41 +385,23 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       return;
     }
 
-    const cacheKey = `${msgId}::${voiceStyle}`;
-    const cached = audioCacheById[cacheKey];
-    if (cached) {
-      const outcome = await playTtsWavBase64(cached, {
-        voiceStyle,
-        onStart: () => setSpeakingMessageId(msgId),
-        onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-        onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-      });
-      if (outcome !== 'played') {
-        speakWithBrowserFallback(cleanText, lang, {
-          voiceStyle,
-          onStart: () => setSpeakingMessageId(msgId),
-          onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-          onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-        });
-      }
-      return;
-    }
-
     const selectedVoiceName =
       voiceStyle === 'cinematic_venom'
-        ? 'Fenrir'
-        : voiceStyle === 'nepali_male'
-        ? 'Puck'
+        ? 'Algenib'
+        : voiceStyle === 'nepali_documentary'
+        ? 'Sadaltager'
+        : voiceStyle === 'cinematic_hero'
+        ? 'Umbriel'
         : 'Charon';
 
-    setTtsLoadingId(msgId);
-    try {
+    const chunks = splitSpeechChunks(cleanText, 2400, 6);
+    const fetchChunkAudio = async (chunkText: string) => {
       const authHeaders = await getFirebaseAuthHeaders();
-      const ttsResp = await safeFetchJson('/api/gemini/tts', {
+      return safeFetchJson('/api/gemini/tts', {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
-          text: cleanText,
+          text: chunkText,
           language: lang,
           voiceName: selectedVoiceName,
           voiceStyle,
@@ -400,28 +409,61 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           ...(userApiKey ? { userApiKey } : {}),
         }),
       });
+    };
 
-      if (ttsResp.ok && ttsResp.data?.success && ttsResp.data?.audioBase64) {
+    setTtsLoadingId(msgId);
+    try {
+      let nextPromise: ReturnType<typeof fetchChunkAudio> | null = fetchChunkAudio(chunks[0]);
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (isCancelled()) return;
+        const ttsResp = await (nextPromise ?? fetchChunkAudio(chunks[i]));
+        if (isCancelled()) return;
+
+        if (!ttsResp.ok || !ttsResp.data?.success || !ttsResp.data?.audioBase64) {
+          setTtsLoadingId('');
+          speakWithBrowserFallback(chunks.slice(i).join(' '), lang, {
+            voiceStyle,
+            onStart: () => setSpeakingMessageId(msgId),
+            onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+            onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+          });
+          return;
+        }
+
         const b64 = String(ttsResp.data.audioBase64);
-        setAudioCacheById(prev => ({ ...prev, [cacheKey]: b64 }));
+        if (i === 0 && chunks.length === 1) {
+          setAudioCacheById(prev => ({ ...prev, [cacheKey]: b64 }));
+        }
+        nextPromise = i + 1 < chunks.length ? fetchChunkAudio(chunks[i + 1]) : null;
         setTtsLoadingId('');
-        const outcome = await playTtsWavBase64(b64, {
+
+        const outcome = await playTtsWavBase64AndWait(b64, {
           voiceStyle,
           onStart: () => setSpeakingMessageId(msgId),
-          onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-          onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+          isCancelled,
         });
-        if (outcome === 'played') return;
+
+        if (isCancelled() || outcome === 'stopped' || outcome === 'blocked') {
+          setSpeakingMessageId(prev => (prev === msgId ? '' : prev));
+          return;
+        }
+        if (outcome === 'failed') {
+          speakWithBrowserFallback(chunks.slice(i).join(' '), lang, {
+            voiceStyle,
+            onStart: () => setSpeakingMessageId(msgId),
+            onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+            onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
+          });
+          return;
+        }
       }
 
-      setTtsLoadingId('');
-      speakWithBrowserFallback(cleanText, lang, {
-        voiceStyle,
-        onStart: () => setSpeakingMessageId(msgId),
-        onEnd: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-        onError: () => setSpeakingMessageId(prev => (prev === msgId ? '' : prev)),
-      });
+      if (!isCancelled()) {
+        setSpeakingMessageId(prev => (prev === msgId ? '' : prev));
+      }
     } catch {
+      if (isCancelled()) return;
       setTtsLoadingId('');
       speakWithBrowserFallback(cleanText, lang, {
         voiceStyle,
@@ -1118,25 +1160,25 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   type="button"
                   onClick={cycleVoiceStyle}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
-                    voiceStyle === 'nepali_documentary' || !voiceStyle
-                      ? 'bg-cyan-950 text-cyan-100 border-cyan-600 hover:bg-cyan-900'
-                      : voiceStyle === 'cinematic_venom'
+                    voiceStyle === 'cinematic_venom' || !voiceStyle
                       ? 'bg-rose-950 text-rose-100 border-rose-600 hover:bg-rose-900'
-                      : voiceStyle === 'nepali_male'
-                      ? 'bg-indigo-900 text-indigo-100 border-indigo-700 hover:bg-indigo-800'
-                      : 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
+                      : voiceStyle === 'nepali_documentary'
+                      ? 'bg-cyan-950 text-cyan-100 border-cyan-600 hover:bg-cyan-900'
+                      : voiceStyle === 'cinematic_hero'
+                      ? 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
+                      : 'bg-indigo-900 text-indigo-100 border-indigo-700 hover:bg-indigo-800'
                   }`}
-                  title="आवाज शैली बदल्नुहोस् (केवल पुरुष/Gents): डकुमेन्ट्री (Charon) / नेपाली पुरुष (Puck) / भेनोम (Fenrir) / गहिरो वाचक (Charon)"
+                  title="आवाज शैली बदल्नुहोस् (केवल पुरुष/Gents): भेनोम (Algenib) / डकुमेन्ट्री (Sadaltager) / गहिरो वाचक (Umbriel) / नेपाली पुरुष (Charon)"
                 >
                   <Film className="w-3.5 h-3.5" />
                   <span>
-                    {voiceStyle === 'nepali_documentary' || !voiceStyle
-                      ? 'आवाज: डकुमेन्ट्री (Charon)'
-                      : voiceStyle === 'cinematic_venom'
-                      ? 'आवाज: भेनोम (Fenrir)'
-                      : voiceStyle === 'nepali_male'
-                      ? 'आवाज: नेपाली पुरुष (Puck)'
-                      : 'आवाज: गहिरो वाचक (Charon)'}
+                    {voiceStyle === 'cinematic_venom' || !voiceStyle
+                      ? 'आवाज: भेनोम (Algenib)'
+                      : voiceStyle === 'nepali_documentary'
+                      ? 'आवाज: डकुमेन्ट्री (Sadaltager)'
+                      : voiceStyle === 'cinematic_hero'
+                      ? 'आवाज: गहिरो वाचक (Umbriel)'
+                      : 'आवाज: नेपाली पुरुष (Charon)'}
                   </span>
                 </button>
 

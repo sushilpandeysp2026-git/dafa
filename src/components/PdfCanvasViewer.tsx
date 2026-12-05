@@ -40,6 +40,7 @@ interface PdfCanvasViewerProps {
   highlightText?: string;
   suspended?: boolean;
   allowDownload?: boolean;
+  compact?: boolean;
   onNumPages?: (numPages: number) => void;
   onPageChange?: (page: number) => void;
   onHighlightMatch?: (info: PdfHighlightMatchInfo) => void;
@@ -341,6 +342,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   highlightText,
   suspended = false,
   allowDownload = false,
+  compact = false,
   onNumPages,
   onPageChange,
   onHighlightMatch,
@@ -354,12 +356,35 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const onHighlightMatchRef = useRef(onHighlightMatch);
   onHighlightMatchRef.current = onHighlightMatch;
 
+  // Preserve user pan/scroll position — never snap back after lifting finger or zooming
+  const userTouchedScrollRef = useRef<boolean>(false);
+  const autoScrolledKeyRef = useRef<string>('');
+  const isProgrammaticScrollRef = useRef<boolean>(false);
+  const pendingScrollAnchorRef = useRef<{
+    normX: number;
+    normY: number;
+    viewX: number;
+    viewY: number;
+  } | null>(null);
+  const pinchStateRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    normX: number;
+    normY: number;
+    viewX: number;
+    viewY: number;
+    liveScale: number;
+  } | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const singleTouchStartRef = useRef<{ x: number; y: number; time: number; moved: boolean } | null>(null);
+
   const [viewerMode, setViewerMode] = useState<'canvas' | 'iframe'>('canvas');
   const [loadingDoc, setLoadingDoc] = useState<boolean>(true);
   const [renderingPage, setRenderingPage] = useState<boolean>(false);
   const [totalPages, setTotalPages] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit container width
+  const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit container width cleanly
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [activePdfUrl, setActivePdfUrl] = useState<string>('');
@@ -370,11 +395,48 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     isScanned?: boolean;
   } | null>(null);
 
+  const zoomScaleRef = useRef<number>(zoomScale);
+  zoomScaleRef.current = zoomScale;
+
   const proxyUrl = pdfPath ? `/api/pdf-proxy?path=${encodeURIComponent(pdfPath)}` : '';
   const staticPdfUrl = pdfPath ? toStaticPdfUrl(pdfPath) : '';
   const rawUrl = allowDownload && pdfPath ? toGitHubRawUrl(pdfPath) : '';
 
-  // Observe container width for crisp responsive page sizing
+  const applyZoomAnchoredAtClientPoint = useCallback(
+    (nextZoomRaw: number, clientX?: number, clientY?: number) => {
+      const clampedZoom = Math.max(0.6, Math.min(3.2, Number(nextZoomRaw.toFixed(2))));
+      const containerEl = containerRef.current;
+      const canvasEl = canvasRef.current;
+      userTouchedScrollRef.current = true;
+
+      if (containerEl && canvasEl && canvasEl.width > 0) {
+        const contRect = containerEl.getBoundingClientRect();
+        const canvasRect = canvasEl.getBoundingClientRect();
+        const targetClientX =
+          typeof clientX === 'number' ? clientX : contRect.left + containerEl.clientWidth / 2;
+        const targetClientY =
+          typeof clientY === 'number' ? clientY : contRect.top + containerEl.clientHeight / 2;
+        const normX = Math.max(0, Math.min(1, (targetClientX - canvasRect.left) / Math.max(1, canvasRect.width)));
+        const normY = Math.max(0, Math.min(1, (targetClientY - canvasRect.top) / Math.max(1, canvasRect.height)));
+        pendingScrollAnchorRef.current = {
+          normX,
+          normY,
+          viewX: targetClientX - contRect.left,
+          viewY: targetClientY - contRect.top,
+        };
+      }
+      setZoomScale(clampedZoom);
+    },
+    []
+  );
+
+  useEffect(() => {
+    userTouchedScrollRef.current = false;
+    autoScrolledKeyRef.current = '';
+    pendingScrollAnchorRef.current = null;
+  }, [pdfPath, page, highlightText]);
+
+  // Observe container width for crisp responsive portrait sizing
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -387,6 +449,147 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, [suspended, viewerMode]);
+
+  // Native non-passive touch listeners for smooth 2-finger pinch zoom & double-tap zoom at touched PDF section,
+  // while leaving single-finger 2D pan/scroll 100% native so position stays put when finger lifts.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || suspended || viewerMode !== 'canvas') return;
+
+    const getTouchDist = (t0: Touch, t1: Touch) =>
+      Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
+    const onTouchStart = (e: TouchEvent) => {
+      const canvasEl = canvasRef.current;
+      if (!canvasEl || canvasEl.width === 0) return;
+
+      if (e.touches.length === 2) {
+        singleTouchStartRef.current = null;
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        const dist = getTouchDist(t0, t1);
+        if (dist < 10) return;
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const contRect = el.getBoundingClientRect();
+        const canvasRect = canvasEl.getBoundingClientRect();
+        const normX = Math.max(0, Math.min(1, (midX - canvasRect.left) / Math.max(1, canvasRect.width)));
+        const normY = Math.max(0, Math.min(1, (midY - canvasRect.top) / Math.max(1, canvasRect.height)));
+        canvasEl.style.transformOrigin = `${(normX * 100).toFixed(2)}% ${(normY * 100).toFixed(2)}%`;
+        pinchStateRef.current = {
+          active: true,
+          startDist: dist,
+          startZoom: zoomScaleRef.current,
+          normX,
+          normY,
+          viewX: midX - contRect.left,
+          viewY: midY - contRect.top,
+          liveScale: 1,
+        };
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        singleTouchStartRef.current = {
+          x: t.clientX,
+          y: t.clientY,
+          time: Date.now(),
+          moved: false,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const canvasEl = canvasRef.current;
+      const pinch = pinchStateRef.current;
+      if (pinch && pinch.active && e.touches.length === 2 && canvasEl) {
+        if (e.cancelable) e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const targetZoom = Math.max(0.6, Math.min(3.2, pinch.startZoom * (dist / pinch.startDist)));
+        const liveScale = targetZoom / Math.max(0.1, pinch.startZoom);
+        pinch.liveScale = liveScale;
+        canvasEl.style.transform = `scale(${liveScale.toFixed(4)})`;
+        return;
+      }
+
+      if (e.touches.length === 1 && singleTouchStartRef.current) {
+        const t = e.touches[0];
+        const dx = Math.abs(t.clientX - singleTouchStartRef.current.x);
+        const dy = Math.abs(t.clientY - singleTouchStartRef.current.y);
+        if (dx > 8 || dy > 8) {
+          singleTouchStartRef.current.moved = true;
+          userTouchedScrollRef.current = true;
+        }
+      }
+    };
+
+    const finishPinchIfNeeded = () => {
+      const canvasEl = canvasRef.current;
+      const pinch = pinchStateRef.current;
+      if (!pinch || !pinch.active) return;
+      pinchStateRef.current = null;
+      if (canvasEl) {
+        canvasEl.style.transform = '';
+        canvasEl.style.transformOrigin = '';
+      }
+      const finalZoom = Math.max(
+        0.6,
+        Math.min(3.2, Number((pinch.startZoom * pinch.liveScale).toFixed(2)))
+      );
+      if (Math.abs(finalZoom - zoomScaleRef.current) >= 0.03) {
+        userTouchedScrollRef.current = true;
+        pendingScrollAnchorRef.current = {
+          normX: pinch.normX,
+          normY: pinch.normY,
+          viewX: pinch.viewX,
+          viewY: pinch.viewY,
+        };
+        setZoomScale(finalZoom);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pinchStateRef.current?.active && e.touches.length < 2) {
+        finishPinchIfNeeded();
+        return;
+      }
+
+      const tapStart = singleTouchStartRef.current;
+      singleTouchStartRef.current = null;
+      if (tapStart && !tapStart.moved && Date.now() - tapStart.time < 260 && e.changedTouches.length === 1) {
+        const endTouch = e.changedTouches[0];
+        const target = e.target as HTMLElement | null;
+        if (target && canvasRef.current && (target === canvasRef.current || canvasRef.current.contains(target))) {
+          const now = Date.now();
+          const prevTap = lastTapRef.current;
+          if (
+            prevTap &&
+            now - prevTap.time < 320 &&
+            Math.hypot(endTouch.clientX - prevTap.x, endTouch.clientY - prevTap.y) < 34
+          ) {
+            lastTapRef.current = null;
+            const nextZoom = zoomScaleRef.current < 1.55 ? 2.0 : 1.0;
+            applyZoomAnchoredAtClientPoint(nextZoom, endTouch.clientX, endTouch.clientY);
+          } else {
+            lastTapRef.current = { time: now, x: endTouch.clientX, y: endTouch.clientY };
+          }
+        }
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', finishPinchIfNeeded, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', finishPinchIfNeeded);
+    };
+  }, [applyZoomAnchoredAtClientPoint, suspended, viewerMode]);
 
   // Load ONLY ONE active PDF using multi-tier candidate URLs (Direct static Vercel/Vite path -> Express proxy -> GitHub raw)
   useEffect(() => {
@@ -579,9 +782,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       }
 
       const baseViewport = pdfPage.getViewport({ scale: 1 });
-      const availWidth = Math.max(280, (containerWidth || 720) - 24);
+      const availWidth = Math.max(220, (containerWidth || 360) - (compact ? 12 : 20));
       const fitScale = availWidth / baseViewport.width;
-      const finalScale = Math.max(0.4, Math.min(3.5, fitScale * zoomScale));
+      const finalScale = Math.max(0.4, Math.min(3.8, fitScale * zoomScale));
 
       // Cap devicePixelRatio at 2 to prevent huge canvas bitmap RAM allocation on high-DPI mobile screens
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -755,11 +958,39 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         });
       }
 
-      if (firstHighlightTop !== null && containerRef.current) {
-        const containerEl = containerRef.current;
-        const targetScrollTop = Math.max(0, firstHighlightTop - containerEl.clientHeight * 0.28);
+      const targetKey = `${pdfPath}::${safePage}::${highlightText || ''}`;
+      const containerEl = containerRef.current;
+      const scrollAnchor = pendingScrollAnchorRef.current;
+      pendingScrollAnchorRef.current = null;
+
+      if (scrollAnchor && containerEl) {
+        isProgrammaticScrollRef.current = true;
+        requestAnimationFrame(() => {
+          const contRect = containerEl.getBoundingClientRect();
+          const canvasRect = canvas.getBoundingClientRect();
+          const canvasLeftInScroll = canvasRect.left - contRect.left + containerEl.scrollLeft;
+          const canvasTopInScroll = canvasRect.top - contRect.top + containerEl.scrollTop;
+          const targetLeft = Math.max(0, canvasLeftInScroll + scrollAnchor.normX * canvasRect.width - scrollAnchor.viewX);
+          const targetTop = Math.max(0, canvasTopInScroll + scrollAnchor.normY * canvasRect.height - scrollAnchor.viewY);
+          containerEl.scrollTo({ left: targetLeft, top: targetTop, behavior: 'auto' });
+          requestAnimationFrame(() => {
+            isProgrammaticScrollRef.current = false;
+          });
+        });
+      } else if (
+        firstHighlightTop !== null &&
+        containerEl &&
+        !userTouchedScrollRef.current &&
+        autoScrolledKeyRef.current !== targetKey
+      ) {
+        autoScrolledKeyRef.current = targetKey;
+        const targetScrollTop = Math.max(0, firstHighlightTop - containerEl.clientHeight * 0.25);
+        isProgrammaticScrollRef.current = true;
         requestAnimationFrame(() => {
           containerEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+          window.setTimeout(() => {
+            isProgrammaticScrollRef.current = false;
+          }, 400);
         });
       }
 
@@ -774,7 +1005,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         setRenderingPage(false);
       }
     }
-  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerWidth, zoomScale, highlightText, onPageChange]);
+  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerWidth, compact, zoomScale, highlightText, onPageChange]);
 
   useEffect(() => {
     onHighlightMatchRef.current?.({
@@ -884,30 +1115,34 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   return (
     <div className="w-full h-full flex flex-col bg-slate-950 overflow-hidden">
       {/* Compact Viewer Sub-bar (Zoom + Mode Switch + Proxy Link) */}
-      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-300 shrink-0">
-        <div className="flex items-center gap-1.5">
+      <div
+        className={`${
+          compact ? 'px-2 py-1' : 'px-3 py-1.5'
+        } bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-1.5 text-[11px] text-slate-300 shrink-0`}
+      >
+        <div className="flex items-center gap-1 min-w-0">
           {viewerMode === 'canvas' && (
             <>
               <button
                 type="button"
-                onClick={() => setZoomScale(z => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                onClick={() => applyZoomAnchoredAtClientPoint(zoomScale - 0.25)}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
                 title="जुम घटाउनुहोस्"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => setZoomScale(1)}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono tabular-nums cursor-pointer"
+                onClick={() => applyZoomAnchoredAtClientPoint(1)}
+                className="px-1.5 sm:px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono tabular-nums cursor-pointer shrink-0"
                 title="स्क्रिन फिट रिसेट"
               >
                 {Math.round(zoomScale * 100)}%
               </button>
               <button
                 type="button"
-                onClick={() => setZoomScale(z => Math.min(2.4, Number((z + 0.15).toFixed(2))))}
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                onClick={() => applyZoomAnchoredAtClientPoint(zoomScale + 0.25)}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
                 title="जुम बढाउनुहोस्"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -915,13 +1150,13 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             </>
           )}
           {totalPages > 0 && (
-            <span className="ml-1 text-slate-300 font-medium tabular-nums truncate max-w-[230px]">
+            <span className="ml-1 text-slate-300 font-medium tabular-nums truncate max-w-[140px] sm:max-w-[230px]">
               {formatDualPageLabel(pdfPath, Math.max(1, Math.min(totalPages, page)), totalPages)}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {viewerMode === 'canvas' && totalPages > 0 && !errorMsg && (
             <button
               type="button"
@@ -935,7 +1170,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               ) : (
                 <Printer className="w-3 h-3" />
               )}
-              <span>प्रिन्ट</span>
+              <span className={compact ? 'hidden sm:inline' : ''}>प्रिन्ट</span>
             </button>
           )}
 
@@ -945,7 +1180,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewerMode('canvas')}
-                  className={`px-2 py-0.5 rounded text-[11px] cursor-pointer transition-colors ${
+                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] cursor-pointer transition-colors ${
                     viewerMode === 'canvas' ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-white'
                   }`}
                   title="कम RAM स्ट्रिमिङ दर्शक (सबै डिभाइसका लागि उपयुक्त)"
@@ -955,7 +1190,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewerMode('iframe')}
-                  className={`px-2 py-0.5 rounded text-[11px] cursor-pointer transition-colors ${
+                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] cursor-pointer transition-colors ${
                     viewerMode === 'iframe' ? 'bg-slate-700 text-white font-semibold' : 'text-slate-400 hover:text-white'
                   }`}
                   title="नेटिभ ब्राउजर PDF दर्शक"
@@ -968,7 +1203,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 href={`${activePdfUrl || staticPdfUrl || proxyUrl || rawUrl}#page=${page}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
                 title="PDF नयाँ ट्याबमा खोल्नुहोस्"
               >
                 <ExternalLink className="w-3 h-3" />
@@ -990,115 +1225,127 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           />
         </div>
       ) : (
-        <div
-          ref={containerRef}
-          className="flex-1 overflow-auto bg-slate-900/95 p-3 flex flex-col items-center relative"
-        >
-          {(loadingDoc || renderingPage) && !errorMsg && (
-            <div className="sticky top-2 z-20 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/90 border border-slate-700 text-xs text-slate-200 shadow-lg mb-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-              <span>
-                {loadingDoc ? 'PDF कागजात लोड हुँदैछ...' : `पृष्ठ ${toDeva(page)} रेन्डर हुँदैछ...`}
-              </span>
-            </div>
-          )}
-
-          {!loadingDoc && !errorMsg && activeHighlightBadge && (
-            <div
-              className={`sticky top-2 z-10 inline-flex items-center gap-2 px-3 py-1 rounded-lg border text-[11px] font-semibold shadow-md mb-2 max-w-[92%] truncate ${
-                activeHighlightBadge.matchedOnPage
-                  ? 'bg-rose-950/95 border-rose-500/70 text-rose-100'
-                  : 'bg-amber-950/95 border-amber-500/60 text-amber-100'
-              }`}
-              title={activeHighlightBadge.label}
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-900/95">
+          {/* Pinned Viewport Edge Page Turn Buttons (never shift or cover text on zoom/pan) */}
+          {!errorMsg && page > 1 && (
+            <button
+              type="button"
+              onClick={() => onPageChange?.(Math.max(1, page - 1))}
+              className="absolute left-1.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-12 sm:w-12 sm:h-16 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 shadow-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
+              title="अघिल्लो पृष्ठ (Previous Page)"
             >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  activeHighlightBadge.matchedOnPage ? 'bg-rose-400' : 'bg-amber-400'
-                }`}
-              />
-              <span className="truncate">
-                {activeHighlightBadge.matchedOnPage
-                  ? `लक्षित दफा हाइलाइट: ${activeHighlightBadge.label}`
-                  : activeHighlightBadge.isScanned
-                    ? `लक्षित दफा (स्क्यान पृष्ठ): ${activeHighlightBadge.label}`
-                    : `लक्षित दफा: ${activeHighlightBadge.label}`}
-              </span>
-            </div>
+              <ChevronLeft className="w-5 h-5 sm:w-8 sm:h-8" />
+            </button>
+          )}
+          {!errorMsg && (!totalPages || page < totalPages) && (
+            <button
+              type="button"
+              onClick={() => onPageChange?.(totalPages > 0 ? Math.min(totalPages, page + 1) : page + 1)}
+              className="absolute right-1.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-12 sm:w-12 sm:h-16 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 shadow-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
+              title="पछिल्लो पृष्ठ (Next Page)"
+            >
+              <ChevronRight className="w-5 h-5 sm:w-8 sm:h-8" />
+            </button>
           )}
 
-          {errorMsg ? (
-            <div className="my-auto max-w-md w-full bg-slate-800 border border-rose-500/40 rounded-xl p-5 text-center space-y-3 text-xs text-slate-200">
-              <AlertTriangle className="w-7 h-7 text-rose-400 mx-auto" />
-              <div className="font-semibold text-sm text-white">PDF लोड गर्न समस्या भयो</div>
-              <p className="text-slate-300 break-words">{errorMsg}</p>
-              <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
-                <button
-                  type="button"
-                  onClick={() => setReloadNonce(n => n + 1)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>पुनः प्रयास</span>
-                </button>
-                {allowDownload && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setViewerMode('iframe')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-medium cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>नेटिभ Iframe खोल्नुहोस्</span>
-                    </button>
-                    <a
-                      href={rawUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
-                      title="मूल PDF फाइल नयाँ ट्याबमा खोल्नुहोस्"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>मूल PDF खोल्नुहोस्</span>
-                    </a>
-                  </>
-                )}
+          <div
+            ref={containerRef}
+            style={{ touchAction: 'pan-x pan-y' }}
+            onScroll={() => {
+              if (!isProgrammaticScrollRef.current) {
+                userTouchedScrollRef.current = true;
+              }
+            }}
+            className={`flex-1 overflow-auto overscroll-contain ${
+              compact ? 'p-1.5 sm:p-2' : 'p-2 sm:p-3'
+            } flex flex-col relative`}
+          >
+            {(loadingDoc || renderingPage) && !errorMsg && (
+              <div className="sticky top-1.5 left-0 right-0 mx-auto z-20 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700 text-[11px] sm:text-xs text-slate-200 shadow-lg mb-1.5 w-fit">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                <span>
+                  {loadingDoc ? 'PDF कागजात लोड हुँदैछ...' : `पृष्ठ ${toDeva(page)} रेन्डर हुँदैछ...`}
+                </span>
               </div>
-            </div>
-          ) : (
-            <div className="relative w-full flex items-center justify-center my-auto">
-              {/* Floating Book Left Page Turn Button */}
-              {page > 1 && (
-                <button
-                  type="button"
-                  onClick={() => onPageChange?.(Math.max(1, page - 1))}
-                  className="absolute left-2 md:left-6 z-20 w-11 h-16 sm:w-14 sm:h-20 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-amber-300 border border-slate-700 shadow-2xl flex items-center justify-center transition-all transform hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-xs"
-                  title="अघिल्लो पृष्ठ (Previous Page)"
-                >
-                  <ChevronLeft className="w-8 h-8 sm:w-10 sm:h-10" />
-                </button>
-              )}
+            )}
 
-              {/* Persistent Canvas (never unmounted mid-render on page turn) */}
-              <canvas
-                ref={canvasRef}
-                onContextMenu={allowDownload ? undefined : e => e.preventDefault()}
-                className="shadow-2xl rounded bg-white block mx-auto transition-opacity duration-200 ease-out"
-              />
+            {!loadingDoc && !errorMsg && activeHighlightBadge && (
+              <div
+                className={`sticky top-1.5 mx-auto z-10 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-[10px] sm:text-[11px] font-semibold shadow-md mb-1.5 max-w-[92%] truncate w-fit ${
+                  activeHighlightBadge.matchedOnPage
+                    ? 'bg-rose-950/95 border-rose-500/70 text-rose-100'
+                    : 'bg-amber-950/95 border-amber-500/60 text-amber-100'
+                }`}
+                title={activeHighlightBadge.label}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    activeHighlightBadge.matchedOnPage ? 'bg-rose-400' : 'bg-amber-400'
+                  }`}
+                />
+                <span className="truncate">
+                  {activeHighlightBadge.matchedOnPage
+                    ? `लक्षित हाइलाइट: ${activeHighlightBadge.label}`
+                    : activeHighlightBadge.isScanned
+                      ? `लक्षित (स्क्यान): ${activeHighlightBadge.label}`
+                      : `लक्षित: ${activeHighlightBadge.label}`}
+                </span>
+              </div>
+            )}
 
-              {/* Floating Book Right Page Turn Button */}
-              {(!totalPages || page < totalPages) && (
-                <button
-                  type="button"
-                  onClick={() => onPageChange?.(totalPages > 0 ? Math.min(totalPages, page + 1) : page + 1)}
-                  className="absolute right-2 md:right-6 z-20 w-11 h-16 sm:w-14 sm:h-20 rounded-xl bg-slate-900/85 hover:bg-slate-800 text-amber-300 border border-slate-700 shadow-2xl flex items-center justify-center transition-all transform hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-xs"
-                  title="पछिल्लो पृष्ठ (Next Page)"
-                >
-                  <ChevronRight className="w-8 h-8 sm:w-10 sm:h-10" />
-                </button>
-              )}
-            </div>
-          )}
+            {errorMsg ? (
+              <div className="my-auto mx-auto max-w-md w-full bg-slate-800 border border-rose-500/40 rounded-xl p-5 text-center space-y-3 text-xs text-slate-200">
+                <AlertTriangle className="w-7 h-7 text-rose-400 mx-auto" />
+                <div className="font-semibold text-sm text-white">PDF लोड गर्न समस्या भयो</div>
+                <p className="text-slate-300 break-words">{errorMsg}</p>
+                <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setReloadNonce(n => n + 1)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>पुनः प्रयास</span>
+                  </button>
+                  {allowDownload && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setViewerMode('iframe')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-medium cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>नेटिभ Iframe खोल्नुहोस्</span>
+                      </button>
+                      <a
+                        href={rawUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
+                        title="मूल PDF फाइल नयाँ ट्याबमा खोल्नुहोस्"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>मूल PDF खोल्नुहोस्</span>
+                      </a>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="relative min-w-full w-fit flex items-center justify-center m-auto">
+                {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
+                <canvas
+                  ref={canvasRef}
+                  onDoubleClick={e => {
+                    const nextZoom = zoomScaleRef.current < 1.55 ? 2.0 : 1.0;
+                    applyZoomAnchoredAtClientPoint(nextZoom, e.clientX, e.clientY);
+                  }}
+                  onContextMenu={allowDownload ? undefined : e => e.preventDefault()}
+                  className="shadow-2xl rounded bg-white block transition-opacity duration-200 ease-out"
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

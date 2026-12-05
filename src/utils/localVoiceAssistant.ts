@@ -23,7 +23,12 @@ import {
   isAnusuchiRow,
 } from './urlUtils';
 import { buildDafaSummaryDocId } from './summaryDocIds';
-import { cleanSpokenNepali } from './cleanSpokenNepali';
+import {
+  buildSectionSpokenNepali,
+  cleanPdfTitleForSpeech,
+  cleanSpokenNepali,
+  isConstitutionDocument,
+} from './cleanSpokenNepali';
 
 export interface LocalPortalKnowledgeBase {
   allRows: LegalRow[];
@@ -538,9 +543,16 @@ function searchPortalRowsAndSummaries(
 
 function formatRowLabel(row: LegalRow): string {
   const isAnu = isAnusuchiRow(row);
+  const isConst = isConstitutionDocument({
+    pdfName: row.pdf_name,
+    pdfPath: row.pdf_path,
+    folderName: row.folder_name,
+    recordType: row.type,
+  });
+  const secUnit = isConst ? 'धारा' : row.type || 'दफा';
   const secId = isAnu
     ? row.anusuchi_id || 'अनुसूची'
-    : `${row.type || 'दफा'} ${getDisplaySectionId(row) || row.section_id || ''}`.trim();
+    : `${secUnit} ${getDisplaySectionId(row) || row.section_id || ''}`.trim();
   const title = (isAnu
     ? row.anusuchi_title || row.title_name
     : getDisplaySectionTitle(row) || row.title_name || row.anusuchi_title || ''
@@ -573,17 +585,23 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 2. Explain currently open modal row / section
+  // 2. Explain currently open modal row / section (including all saved updafas)
   if (
     active.activeRowSummary &&
     /(यो के हो|यसको अर्थ|बुझाऊ|व्याख्या|explain this|what does this mean|अर्थ भन)/i.test(transcript)
   ) {
     const summary = String(active.activeRowSummary).trim();
-    const label = String(active.sectionLabel || active.pdfName || '').trim();
+    const label = String(active.sectionLabel || cleanPdfTitleForSpeech(active.pdfName || '')).trim();
+    const isConst = isConstitutionDocument({
+      pdfName: active.pdfName,
+      pdfPath: active.pdfPath,
+      folderName: active.activeFolderName,
+      textSample: `${label} ${summary}`,
+    });
     return {
       action: 'explain_current',
       params: { language: lang },
-      spokenReply: `${label ? `${label} को सारांश: ` : ''}${summary.slice(0, 700)}`,
+      spokenReply: cleanSpokenNepali(summary || `${label} को व्यवस्था`, { isConstitution: isConst }),
       displayText: `**${label || 'वर्तमान दफा'}**\n\n${summary}`,
     };
   }
@@ -602,12 +620,14 @@ export async function resolveLocalVoiceCommand(params: {
       String(active.pdfName || '') ||
       kb.documents.find(d => d.path === targetPath)?.filename ||
       'PDF दस्तावेज';
+    const cleanTargetName = cleanPdfTitleForSpeech(targetName) || 'दस्तावेज';
+    const isTargetConst = isConstitutionDocument({ pdfName: targetName, pdfPath: targetPath });
     const pageToRead = requestedPage || String(active.page || '1');
     const pageNum = Math.max(1, parseInt(toAsciiDigits(pageToRead), 10) || 1);
 
     const extracted = await extractPdfPageTextClientOrServer(targetPath, pageNum);
     if (extracted && extracted.length > 35) {
-      const spokenPart = extracted.slice(0, 750);
+      const spokenPart = extracted.slice(0, 1400);
       return {
         action: 'read_pdf',
         params: {
@@ -618,15 +638,17 @@ export async function resolveLocalVoiceCommand(params: {
         matchedPdfPath: targetPath,
         matchedPdfName: targetName,
         matchedPage: String(pageNum),
-        spokenReply:
+        spokenReply: cleanSpokenNepali(
           lang === 'en'
-            ? `Reading page ${pageNum} of ${targetName}. ${spokenPart}`
-            : `${targetName} को पृष्ठ ${pageNum} बाट पाठ सुनाउँदैछु: ${spokenPart}`,
-        displayText: `**${targetName} (पृष्ठ ${pageNum})**\n\n${extracted.slice(0, 1400)}`,
+            ? `Reading page ${pageNum}. ${spokenPart}`
+            : `पृष्ठ ${pageNum} बाट पाठ सुनाउँदैछु: ${spokenPart}`,
+          { isConstitution: isTargetConst }
+        ),
+        displayText: `**${cleanTargetName} (पृष्ठ ${pageNum})**\n\n${extracted.slice(0, 1400)}`,
       };
     }
 
-    // If scanned PDF has no embedded text layer, speak stored dafa/PDF summaries for that page!
+    // If scanned PDF has no embedded text layer, speak stored dafa/PDF summaries & all saved updafas for that page!
     const pageRows = kb.allRows.filter(r => {
       const sameDoc =
         r.pdf_path === targetPath ||
@@ -636,25 +658,41 @@ export async function resolveLocalVoiceCommand(params: {
       return rPage === String(pageNum);
     });
 
-    const pageSummaries = pageRows
+    const pageSpokenList = pageRows
       .map(r => {
         const rec = kb.cachedDafaMap.get(buildDafaSummaryDocId(r));
-        const label = formatRowLabel(r);
-        return rec?.summaryNepali ? `${label}: ${rec.summaryNepali}` : label;
+        if (rec) {
+          return buildSectionSpokenNepali({
+            pdfName: r.pdf_name,
+            pdfPath: r.pdf_path,
+            folderName: r.folder_name,
+            recordType: r.type,
+            sectionId: getDisplaySectionId(r) || r.section_id,
+            anusuchiId: r.anusuchi_id,
+            titleName: getDisplaySectionTitle(r) || r.title_name || r.anusuchi_title,
+            isAnusuchi: isAnusuchiRow(r),
+            summaryNepali: rec.summaryNepali,
+            updafaSummary: rec.updafaSummary,
+            updafaItems: rec.updafaItems,
+            keyObligations: rec.keyObligations,
+            includeDocNamePrefix: false,
+          });
+        }
+        return formatRowLabel(r);
       })
       .filter(Boolean);
 
     const pdfSum = findPdfSummaryRecord(targetPath, targetName, kb.cachedPdfSummaries);
-    if (pageSummaries.length > 0) {
-      const combined = pageSummaries.slice(0, 3).join(' । ');
+    if (pageSpokenList.length > 0) {
+      const combined = pageSpokenList.slice(0, 3).join(' । ');
       return {
         action: 'read_pdf',
         params: { pdfPath: targetPath, page: String(pageNum), language: lang },
         matchedPdfPath: targetPath,
         matchedPdfName: targetName,
         matchedPage: String(pageNum),
-        spokenReply: `${targetName} को पृष्ठ ${pageNum} मा रहेका विवरण: ${combined.slice(0, 750)}`,
-        displayText: `**${targetName} — पृष्ठ ${pageNum} सारांश**\n\n${pageSummaries.slice(0, 4).join('\n\n')}`,
+        spokenReply: cleanSpokenNepali(combined, { isConstitution: isTargetConst }),
+        displayText: `**${cleanTargetName} — पृष्ठ ${pageNum} सारांश**\n\n${pageSpokenList.slice(0, 4).join('\n\n')}`,
       };
     }
 
@@ -665,8 +703,8 @@ export async function resolveLocalVoiceCommand(params: {
         matchedPdfPath: targetPath,
         matchedPdfName: targetName,
         matchedPage: String(pageNum),
-        spokenReply: `${targetName} (पृष्ठ ${pageNum}) स्क्यान गरिएको PDF भएकोले यसको सारांश सुनाउँदैछु: ${pdfSum.overview.slice(0, 700)}`,
-        displayText: `**${targetName} (सारांश)**\n\n${pdfSum.overview}`,
+        spokenReply: cleanSpokenNepali(pdfSum.overview, { isConstitution: isTargetConst }),
+        displayText: `**${cleanTargetName} (सारांश)**\n\n${pdfSum.overview}`,
       };
     }
 
@@ -676,11 +714,13 @@ export async function resolveLocalVoiceCommand(params: {
       matchedPdfPath: targetPath,
       matchedPdfName: targetName,
       matchedPage: String(pageNum),
-      spokenReply:
+      spokenReply: cleanSpokenNepali(
         lang === 'en'
-          ? `Opened ${targetName} at page ${pageNum}, but this scanned page has no readable text layer.`
-          : `${targetName} को पृष्ठ ${pageNum} खोलियो, तर यो पृष्ठ स्क्यान गरिएको छवि भएकोले सिधै अक्षर पढ्न सकिएन।`,
-      displayText: `${targetName} (पृष्ठ ${pageNum}) खोलियो।`,
+          ? `Opened ${cleanTargetName} at page ${pageNum}, but this scanned page has no readable text layer.`
+          : `${cleanTargetName} को पृष्ठ ${pageNum} खोलियो, तर यो पृष्ठ स्क्यान गरिएको छवि भएकोले सिधै अक्षर पढ्न सकिएन।`,
+        { isConstitution: isTargetConst }
+      ),
+      displayText: `${cleanTargetName} (पृष्ठ ${pageNum}) खोलियो।`,
     };
   }
 
@@ -693,10 +733,12 @@ export async function resolveLocalVoiceCommand(params: {
       String(active.pdfName || '') ||
       kb.documents.find(d => d.path === targetPath)?.filename ||
       'दस्तावेज';
+    const cleanTargetName = cleanPdfTitleForSpeech(targetName) || 'दस्तावेज';
+    const isTargetConst = isConstitutionDocument({ pdfName: targetName, pdfPath: targetPath });
 
     const pdfSum = findPdfSummaryRecord(targetPath, targetName, kb.cachedPdfSummaries);
     const summaryText = pdfSum
-      ? [pdfSum.overview, ...(pdfSum.keyPoints || []).slice(0, 3)].filter(Boolean).join(' । ')
+      ? [pdfSum.overview, ...(pdfSum.keyPoints || []).slice(0, 5)].filter(Boolean).join(' । ')
       : '';
 
     return {
@@ -704,15 +746,18 @@ export async function resolveLocalVoiceCommand(params: {
       params: { pdfPath: targetPath, language: lang },
       matchedPdfPath: targetPath,
       matchedPdfName: targetName,
-      spokenReply: summaryText
-        ? `${targetName} को सारांश: ${summaryText.slice(0, 750)}`
-        : `${targetName} को सारांश विन्डो खोलिएको छ।`,
+      spokenReply: cleanSpokenNepali(
+        summaryText
+          ? `${cleanTargetName} को सारांश: ${summaryText}`
+          : `${cleanTargetName} को सारांश विन्डो खोलिएको छ।`,
+        { isConstitution: isTargetConst }
+      ),
       displayText: summaryText
-        ? `**${targetName} — सारांश**\n\n${pdfSum?.overview || ''}\n\n${(pdfSum?.keyPoints || [])
+        ? `**${cleanTargetName} — सारांश**\n\n${pdfSum?.overview || ''}\n\n${(pdfSum?.keyPoints || [])
             .slice(0, 4)
             .map(p => `• ${p}`)
             .join('\n')}`
-        : `${targetName} को सारांश विन्डो खोलियो।`,
+        : `${cleanTargetName} को सारांश विन्डो खोलियो।`,
     };
   }
 
@@ -724,7 +769,6 @@ export async function resolveLocalVoiceCommand(params: {
   );
 
   if (folderAlias && (wantsOpenVerb || !hasSectionNumber)) {
-    // Only navigate to folder immediately if it's an explicit folder/tab request or didn't match a specific PDF strongly
     const isExplicitFolderPhrase = /(फोल्डर|फोलडर|folder|ट्याब|tab|तुलना|compare|md sync|पुर्जा बाँड्ने|सबै दस्तावेज|मुख्य पृष्ठ)/i.test(
       transcript
     );
@@ -749,8 +793,10 @@ export async function resolveLocalVoiceCommand(params: {
   const docMatch = matchBestDocument(transcript, kb.documents);
   if (docMatch && wantsOpenVerb && !hasSectionNumber) {
     const requestedPage = extractRequestedPage(transcript) || '1';
+    const cleanDocName = cleanPdfTitleForSpeech(docMatch.doc.filename) || docMatch.doc.filename;
+    const isDocConst = isConstitutionDocument({ pdfName: docMatch.doc.filename, pdfPath: docMatch.doc.path });
     const pdfSum = findPdfSummaryRecord(docMatch.doc.path, docMatch.doc.filename, kb.cachedPdfSummaries);
-    const intro = pdfSum?.overview ? ` संक्षिप्त विवरण: ${pdfSum.overview.slice(0, 260)}` : '';
+    const intro = pdfSum?.overview ? ` संक्षिप्त विवरण: ${pdfSum.overview.slice(0, 400)}` : '';
     return {
       action: 'open_pdf',
       params: {
@@ -761,36 +807,81 @@ export async function resolveLocalVoiceCommand(params: {
       matchedPdfPath: docMatch.doc.path,
       matchedPdfName: docMatch.doc.filename,
       matchedPage: requestedPage,
-      spokenReply:
+      spokenReply: cleanSpokenNepali(
         lang === 'en'
-          ? `Opening ${docMatch.doc.filename} on page ${requestedPage}.${intro}`
-          : `${docMatch.doc.filename} (पृष्ठ ${requestedPage}) खोलिएको छ।${intro}`,
-      displayText: `**${docMatch.doc.filename}** (पृष्ठ ${requestedPage}) खोलियो।${
+          ? `Opening ${cleanDocName} on page ${requestedPage}.${intro}`
+          : `${cleanDocName} खोलिएको छ।${intro}`,
+        { isConstitution: isDocConst }
+      ),
+      displayText: `**${cleanDocName}** (पृष्ठ ${requestedPage}) खोलियो।${
         pdfSum?.overview ? `\n\n${pdfSum.overview}` : ''
       }`,
     };
   }
 
-  // 7. Search portal sections/summaries and speak verified Nepali legal answer!
+  // 7. Search portal sections/summaries and speak verified Nepali legal answer including ALL saved updafas!
   const { scoredRows, matchedPdfSummaries } = searchPortalRowsAndSummaries(transcript, kb, 4);
   const wantsSearchFilter = /(खोज|खोजिदेऊ|देखाऊ|search|find|filter)/i.test(lower);
 
   if (scoredRows.length > 0) {
     const top = scoredRows[0];
-    const topLabel = formatRowLabel(top.row);
     const topPage = top.row.title_page || top.row.anusuchi_print_page || '1';
-    const topSummary =
-      top.rec?.summaryNepali?.trim() ||
-      buildRowSummarySearchText(top.rec) ||
-      `${top.row.pdf_name} को पृष्ठ ${topPage} मा यो व्यवस्था उल्लेख छ।`;
+    const isTopConst = isConstitutionDocument({
+      pdfName: top.row.pdf_name,
+      pdfPath: top.row.pdf_path,
+      folderName: top.row.folder_name,
+      recordType: top.row.type,
+    });
+
+    const fullSpokenReply = top.rec
+      ? buildSectionSpokenNepali({
+          pdfName: top.row.pdf_name,
+          pdfPath: top.row.pdf_path,
+          folderName: top.row.folder_name,
+          recordType: top.row.type,
+          sectionId: getDisplaySectionId(top.row) || top.row.section_id,
+          anusuchiId: top.row.anusuchi_id,
+          titleName: getDisplaySectionTitle(top.row) || top.row.title_name || top.row.anusuchi_title,
+          isAnusuchi: isAnusuchiRow(top.row),
+          summaryNepali: top.rec.summaryNepali,
+          updafaSummary: top.rec.updafaSummary,
+          updafaItems: top.rec.updafaItems,
+          keyObligations: top.rec.keyObligations,
+          includeDocNamePrefix: true,
+        })
+      : buildSectionSpokenNepali({
+          pdfName: top.row.pdf_name,
+          pdfPath: top.row.pdf_path,
+          folderName: top.row.folder_name,
+          recordType: top.row.type,
+          sectionId: getDisplaySectionId(top.row) || top.row.section_id,
+          anusuchiId: top.row.anusuchi_id,
+          titleName: getDisplaySectionTitle(top.row) || top.row.title_name || top.row.anusuchi_title,
+          isAnusuchi: isAnusuchiRow(top.row),
+          summaryNepali: `${cleanPdfTitleForSpeech(top.row.pdf_name)} मा यो व्यवस्था उल्लेख छ।`,
+          includeDocNamePrefix: true,
+        });
 
     const extraLines = scoredRows
       .slice(0, 3)
       .map(({ row, rec }) => {
         const pg = row.title_page || row.anusuchi_print_page || '1';
         const lbl = formatRowLabel(row);
+        const cleanDoc = cleanPdfTitleForSpeech(row.pdf_name) || row.pdf_name;
         const sum = rec?.summaryNepali?.trim() || '';
-        return `• **${row.pdf_name}** (पृ. ${pg}) — ${lbl}${sum ? `\n  ${sum}` : ''}`;
+        const upSummary = rec?.updafaSummary?.trim() || '';
+        const upItemsText =
+          Array.isArray(rec?.updafaItems) && rec.updafaItems.length > 0
+            ? rec.updafaItems
+                .map(
+                  u =>
+                    `  - ${u.label || ''} ${u.title ? `(${u.title})` : ''}: ${u.summaryNepali || ''}`
+                )
+                .join('\n')
+            : '';
+        return `**${cleanDoc}** (पृ. ${pg}) — ${lbl}${sum ? `\n${sum}` : ''}${
+          upSummary ? `\n\n${upSummary}` : ''
+        }${upItemsText ? `\n${upItemsText}` : ''}`;
       })
       .join('\n\n');
 
@@ -813,14 +904,16 @@ export async function resolveLocalVoiceCommand(params: {
       matchedPdfPath: top.row.pdf_path,
       matchedPdfName: top.row.pdf_name,
       matchedPage: topPage,
-      spokenReply: cleanSpokenNepali(`${top.row.pdf_name} को ${topLabel} पृष्ठ ${topPage}: ${topSummary.slice(0, 700)}`),
+      spokenReply: cleanSpokenNepali(fullSpokenReply, { isConstitution: isTopConst }),
       displayText: extraLines,
     };
   }
 
   if (matchedPdfSummaries.length > 0) {
     const ps = matchedPdfSummaries[0];
-    const spoken = [ps.overview, ...(ps.keyPoints || []).slice(0, 2)].filter(Boolean).join(' । ');
+    const cleanPsName = cleanPdfTitleForSpeech(ps.pdfName) || ps.pdfName;
+    const isPsConst = isConstitutionDocument({ pdfName: ps.pdfName, pdfPath: ps.pdfPath });
+    const spoken = [ps.overview, ...(ps.keyPoints || []).slice(0, 4)].filter(Boolean).join(' । ');
     return {
       action: wantsSearchFilter ? 'search_dafa' : 'ask_question',
       params: {
@@ -831,8 +924,8 @@ export async function resolveLocalVoiceCommand(params: {
       },
       matchedPdfPath: ps.pdfPath,
       matchedPdfName: ps.pdfName,
-      spokenReply: cleanSpokenNepali(`${ps.pdfName}: ${spoken.slice(0, 720)}`),
-      displayText: `**${ps.pdfName}**\n\n${ps.overview}\n\n${(ps.keyPoints || [])
+      spokenReply: cleanSpokenNepali(spoken, { isConstitution: isPsConst }),
+      displayText: `**${cleanPsName}**\n\n${ps.overview}\n\n${(ps.keyPoints || [])
         .slice(0, 4)
         .map(p => `• ${p}`)
         .join('\n')}`,

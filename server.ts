@@ -420,11 +420,39 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
 app.post('/api/gemini/tts', async (req, res) => {
   try {
     const body = req.body || {};
-    const { text, style, language, voiceName, voiceStyle } = body;
-    const creds = await resolveUserGeminiCredentials(req, body);
-    const allowedVoices = ['Charon', 'Puck', 'Fenrir'];
-    const safeVoice = allowedVoices.includes(String(voiceName || ''))
-      ? (voiceName as 'Charon' | 'Puck' | 'Fenrir')
+    const { text, style, language, voiceName, voiceStyle, ttsModel } = body;
+    let ttsCreds = {
+      userApiKey: body?.userApiKey ? String(body.userApiKey).trim() : undefined,
+      preferredModel: body?.preferredModel ? String(body.preferredModel) : undefined,
+      preferredVertexai:
+        typeof body?.preferredVertexai === 'boolean' ? body.preferredVertexai : undefined,
+      allowServerKey: true,
+    };
+    try {
+      const resolved = await resolveUserGeminiCredentials(req, body);
+      ttsCreds = { ...ttsCreds, ...resolved, allowServerKey: true };
+    } catch {
+      // Fall back to server key for public TTS narration
+    }
+    const allowedVoices = [
+      'Charon',
+      'Fenrir',
+      'Puck',
+      'Orus',
+      'Alnilam',
+      'Enceladus',
+      'Umbriel',
+      'Schedar',
+      'Sadaltager',
+      'Algenib',
+      'Achird',
+      'Iapetus',
+      'Rasalgethi',
+      'Zubenelgenubi',
+    ] as const;
+    type MaleVoice = (typeof allowedVoices)[number];
+    const safeVoice: MaleVoice = allowedVoices.includes(String(voiceName || '') as MaleVoice)
+      ? (voiceName as MaleVoice)
       : 'Charon';
     const safeStyle =
       voiceStyle === 'nepali_documentary' ||
@@ -433,13 +461,18 @@ app.post('/api/gemini/tts', async (req, res) => {
       voiceStyle === 'cinematic_hero'
         ? voiceStyle
         : 'nepali_documentary';
-    const audioBase64 = await generateSpeechTtsWithGemini(String(text || '').slice(0, 1800), {
+    const safeTtsModel =
+      ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
+        ? ttsModel
+        : undefined;
+    const audioBase64 = await generateSpeechTtsWithGemini(String(text || '').slice(0, 3200), {
       language: language === 'ne' || language === 'en' ? language : undefined,
       voiceName: safeVoice,
       voiceStyle: safeStyle,
       style: style ? String(style) : undefined,
-      userApiKey: creds.userApiKey,
-      preferredVertexai: creds.preferredVertexai,
+      ttsModel: safeTtsModel,
+      userApiKey: ttsCreds.userApiKey,
+      preferredVertexai: ttsCreds.preferredVertexai,
       allowServerKey: true,
     });
     res.json({ success: true, audioBase64 });

@@ -109,35 +109,35 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 overflow-hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-1 sm:p-4"
       onClick={onClose}
     >
       <FontSizeScope
         windowId="pdf-viewer-modal"
-        className="relative bg-slate-900 rounded-2xl shadow-2xl border border-slate-700 w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-slate-900 rounded-xl sm:rounded-2xl shadow-2xl border border-slate-700 w-full max-w-5xl h-[95dvh] sm:h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3 bg-slate-800 text-white flex items-center justify-between gap-2 border-b border-slate-700">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-8 h-8 rounded-lg bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+        <div className="px-2.5 sm:px-5 py-2 sm:py-3 bg-slate-800 text-white flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 overflow-hidden">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
               <FileText className="w-4 h-4" />
             </div>
-            <div className="overflow-hidden space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-bold text-sm sm:text-base text-white truncate">
+            <div className="overflow-hidden space-y-0.5 min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h3 className="font-bold text-xs sm:text-base text-white truncate max-w-[200px] sm:max-w-none">
                   {pdfName}
                 </h3>
                 <OrdinanceHoverBadge
                   ordinances={matchingOrdinances}
-                  onOpenPdf={(p, pg, h) => {
+                  onOpenPdf={(p, pg) => {
                     setCurrentPage(toPhysicalPdfPage(p, devaToNum(pg)));
                   }}
                 />
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-400 truncate">
+              <div className="flex items-center gap-2 text-[11px] sm:text-xs text-slate-400 truncate">
                 {isAdminOrOwner && !pdfPath.startsWith('blob:') && (
-                  <span className="font-mono truncate">{pdfPath}</span>
+                  <span className="hidden sm:inline font-mono truncate">{pdfPath}</span>
                 )}
                 {printedInfo.hasShift && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold shrink-0 text-[10px]">
@@ -150,15 +150,15 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
             {/* Physical PDF Page Jumper */}
-            <div className="flex items-center gap-1.5 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-300">
+            <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-900/80 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-700 text-xs text-slate-300">
               <span className="hidden sm:inline">PDF पृष्ठ:</span>
               <button
                 type="button"
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage <= 1}
-                className="p-1 hover:text-white hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
+                className="p-0.5 sm:p-1 hover:text-white hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
                 title="अघिल्लो पृष्ठ"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -172,10 +172,10 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                   const next = Math.max(1, parseInt(e.target.value, 10) || 1);
                   setCurrentPage(totalPages > 0 ? Math.min(totalPages, next) : next);
                 }}
-                className="w-12 bg-slate-800 text-center font-bold text-amber-300 rounded px-1 py-0.5 border border-slate-600 text-xs"
+                className="w-10 sm:w-12 bg-slate-800 text-center font-bold text-amber-300 rounded px-1 py-0.5 border border-slate-600 text-xs"
               />
               {totalPages > 0 && (
-                <span className="text-slate-400 font-mono tabular-nums">
+                <span className="text-slate-400 font-mono tabular-nums text-[11px]">
                   / {toDeva(totalPages)}
                 </span>
               )}
@@ -185,19 +185,21 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                   setCurrentPage(p => (totalPages > 0 ? Math.min(totalPages, p + 1) : p + 1))
                 }
                 disabled={totalPages > 0 && currentPage >= totalPages}
-                className="p-1 hover:text-white hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
+                className="p-0.5 sm:p-1 hover:text-white hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
                 title="पछिल्लो पृष्ठ"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <FontSizeControls variant="dark" />
+            <div className="hidden sm:flex items-center">
+              <FontSizeControls variant="dark" />
+            </div>
 
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer"
+              className="p-1 sm:p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer"
               title="बन्द गर्नुहोस्"
             >
               <X className="w-5 h-5" />
@@ -220,12 +222,12 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
         </div>
 
         {/* Footer info & Live Offset Tuner */}
-        <div className="px-4 sm:px-5 py-2 bg-slate-800/90 text-slate-300 text-xs border-t border-slate-700 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-2.5 sm:px-5 py-1.5 sm:py-2 bg-slate-800/90 text-slate-300 text-[11px] sm:text-xs border-t border-slate-700 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0">
           <div className="flex items-center gap-2 truncate">
             <span>
               {calibration.effectivePhysicalOffset !== 0
-                ? `डेटा पृष्ठ ${toDeva(rawDataPage)} → PDF पृष्ठ ${toDeva(currentPage)} (अफसेट ${calibration.effectivePhysicalOffset > 0 ? `+${toDeva(calibration.effectivePhysicalOffset)}` : toDeva(calibration.effectivePhysicalOffset)})`
-                : 'प्रत्यक्ष PDF स्ट्रिम (कम RAM)'}
+                ? `डेटा पृ. ${toDeva(rawDataPage)} → PDF पृ. ${toDeva(currentPage)} (अफसेट ${calibration.effectivePhysicalOffset > 0 ? `+${toDeva(calibration.effectivePhysicalOffset)}` : toDeva(calibration.effectivePhysicalOffset)})`
+                : 'प्रत्यक्ष PDF स्ट्रिम'}
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -278,12 +280,15 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
           </div>
         </div>
 
-        <LegalDisclaimerNotice variant="dark" />
+        <div className="hidden sm:block">
+          <LegalDisclaimerNotice variant="dark" />
+        </div>
 
         <HighlightedPdfSummaryBar
           matchInfo={highlightMatch}
           allRows={allRows}
           cachedDafaMap={cachedDafaMap}
+          compact
         />
       </FontSizeScope>
     </div>

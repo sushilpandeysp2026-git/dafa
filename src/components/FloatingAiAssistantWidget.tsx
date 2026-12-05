@@ -40,12 +40,13 @@ import {
 } from '../utils/voicePreferences';
 import {
   pickSupportedRecorderMime,
-  playTtsWavBase64,
+  playTtsWavBase64AndWait,
   speakWithBrowserFallback,
+  splitSpeechChunks,
   stopAllVoicePlayback,
   unlockVoiceAudioPlayback,
 } from '../utils/voiceAudioPlayer';
-import { cleanSpokenNepali } from '../utils/cleanSpokenNepali';
+import { cleanSpokenNepali, isConstitutionDocument } from '../utils/cleanSpokenNepali';
 import {
   isBrowserSpeechRecognitionSupported,
   resolveLocalVoiceCommand,
@@ -174,6 +175,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const audioCtxRef = useRef<AudioContext | null>(null);
   const stopRequestedRef = useRef<boolean>(false);
   const speechSessionRef = useRef<BrowserSpeechSession | null>(null);
+  const ttsSequenceRef = useRef<number>(0);
+  const lastReplyPdfNameRef = useRef<string>('');
+  const lastReplySpeechTextRef = useRef<string>('');
 
   const dragStartRef = useRef<{
     startX: number;
@@ -320,19 +324,24 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   }, [cleanupRecordingResources]);
 
   const stopAudioPlayback = useCallback(() => {
+    ttsSequenceRef.current += 1;
     stopAllVoicePlayback();
     setIsSpeaking(false);
   }, []);
 
   const playBase64Wav = useCallback(
-    async (base64Audio: string, fallbackText?: string, fallbackLang: 'ne' | 'en' = 'ne') => {
-      if (!base64Audio) return;
+    async (
+      base64Audio: string,
+      fallbackText?: string,
+      fallbackLang: 'ne' | 'en' = 'ne',
+      seqId?: number
+    ): Promise<'ended' | 'stopped' | 'blocked' | 'failed'> => {
+      if (!base64Audio) return 'failed';
       setAutoplayBlocked(false);
-      const outcome = await playTtsWavBase64(base64Audio, {
+      const outcome = await playTtsWavBase64AndWait(base64Audio, {
         voiceStyle,
         onStart: () => setIsSpeaking(true),
-        onEnd: () => setIsSpeaking(false),
-        onError: () => setIsSpeaking(false),
+        isCancelled: () => typeof seqId === 'number' && ttsSequenceRef.current !== seqId,
       });
       if (outcome === 'blocked') {
         setIsSpeaking(false);
@@ -348,52 +357,57 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           setAutoplayBlocked(true);
         }
       }
+      return outcome;
     },
     [voiceStyle]
   );
 
   const speakReplyOutLoud = useCallback(
-    async (textToSpeak: string, lang: 'ne' | 'en', cachedBase64?: string) => {
-      const clean = cleanSpokenNepali(String(textToSpeak || '').trim());
+    async (
+      textToSpeak: string,
+      lang: 'ne' | 'en',
+      cachedBase64?: string,
+      matchedPdfNameHint?: string
+    ) => {
+      const pdfHint = matchedPdfNameHint ?? lastReplyPdfNameRef.current;
+      const clean = cleanSpokenNepali(String(textToSpeak || '').trim(), {
+        isConstitution: isConstitutionDocument({
+          pdfName: pdfHint,
+          textSample: textToSpeak,
+        }),
+      });
       if (!clean) return;
       setVoiceNotice('');
       setAutoplayBlocked(false);
 
-      // Zero-API-key mobile mode: speak directly using user's device SpeechSynthesis
-      if (!canUseGeminiAi) {
-        setVoiceStage('');
-        const spoke = speakWithBrowserFallback(clean, lang, {
-          voiceStyle,
-          onStart: () => setIsSpeaking(true),
-          onEnd: () => setIsSpeaking(false),
-          onError: () => setIsSpeaking(false),
-        });
-        if (!spoke) {
-          setVoiceNotice('यो ब्राउजरमा डिभाइस आवाज (SpeechSynthesis) समर्थित छैन।');
-        }
-        return;
-      }
+      const seqId = ++ttsSequenceRef.current;
+      const isCancelled = () => ttsSequenceRef.current !== seqId;
 
       if (cachedBase64) {
-        await playBase64Wav(cachedBase64, clean, lang);
+        const res = await playBase64Wav(cachedBase64, clean, lang, seqId);
+        if (!isCancelled() && res === 'ended') {
+          setIsSpeaking(false);
+        }
         return;
       }
 
       const selectedVoiceName =
         voiceStyle === 'cinematic_venom'
-          ? 'Fenrir'
-          : voiceStyle === 'nepali_male'
-          ? 'Puck'
+          ? 'Algenib'
+          : voiceStyle === 'nepali_documentary'
+          ? 'Sadaltager'
+          : voiceStyle === 'cinematic_hero'
+          ? 'Umbriel'
           : 'Charon';
 
-      try {
-        setVoiceStage(lang === 'en' ? 'Preparing voice reply...' : 'स्पष्ट नेपाली आवाज तयार गर्दैछ...');
+      const chunks = splitSpeechChunks(clean, 2400, 6);
+      const fetchChunkAudio = async (chunkText: string) => {
         const authHeaders = await getFirebaseAuthHeaders();
-        const ttsResp = await safeFetchJson('/api/gemini/tts', {
+        return safeFetchJson('/api/gemini/tts', {
           method: 'POST',
           headers: authHeaders,
           body: JSON.stringify({
-            text: clean,
+            text: chunkText,
             language: lang,
             voiceName: selectedVoiceName,
             voiceStyle,
@@ -401,26 +415,59 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             ...(userApiKey ? { userApiKey } : {}),
           }),
         });
+      };
 
-        if (ttsResp.ok && ttsResp.data?.success && ttsResp.data?.audioBase64) {
-          setLastAudioBase64(ttsResp.data.audioBase64);
+      try {
+        setVoiceStage(lang === 'en' ? 'Preparing voice reply...' : 'स्पष्ट नेपाली आवाज तयार गर्दैछ...');
+        let nextPromise: ReturnType<typeof fetchChunkAudio> | null = fetchChunkAudio(chunks[0]);
+
+        for (let i = 0; i < chunks.length; i++) {
+          if (isCancelled()) return;
+          const currentResp = await (nextPromise ?? fetchChunkAudio(chunks[i]));
+          if (isCancelled()) return;
+
+          if (!currentResp.ok || !currentResp.data?.success || !currentResp.data?.audioBase64) {
+            const errMsg = currentResp.data?.error || 'Gemini आवाज तयार हुन सकेन।';
+            const remainingText = chunks.slice(i).join(' ');
+            const usedBrowserVoice = speakWithBrowserFallback(remainingText, lang, {
+              voiceStyle,
+              onStart: () => setIsSpeaking(true),
+              onEnd: () => setIsSpeaking(false),
+              onError: () => setIsSpeaking(false),
+            });
+            setVoiceStage('');
+            setVoiceNotice(usedBrowserVoice ? `डिभाइस आवाजबाट सुनाइँदैछ (${errMsg})` : errMsg);
+            return;
+          }
+
+          if (i === 0 && chunks.length === 1) {
+            setLastAudioBase64(currentResp.data.audioBase64);
+          }
+
+          // Prefetch next chunk cleanly while current chunk speaks (zero gap on multi-updafa audio)
+          nextPromise = i + 1 < chunks.length ? fetchChunkAudio(chunks[i + 1]) : null;
           setVoiceStage('');
-          await playBase64Wav(ttsResp.data.audioBase64, clean, lang);
-          return;
+
+          const playOutcome = await playBase64Wav(
+            currentResp.data.audioBase64,
+            chunks.slice(i).join(' '),
+            lang,
+            seqId
+          );
+          if (isCancelled() || playOutcome === 'stopped' || playOutcome === 'blocked') {
+            setIsSpeaking(false);
+            return;
+          }
+          if (playOutcome === 'failed') {
+            return;
+          }
         }
 
-        const errMsg = ttsResp.data?.error || 'Gemini आवाज तयार हुन सकेन।';
-        const usedBrowserVoice = speakWithBrowserFallback(clean, lang, {
-          voiceStyle,
-          onStart: () => setIsSpeaking(true),
-          onEnd: () => setIsSpeaking(false),
-          onError: () => setIsSpeaking(false),
-        });
-        setVoiceStage('');
-        setVoiceNotice(
-          usedBrowserVoice ? `डिभाइस आवाजबाट सुनाइँदैछ (${errMsg})` : errMsg
-        );
+        if (!isCancelled()) {
+          setIsSpeaking(false);
+        }
       } catch {
+        if (isCancelled()) return;
         const usedBrowserVoice = speakWithBrowserFallback(clean, lang, {
           voiceStyle,
           onStart: () => setIsSpeaking(true),
@@ -428,6 +475,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           onError: () => setIsSpeaking(false),
         });
         setVoiceStage('');
+        setIsSpeaking(false);
         if (usedBrowserVoice) {
           setVoiceNotice('डिभाइस आवाजबाट सुनाइँदैछ।');
         } else {
@@ -435,7 +483,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         }
       }
     },
-    [canUseGeminiAi, playBase64Wav, userApiKey, verifiedMeta.vertexai, voiceStyle]
+    [playBase64Wav, userApiKey, verifiedMeta.vertexai, voiceStyle]
   );
 
   const handleLocalTranscriptCommand = useCallback(
@@ -471,6 +519,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         const replyLang: 'ne' | 'en' = payload.params?.language === 'en' ? 'en' : 'ne';
         const replyToShow = (payload.displayText || payload.spokenReply || '').trim();
         const replyToSpeak = (payload.spokenReply || payload.displayText || '').trim();
+        lastReplyPdfNameRef.current = payload.matchedPdfName || '';
+        lastReplySpeechTextRef.current = replyToSpeak;
 
         setLastReply(replyToShow);
         setLastReplyLang(replyLang);
@@ -482,7 +532,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         }
 
         if (replyToSpeak && voiceReplyEnabled) {
-          await speakReplyOutLoud(replyToSpeak, replyLang);
+          await speakReplyOutLoud(replyToSpeak, replyLang, undefined, payload.matchedPdfName);
         } else {
           setVoiceStage('');
         }
@@ -615,6 +665,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             payload.params?.language === 'en' ? 'en' : 'ne';
           const replyToShow = (payload.displayText || payload.spokenReply || '').trim();
           const replyToSpeak = (payload.spokenReply || payload.displayText || '').trim();
+          lastReplyPdfNameRef.current = payload.matchedPdfName || '';
+          lastReplySpeechTextRef.current = replyToSpeak;
 
           setLastReply(replyToShow);
           setLastReplyLang(replyLang);
@@ -627,7 +679,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           }
 
           if (replyToSpeak && voiceReplyEnabled) {
-            await speakReplyOutLoud(replyToSpeak, replyLang);
+            await speakReplyOutLoud(replyToSpeak, replyLang, undefined, payload.matchedPdfName);
           } else {
             setVoiceStage('');
           }
@@ -965,10 +1017,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     stopAudioPlayback();
     setLastAudioBase64('');
     const order: VoiceStylePref[] = [
-      'nepali_documentary',
-      'nepali_male',
       'cinematic_venom',
+      'nepali_documentary',
       'cinematic_hero',
+      'nepali_male',
     ];
     const idx = order.indexOf(voiceStyle);
     const next = order[(idx >= 0 ? idx + 1 : 0) % order.length];
@@ -1048,10 +1100,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     preferredLang === 'ne' ? 'ने' : preferredLang === 'en' ? 'EN' : 'ने/EN';
 
   const voiceStyleBadgeLabel =
-    voiceStyle === 'nepali_documentary' || !voiceStyle
-      ? 'डकुमेन्ट्री'
-      : voiceStyle === 'cinematic_venom'
+    voiceStyle === 'cinematic_venom' || !voiceStyle
       ? 'भेनोम'
+      : voiceStyle === 'nepali_documentary'
+      ? 'डकुमेन्ट्री'
       : voiceStyle === 'cinematic_hero'
       ? 'गहिरो'
       : 'पुरुष';
@@ -1089,14 +1141,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           >
             <div className="flex items-center gap-1.5 font-bold text-amber-300 min-w-0">
               <Move className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              {canUseGeminiAi ? (
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Smartphone className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
-              )}
-              <span className="truncate">
-                {canUseGeminiAi ? 'Gemini AI आवाज सहायक' : 'मोबाइल आवाज सहायक'}
-              </span>
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span className="truncate">नेपाली AI आवाज सहायक</span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -1126,15 +1172,15 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                 type="button"
                 onClick={cycleVoiceStyle}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                  voiceStyle === 'nepali_documentary' || !voiceStyle
-                    ? 'bg-cyan-950/90 text-cyan-100 border-cyan-500/60 hover:bg-cyan-900'
-                    : voiceStyle === 'cinematic_venom'
+                  voiceStyle === 'cinematic_venom' || !voiceStyle
                     ? 'bg-rose-950/90 text-rose-200 border-rose-500/60 hover:bg-rose-900'
+                    : voiceStyle === 'nepali_documentary'
+                    ? 'bg-cyan-950/90 text-cyan-100 border-cyan-500/60 hover:bg-cyan-900'
                     : voiceStyle === 'cinematic_hero'
                     ? 'bg-amber-950/70 text-amber-200 border-amber-500/50 hover:bg-amber-900/80'
                     : 'bg-indigo-900/80 text-indigo-100 border-indigo-400/60 hover:bg-indigo-800'
                 }`}
-                title="आवाज शैली छान्नुहोस्: डकुमेन्ट्री वाचक / नेपाली पुरुष / भेनोम / गहिरो वाचक"
+                title="पुरुष आवाज शैली बदल्नुहोस्: भेनोम (Algenib) / डकुमेन्ट्री (Sadaltager) / गहिरो (Umbriel) / पुरुष (Charon)"
               >
                 <Film className="w-3 h-3" />
                 <span>{voiceStyleBadgeLabel}</span>
@@ -1314,7 +1360,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             <div className="flex items-center justify-between gap-2 bg-emerald-950/70 border border-emerald-500/40 rounded-lg px-2.5 py-1.5 text-emerald-200">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <Volume2 className="w-3.5 h-3.5 animate-pulse text-emerald-300 shrink-0" />
-                <span>{canUseGeminiAi ? 'आवाजमा जवाफ दिँदैछ...' : 'मोबाइल आवाजमा सुनाउँदैछ...'}</span>
+                <span>आवाजमा जवाफ दिँदैछ...</span>
               </span>
               <button
                 type="button"
@@ -1410,7 +1456,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                       type="button"
                       onClick={() => {
                         unlockVoiceAudioPlayback();
-                        void speakReplyOutLoud(lastReply, lastReplyLang, lastAudioBase64 || undefined);
+                        void speakReplyOutLoud(
+                          lastReplySpeechTextRef.current || lastReply,
+                          lastReplyLang,
+                          lastAudioBase64 || undefined,
+                          lastReplyPdfNameRef.current || undefined
+                        );
                       }}
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded text-white text-[11px] font-semibold cursor-pointer ${
                         autoplayBlocked

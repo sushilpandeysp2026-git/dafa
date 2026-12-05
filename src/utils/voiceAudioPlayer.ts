@@ -173,98 +173,70 @@ function base64ToUint8Array(base64: string): Uint8Array {
   return bytes;
 }
 
-function makeWarmSaturationCurve(amount = 8): Float32Array<ArrayBuffer> {
-  const samples = 1024;
-  const curve = new Float32Array(new ArrayBuffer(samples * 4));
-  const deg = Math.PI / 180;
-  for (let i = 0; i < samples; ++i) {
-    const x = (i * 2) / samples - 1;
-    curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
-  }
-  return curve;
-}
-
 function connectCinematicVoiceChain(
   ctx: AudioContext,
   source: AudioBufferSourceNode,
   voiceStyle: VoiceStylePref
 ): AudioNode[] {
   const nodes: AudioNode[] = [];
+  // Keep 1.0 playbackRate for 100% fluent, natural Nepali diction (never slur or warp pitch)
+  source.playbackRate.value = 1.0;
 
-  // Documentary Narrator (~95Hz deep warm broadcast baritone matching @BishwoGhatana9 cadence):
-  // Smooth chest resonance around 105Hz + crystal-clear Devanagari diction without distortion
-  if (voiceStyle === 'nepali_documentary' || !voiceStyle) {
-    source.playbackRate.value = 0.99;
-
+  if (voiceStyle === 'nepali_documentary') {
     const highpass = ctx.createBiquadFilter();
     highpass.type = 'highpass';
-    highpass.frequency.value = 62;
+    highpass.frequency.value = 65;
 
     const chestWarmth = ctx.createBiquadFilter();
     chestWarmth.type = 'peaking';
-    chestWarmth.frequency.value = 105;
-    chestWarmth.gain.value = 3.0;
+    chestWarmth.frequency.value = 115;
+    chestWarmth.gain.value = 2.2;
     chestWarmth.Q.value = 0.9;
 
-    const bodyWarmth = ctx.createBiquadFilter();
-    bodyWarmth.type = 'peaking';
-    bodyWarmth.frequency.value = 215;
-    bodyWarmth.gain.value = 1.8;
-    bodyWarmth.Q.value = 0.85;
-
-    const clarityPeak = ctx.createBiquadFilter();
-    clarityPeak.type = 'peaking';
-    clarityPeak.frequency.value = 2750;
-    clarityPeak.gain.value = 2.6;
-    clarityPeak.Q.value = 1.0;
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -15;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 2.5;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.12;
-
-    source.connect(highpass);
-    highpass.connect(chestWarmth);
-    chestWarmth.connect(bodyWarmth);
-    bodyWarmth.connect(clarityPeak);
-    clarityPeak.connect(compressor);
-    compressor.connect(ctx.destination);
-
-    nodes.push(highpass, chestWarmth, bodyWarmth, clarityPeak, compressor);
-    return nodes;
-  }
-
-  // Default natural Nepali Gents Voice:
-  // Crystal clear studio broadcast mastering without unnatural distortion or low pitch lag
-  if (voiceStyle === 'nepali_male') {
-    source.playbackRate.value = 1.0;
-
-    // Highpass 75Hz removes mic rumble
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 75;
-
-    // Subtle natural chest warmth (+1.8dB @ 220Hz)
-    const warmPeak = ctx.createBiquadFilter();
-    warmPeak.type = 'peaking';
-    warmPeak.frequency.value = 220;
-    warmPeak.gain.value = 1.8;
-    warmPeak.Q.value = 0.9;
-
-    // Consonant crispness (+2.2dB @ 2800Hz) so Devanagari is sharp and clear
     const clarityPeak = ctx.createBiquadFilter();
     clarityPeak.type = 'peaking';
     clarityPeak.frequency.value = 2800;
     clarityPeak.gain.value = 2.2;
     clarityPeak.Q.value = 1.0;
 
-    // Gentle studio leveling compressor
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -15;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 2.2;
+    compressor.attack.value = 0.004;
+    compressor.release.value = 0.12;
+
+    source.connect(highpass);
+    highpass.connect(chestWarmth);
+    chestWarmth.connect(clarityPeak);
+    clarityPeak.connect(compressor);
+    compressor.connect(ctx.destination);
+
+    nodes.push(highpass, chestWarmth, clarityPeak, compressor);
+    return nodes;
+  }
+
+  if (voiceStyle === 'nepali_male') {
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 75;
+
+    const warmPeak = ctx.createBiquadFilter();
+    warmPeak.type = 'peaking';
+    warmPeak.frequency.value = 210;
+    warmPeak.gain.value = 1.6;
+    warmPeak.Q.value = 0.9;
+
+    const clarityPeak = ctx.createBiquadFilter();
+    clarityPeak.type = 'peaking';
+    clarityPeak.frequency.value = 2850;
+    clarityPeak.gain.value = 2.0;
+    clarityPeak.Q.value = 1.0;
+
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -16;
     compressor.knee.value = 12;
-    compressor.ratio.value = 2.4;
+    compressor.ratio.value = 2.2;
     compressor.attack.value = 0.005;
     compressor.release.value = 0.12;
 
@@ -278,81 +250,39 @@ function connectCinematicVoiceChain(
     return nodes;
   }
 
+  // Cinematic Venom (Algenib) & Cinematic Hero (Umbriel):
+  // Clean deep chest bass presence + crisp Devanagari diction, ZERO distortion/fuzz
+  const isVenom = voiceStyle === 'cinematic_venom';
 
-  // Cinematic Venom: ultra-deep, gravelly symbiote resonance while keeping Nepali syllables razor-clear
-  if (voiceStyle === 'cinematic_venom') {
-    source.playbackRate.value = 0.91;
+  const highpass = ctx.createBiquadFilter();
+  highpass.type = 'highpass';
+  highpass.frequency.value = 55;
 
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 48;
-
-    const subBass = ctx.createBiquadFilter();
-    subBass.type = 'lowshelf';
-    subBass.frequency.value = 105;
-    subBass.gain.value = 7.8;
-
-    const rumblePeak = ctx.createBiquadFilter();
-    rumblePeak.type = 'peaking';
-    rumblePeak.frequency.value = 175;
-    rumblePeak.gain.value = 4.2;
-    rumblePeak.Q.value = 1.3;
-
-    const clarityPeak = ctx.createBiquadFilter();
-    clarityPeak.type = 'peaking';
-    clarityPeak.frequency.value = 2550;
-    clarityPeak.gain.value = 3.5;
-    clarityPeak.Q.value = 1.1;
-
-    const saturation = ctx.createWaveShaper();
-    saturation.curve = makeWarmSaturationCurve(11);
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -17;
-    compressor.knee.value = 14;
-    compressor.ratio.value = 3.2;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.14;
-
-    source.connect(highpass);
-    highpass.connect(subBass);
-    subBass.connect(rumblePeak);
-    rumblePeak.connect(clarityPeak);
-    clarityPeak.connect(saturation);
-    saturation.connect(compressor);
-    compressor.connect(ctx.destination);
-
-    nodes.push(highpass, subBass, rumblePeak, clarityPeak, saturation, compressor);
-    return nodes;
-  }
-
-  // Cinematic Hero: deeper narrator presence
-  source.playbackRate.value = 0.95;
-
-  const lowShelf = ctx.createBiquadFilter();
-  lowShelf.type = 'lowshelf';
-  lowShelf.frequency.value = 140;
-  lowShelf.gain.value = 5.0;
+  const chestBass = ctx.createBiquadFilter();
+  chestBass.type = 'lowshelf';
+  chestBass.frequency.value = 115;
+  chestBass.gain.value = isVenom ? 3.8 : 3.0;
 
   const clarityPeak = ctx.createBiquadFilter();
   clarityPeak.type = 'peaking';
-  clarityPeak.frequency.value = 2500;
-  clarityPeak.Q.value = 1.1;
-  clarityPeak.gain.value = 2.5;
+  clarityPeak.frequency.value = 2750;
+  clarityPeak.gain.value = isVenom ? 2.6 : 2.2;
+  clarityPeak.Q.value = 1.0;
 
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -16;
-  compressor.knee.value = 14;
-  compressor.ratio.value = 3.0;
-  compressor.attack.value = 0.005;
-  compressor.release.value = 0.14;
+  compressor.threshold.value = -15;
+  compressor.knee.value = 12;
+  compressor.ratio.value = 2.4;
+  compressor.attack.value = 0.004;
+  compressor.release.value = 0.12;
 
-  source.connect(lowShelf);
-  lowShelf.connect(clarityPeak);
+  source.connect(highpass);
+  highpass.connect(chestBass);
+  chestBass.connect(clarityPeak);
   clarityPeak.connect(compressor);
   compressor.connect(ctx.destination);
 
-  nodes.push(lowShelf, clarityPeak, compressor);
+  nodes.push(highpass, chestBass, clarityPeak, compressor);
   return nodes;
 }
 
@@ -371,7 +301,7 @@ export async function playTtsWavBase64(
   }
 
   stopAllVoicePlayback();
-  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'cinematic_venom';
 
   let wavBytes: Uint8Array;
   try {
@@ -381,7 +311,7 @@ export async function playTtsWavBase64(
     return 'failed';
   }
 
-  // Prefer Web Audio API DSP chain first for Cinematic Venom / Deep Narrator bass + symbiote resonance
+  // Prefer Web Audio API DSP chain first for clean broadcast bass & clarity
   const ctx = getOrCreatePlaybackCtx();
   if (ctx) {
     try {
@@ -426,16 +356,9 @@ export async function playTtsWavBase64(
     try {
       el.muted = false;
       el.volume = 1;
-      el.playbackRate =
-        voiceStyle === 'cinematic_venom'
-          ? 0.91
-          : voiceStyle === 'cinematic_hero'
-          ? 0.95
-          : voiceStyle === 'nepali_documentary'
-          ? 0.99
-          : 1.0;
+      el.playbackRate = 1.0;
       if ('preservesPitch' in el) {
-        (el as any).preservesPitch = voiceStyle === 'nepali_documentary';
+        (el as any).preservesPitch = true;
       }
       el.src = objectUrl;
       el.load();
@@ -500,7 +423,55 @@ export async function playTtsWavBase64(
   return 'failed';
 }
 
-function splitSpeechChunks(text: string, maxLen = 190): string[] {
+export function playTtsWavBase64AndWait(
+  base64Audio: string,
+  options?: {
+    voiceStyle?: VoiceStylePref;
+    onStart?: () => void;
+    isCancelled?: () => boolean;
+  }
+): Promise<'ended' | 'stopped' | 'blocked' | 'failed'> {
+  if (!base64Audio || options?.isCancelled?.()) {
+    return Promise.resolve(options?.isCancelled?.() ? 'stopped' : 'failed');
+  }
+
+  return new Promise(resolve => {
+    let settled = false;
+    let playbackToken = -1;
+    const settle = (status: 'ended' | 'stopped' | 'blocked' | 'failed') => {
+      if (settled) return;
+      settled = true;
+      resolve(status);
+    };
+
+    void playTtsWavBase64(base64Audio, {
+      voiceStyle: options?.voiceStyle,
+      onStart: () => {
+        playbackToken = activeSpeechToken;
+        options?.onStart?.();
+      },
+      onEnd: () => {
+        if (options?.isCancelled?.() || (playbackToken !== -1 && activeSpeechToken !== playbackToken)) {
+          settle('stopped');
+        } else {
+          settle('ended');
+        }
+      },
+      onError: () => {
+        if (options?.isCancelled?.() || (playbackToken !== -1 && activeSpeechToken !== playbackToken)) {
+          settle('stopped');
+        } else {
+          settle('failed');
+        }
+      },
+    }).then(outcome => {
+      if (outcome === 'blocked') settle('blocked');
+      else if (outcome === 'failed') settle('failed');
+    });
+  });
+}
+
+export function splitSpeechChunks(text: string, maxLen = 190, maxChunks = 12): string[] {
   const sentences = text
     .split(/(?<=[।.?!;\n])\s+/)
     .map(s => s.trim())
@@ -538,7 +509,7 @@ function splitSpeechChunks(text: string, maxLen = 190): string[] {
     }
   }
   if (current) chunks.push(current);
-  return chunks.slice(0, 12);
+  return chunks.slice(0, maxChunks);
 }
 
 let cachedBrowserVoices: SpeechSynthesisVoice[] = [];

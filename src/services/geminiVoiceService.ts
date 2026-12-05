@@ -344,6 +344,25 @@ function ensureWavAudioBase64(rawBase64: string, mimeType?: string): string {
   return Buffer.concat([header, bytes]).toString('base64');
 }
 
+export const ALLOWED_MALE_TTS_VOICES = [
+  'Charon',
+  'Fenrir',
+  'Puck',
+  'Orus',
+  'Alnilam',
+  'Enceladus',
+  'Umbriel',
+  'Schedar',
+  'Sadaltager',
+  'Algenib',
+  'Achird',
+  'Iapetus',
+  'Rasalgethi',
+  'Zubenelgenubi',
+] as const;
+
+export type GeminiMaleVoiceName = (typeof ALLOWED_MALE_TTS_VOICES)[number];
+
 export type GeminiVoiceStylePreset =
   | 'nepali_documentary'
   | 'nepali_male'
@@ -354,59 +373,54 @@ export async function generateSpeechTtsWithGemini(
   text: string,
   options?: {
     language?: 'ne' | 'en';
-    voiceName?: 'Puck' | 'Charon' | 'Fenrir';
+    voiceName?: GeminiMaleVoiceName;
     voiceStyle?: GeminiVoiceStylePreset;
     style?: string;
+    ttsModel?: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
     userApiKey?: string;
     preferredVertexai?: boolean;
     allowServerKey?: boolean;
   }
 ): Promise<string> {
-  const safeText = cleanSpokenNepali(String(text || '')).slice(0, 1800);
+  const safeText = cleanSpokenNepali(String(text || '')).slice(0, 3200);
 
   if (!safeText) {
     throw new GeminiServiceError(400, 'Text for TTS is missing.');
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'nepali_documentary';
+  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'cinematic_venom';
 
-  const voiceName =
-    options?.voiceName ||
-    (voiceStyle === 'nepali_male'
-      ? 'Puck'
-      : voiceStyle === 'cinematic_venom'
-      ? 'Fenrir'
+  const voiceName: GeminiMaleVoiceName =
+    options?.voiceName && ALLOWED_MALE_TTS_VOICES.includes(options.voiceName)
+      ? options.voiceName
+      : voiceStyle === 'nepali_documentary'
+      ? 'Sadaltager'
       : voiceStyle === 'cinematic_hero'
+      ? 'Umbriel'
+      : voiceStyle === 'nepali_male'
       ? 'Charon'
-      : 'Charon');
+      : 'Algenib';
 
   const defaultStyle =
     voiceStyle === 'nepali_documentary'
       ? detectedLang === 'ne'
-        ? 'Narrate in the style of a calm, authoritative Nepali documentary presenter (warm ~95 Hz deep male baritone): speak 100% fluent, natural Kathmandu Nepali with crisp Devanagari pronunciation, steady broadcast storytelling cadence, expressive natural pauses at commas and purna biram, and zero robotic staccato or artificial rasp. Never pronounce symbol names, dots, zeros, sunya, dasmalab, point, or asterisks. When reading numbers like 1.1 or sections, pronounce naturally as "एक को एक" or "दफा एक उपदफा एक", never say "point" or "ek point".'
-        : 'Narrate in the style of a calm, warm, authoritative ~95 Hz baritone male documentary presenter with crisp articulation, steady broadcast storytelling cadence, natural pauses, and zero spoken punctuation.'
+        ? 'Warm, authoritative male Nepali documentary narrator, fluent natural Kathmandu accent, crisp steady pace'
+        : 'Warm, authoritative male documentary narrator, crisp fluent speech at steady pace'
       : voiceStyle === 'cinematic_venom'
       ? detectedLang === 'ne'
-        ? 'Speak like a deep, gravelly, dark symbiote cinematic anti-hero (Venom style) baritone while keeping every Nepali Devanagari word and legal term 100% fluent, natural, and razor-clear. Never say punctuation names, dots, zeros, point, or asterisks.'
-        : 'Speak in a deep, gravelly, dark symbiote cinematic anti-hero (Venom style) baritone with commanding dramatic gravity while keeping every word clear. Never say dots or asterisks.'
+        ? 'Deep, bold, resonant dark cinematic male baritone speaking 100% fluent, natural Kathmandu Nepali at a crisp conversational pace'
+        : 'Deep, bold, resonant dark cinematic male baritone speaking clearly at steady conversational pace'
       : voiceStyle === 'nepali_male'
       ? detectedLang === 'ne'
-        ? 'Speak in a polite, highly articulate, dignified, and crystal-clear native Nepali gentleman (male legal expert) voice with authentic Devanagari rhythm and warmth. Never pronounce symbols, dots, point, zero markers, or asterisks.'
-        : 'Speak in a polite, articulate, dignified, and crystal-clear standard gentleman voice with measured legal phrasing. Never pronounce dots or asterisks.'
-      : voiceStyle === 'cinematic_hero'
-      ? detectedLang === 'ne'
-        ? 'Speak in a deep, warm, commanding cinematic narrator voice speaking crystal-clear fluent Nepali with dignified bass tone. Never pronounce symbols, dots, point, or asterisks.'
-        : 'Speak in a deep, warm, commanding cinematic narrator voice with authoritative bass tone. Never pronounce symbols, dots, or asterisks.'
+        ? 'Polite, articulate Nepali gentleman legal expert, fluent natural Kathmandu Nepali at steady pace'
+        : 'Polite, articulate male legal presenter speaking fluent clear English'
       : detectedLang === 'ne'
-      ? 'Speak in fluent, natural, crystal-clear native Nepali with authentic Devanagari pronunciation, warm conversational rhythm, and clear articulation of Nepali numbers and legal terms. Never pronounce symbols, dots, point, or asterisks.'
-      : 'Speak in fluent, natural, crystal-clear standard English with warm, articulate legal assistant phrasing. Never pronounce symbols, dots, or asterisks.';
+      ? 'Deep, calm, commanding cinematic male baritone speaking fluent natural Kathmandu Nepali at steady pace'
+      : 'Deep, calm, commanding cinematic male baritone speaking clear fluent English';
 
   const style = options?.style || defaultStyle;
-  const preferFlagshipVoiceDesign =
-    voiceStyle === 'nepali_documentary' ||
-    voiceStyle === 'cinematic_venom' ||
-    voiceStyle === 'cinematic_hero';
+  const preferFlagshipVoiceDesign = options?.ttsModel !== 'gemini-3.8-flash-lite-tts';
 
   return runVoiceWithUserKey(
     {
@@ -414,12 +428,17 @@ export async function generateSpeechTtsWithGemini(
       preferredVertexai: options?.preferredVertexai,
       allowServerKey: options?.allowServerKey ?? true,
       modelHint: preferFlagshipVoiceDesign ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
-      timeoutMs: 24_000,
+      timeoutMs: 28_000,
       // speechMetadata & speechConfig require v1beta on @google/genai >= 3.0.0
       apiVersion: 'v1beta',
     },
     async ai => {
-      const ttsAttempts: { model: string; useSpeechMetadata: boolean }[] = preferFlagshipVoiceDesign
+      const ttsAttempts: { model: string; useSpeechMetadata: boolean }[] = options?.ttsModel
+        ? [
+            { model: options.ttsModel, useSpeechMetadata: true },
+            { model: options.ttsModel, useSpeechMetadata: false },
+          ]
+        : preferFlagshipVoiceDesign
         ? [
             { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
             { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
@@ -612,10 +631,15 @@ Determine the user's intent carefully:
 7. "ask_question": General Nepali or English legal question (e.g., "अव्यस्थित बसोबासीलाई कति दस्तुर लाग्छ?", "What is the 2066 cutoff date for Lalpurja?", "भूमिहीन दलितको अधिकार के छ?"). Provide a clear, accurate answer in "spokenReply" (concise, fluent for voice TTS) and "displayText" (detailed, well-formatted).
 8. "close_viewer": User says "close", "बन्द गर", "close PDF", "मोडल बन्द गर".
 
-Language Rule:
+Language & Nepali Legal Voice Reading Rules:
 - If User Preferred Language is 'ne', ALWAYS respond in fluent natural Nepali (Devanagari).
 - If User Preferred Language is 'en', ALWAYS respond in fluent natural English.
-- If 'auto', detect whether the user spoke Nepali (even if transcribed in Roman/English phonetics like "folder 13 kholnus" or "yo k ho" -> respond in fluent Nepali!) or pure English (respond in fluent English!).`;
+- If 'auto', detect whether the user spoke Nepali (even if transcribed in Roman/English phonetics like "folder 13 kholnus" or "yo k ho" -> respond in fluent Nepali!) or pure English (respond in fluent English!).
+- CRITICAL FOR "spokenReply":
+  1) If the source document is the Constitution (नेपालको संविधान), ALWAYS address its sections as "धारा" (e.g., "धारा १ मा यस्तो लेखिएको छ..."), NEVER "दफा", and treat 1.1 / १.१ as "धारा १".
+  2) For ALL other Acts/Rules/Ordinances/Directives/PDFs, ALWAYS address sections as "दफा" (e.g., "दफा १ मा यस्तो लेखिएको छ..."), and treat 1.1 / १.१ as "दफा १".
+  3) When explaining or summarizing any section/दफा/धारा, include ALL saved उपदफा / उपधारा summaries provided in the context, not just one short sentence.
+  4) NEVER include ".pdf" extensions, "(पृ. X)", or dates/years attached after PDF titles (like "२०७२-०६-०३", "२०८३-०६-२७", "२०७६-१०-२८") inside "spokenReply".`;
 
   const executeParse = async (
     ai: GoogleGenAI,

@@ -899,18 +899,18 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
         )}
       </div>
 
-      {/* Small Floating Red-Highlighted Synced PDF Mini Window (non-blocking over original MD window) */}
+      {/* Floating Red-Highlighted Synced PDF Mini Window (portrait framing on mobile, non-blocking) */}
       {miniPdfOpen && !suspended && pdfRelativePath && (
         <FontSizeScope
           windowId="md-sync-mini-pdf"
-          className={`fixed bottom-3 right-3 z-40 flex flex-col bg-slate-950 rounded-xl border-2 border-red-500 shadow-2xl shadow-red-950/40 overflow-hidden transition-all ${
+          className={`fixed z-40 flex flex-col bg-slate-950 rounded-xl border-2 border-red-500 shadow-2xl shadow-red-950/40 overflow-hidden transition-all bottom-2 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:bottom-3 sm:right-3 ${
             miniPdfExpanded
-              ? 'w-[calc(100vw-1.5rem)] sm:w-[540px] h-[58vh] sm:h-[520px]'
-              : 'w-[calc(100vw-1.5rem)] sm:w-[420px] h-[44vh] sm:h-[360px]'
+              ? 'w-[95vw] max-w-[460px] sm:max-w-none sm:w-[560px] h-[86dvh] sm:h-[680px]'
+              : 'w-[90vw] max-w-[390px] sm:max-w-none sm:w-[440px] h-[74dvh] sm:h-[580px]'
           }`}
         >
           {/* Red-Accented Compact Mini Header */}
-          <div className="px-3 py-2 bg-gradient-to-r from-red-950 via-rose-950 to-slate-900 border-b border-red-500/50 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 bg-gradient-to-r from-red-950 via-rose-950 to-slate-900 border-b border-red-500/50 text-white flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-red-200 truncate">
                 <span className="inline-block w-2 h-2 rounded-full bg-red-500 shrink-0" />
@@ -942,7 +942,9 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
-              <FontSizeControls variant="dark" />
+              <div className="hidden sm:flex items-center">
+                <FontSizeControls variant="dark" />
+              </div>
               <button
                 type="button"
                 onClick={() => setMiniPdfExpanded(prev => !prev)}
@@ -972,7 +974,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
             </div>
           </div>
 
-          {/* Red-Highlighted PDF Canvas inside Small Window */}
+          {/* Red-Highlighted Portrait PDF Canvas inside Floating Window */}
           <div className="flex-1 min-h-0">
             <PdfCanvasViewer
               pdfPath={pdfRelativePath}
@@ -980,6 +982,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
               title={activeDoc?.filename || 'PDF Document'}
               highlightText={syncedHighlightQuery}
               allowDownload={isAdminOrOwner}
+              compact
               onNumPages={setTotalPdfPages}
               onPageChange={setSyncedPage}
               onHighlightMatch={setMiniHighlightMatch}
@@ -987,7 +990,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
           </div>
 
           {/* Mini Window Compact Offset Bar (adjust & save offset live if PDF vs Book page differs) */}
-          <div className="px-3 py-1 bg-slate-900 border-t border-red-900/60 flex items-center justify-between text-[10px] text-slate-300 shrink-0">
+          <div className="px-2.5 sm:px-3 py-1 bg-slate-900 border-t border-red-900/60 flex items-center justify-between text-[10px] text-slate-300 shrink-0">
             <span className="truncate text-slate-400">
               {syncedDataPage !== null && activeCalibration.effectivePhysicalOffset !== 0
                 ? `डेटा पृ. ${toDeva(syncedDataPage)} → PDF पृ. ${toDeva(syncedPage)}`
