@@ -16,6 +16,8 @@ import {
   Settings,
   Check,
   Languages,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { FontSizeControls } from './FontSizeControls';
@@ -39,9 +41,13 @@ interface NavbarProps {
   githubDiffs?: GitHubRepoPdfDiffItem[];
   onOpenAdminSubWindow?: (sub: 'master-store' | 'new-version' | 'new-pdf') => void;
   onMarkOfficialSeen?: () => void;
+  isOwner?: boolean;
+  ownerEmailHint?: string;
+  ownerSource?: string;
   currentUser?: User | null;
   onSignIn?: () => Promise<User | null>;
   onSignOut?: () => Promise<void>;
+  onRefreshRole?: () => Promise<void>;
 }
 
 function toDevaCount(n: number): string {
@@ -65,17 +71,24 @@ export const Navbar: React.FC<NavbarProps> = ({
   githubDiffs = [],
   onOpenAdminSubWindow,
   onMarkOfficialSeen,
+  isOwner = false,
+  ownerEmailHint,
+  ownerSource,
   currentUser,
   onSignIn,
   onSignOut,
+  onRefreshRole,
 }) => {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [refreshingRole, setRefreshingRole] = useState(false);
   const [voiceLang, setVoiceLang] = useVoiceLanguagePreference();
   const exportRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
 
   const totalAlerts = pendingSubmissions.length + newOfficialPdfs.length + githubDiffs.length;
 
@@ -89,6 +102,9 @@ export const Navbar: React.FC<NavbarProps> = ({
       }
       if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
         setSettingsMenuOpen(false);
+      }
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -354,16 +370,93 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
             {currentUser && onSignOut && (
-              <button
-                onClick={() => void onSignOut()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
-                title={`Signed in as ${currentUser.email || 'User'} — Sign out`}
-              >
-                <span className="max-w-[120px] truncate text-emerald-300">
-                  {currentUser.displayName || currentUser.email || 'Account'}
-                </span>
-                <LogOut className="w-3.5 h-3.5 text-slate-400" />
-              </button>
+              <div className="relative" ref={accountRef}>
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen(prev => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
+                  title={`${currentUser.email || 'Account'} — खाता विवरण र भूमिका`}
+                >
+                  <span className="max-w-[120px] truncate text-emerald-300">
+                    {currentUser.displayName || currentUser.email || 'Account'}
+                  </span>
+                  {isAdminOrOwner && (
+                    <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold border border-amber-400/30">
+                      {isOwner ? 'Owner' : 'Admin'}
+                    </span>
+                  )}
+                  <ChevronDown className="w-3 h-3 text-slate-400" />
+                </button>
+
+                {accountMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-72 rounded-xl bg-white text-slate-800 shadow-2xl border border-slate-200 py-2 z-50 text-xs">
+                    <div className="px-3.5 py-2 border-b border-slate-100 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 truncate">
+                          {currentUser.displayName || 'Google प्रयोगकर्ता'}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                            isOwner
+                              ? 'bg-amber-100 text-amber-900'
+                              : isAdminOrOwner
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {isOwner ? 'Owner' : isAdminOrOwner ? 'Admin' : 'प्रयोगकर्ता'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 break-all">
+                        {currentUser.email}
+                      </div>
+                      {!isAdminOrOwner && ownerEmailHint && (
+                        <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 leading-snug space-y-0.5">
+                          <div className="font-semibold flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                            <span>एडमिन/ओनर म्याच भएन</span>
+                          </div>
+                          <div>
+                            सर्भर Owner सेटिङ: <span className="font-mono font-semibold">{ownerEmailHint}</span>
+                            {ownerSource ? ` (${ownerSource})` : ''}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-1.5 space-y-1">
+                      {onRefreshRole && (
+                        <button
+                          type="button"
+                          disabled={refreshingRole}
+                          onClick={async () => {
+                            setRefreshingRole(true);
+                            try {
+                              await onRefreshRole();
+                            } finally {
+                              setRefreshingRole(false);
+                            }
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg text-left hover:bg-slate-100 flex items-center gap-2 text-slate-700 font-medium cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-indigo-600 ${refreshingRole ? 'animate-spin' : ''}`} />
+                          <span>{refreshingRole ? 'जाँच हुँदैछ...' : 'ओनर/एडमिन भूमिका पुनः जाँच'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          void onSignOut();
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg text-left hover:bg-rose-50 flex items-center gap-2 text-rose-700 font-semibold cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign Out (लगआउट)</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
             {/* Voice-to-Text Language Preference Settings Menu */}
             <div className="relative shrink-0" ref={settingsRef}>

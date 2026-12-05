@@ -3,6 +3,7 @@ import {
   getOwnerConfig,
   isTursoConfigured,
   listAdminsFromTurso,
+  maskEmailForDiagnostic,
   migrateAdminsToTursoAndGitHub,
   removeAdminFromTursoAndGitHub,
   upsertAdminInTursoAndGitHub,
@@ -55,6 +56,7 @@ export default async function handler(req: any, res: any) {
     if (method === 'GET') {
       const tursoConfigured = isTursoConfigured();
       if (!caller.isOwner) {
+        const { ownerEmail, ownerUid, ownerSource } = getOwnerConfig();
         return res.status(200).json({
           success: true,
           uid: caller.uid,
@@ -65,6 +67,9 @@ export default async function handler(req: any, res: any) {
           isAdminOrOwner: caller.isAdminOrOwner,
           autoClaimedUid: caller.autoClaimedUid,
           tursoConfigured,
+          ownerUidConfigured: Boolean(ownerUid),
+          ownerEmailHint: maskEmailForDiagnostic(ownerEmail),
+          ownerSource,
         });
       }
 

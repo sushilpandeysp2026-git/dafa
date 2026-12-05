@@ -34,6 +34,8 @@ export interface ClientAuthRoleState {
   tursoConfigured: boolean;
   ownerEmail?: string;
   ownerUidConfigured?: boolean;
+  ownerEmailHint?: string;
+  ownerSource?: string;
   githubRepo?: string;
   admins?: AdminDirectoryEntry[];
 }
@@ -63,6 +65,7 @@ const IDB_UPDAFA_INV_CACHE_KEY = 'turso_updafa_inventory_v1';
 
 let currentRoleState: ClientAuthRoleState | null = null;
 let lastAuthRoleError = '';
+let inFlightRoleFetch: { uid: string; promise: Promise<ClientAuthRoleState | null> } | null = null;
 
 export function setClientAuthRole(state: ClientAuthRoleState | null): void {
   currentRoleState = state;
@@ -71,6 +74,7 @@ export function setClientAuthRole(state: ClientAuthRoleState | null): void {
 export function clearClientAuthRole(): void {
   currentRoleState = null;
   lastAuthRoleError = '';
+  inFlightRoleFetch = null;
 }
 
 export function getLastAuthRoleError(): string {
@@ -99,7 +103,8 @@ export async function fetchAuthRoleFromServer(
     email?: string | null;
     emailVerified?: boolean | null;
     getIdToken: (forceRefresh?: boolean) => Promise<string>;
-  } | null
+  } | null,
+  forceRefresh = false
 ): Promise<ClientAuthRoleState | null> {
   const user = userOverride ?? auth.currentUser;
   if (!user) {
@@ -113,61 +118,76 @@ export async function fetchAuthRoleFromServer(
     return null;
   }
 
-  try {
-    let idToken = await user.getIdToken();
-    let resp = await safeFetchJson('/api/admins', {
-      headers: { Authorization: `Bearer ${idToken}` },
-    });
+  if (!forceRefresh && inFlightRoleFetch && inFlightRoleFetch.uid === user.uid) {
+    return inFlightRoleFetch.promise;
+  }
 
-    if ((!resp.ok || !resp.data?.success) && resp.status === 401) {
-      try {
-        idToken = await user.getIdToken(true);
-        resp = await safeFetchJson('/api/admins', {
-          headers: { Authorization: `Bearer ${idToken}` },
-        });
-      } catch {
-        // ignore forced refresh failure and report below
+  const runPromise = (async (): Promise<ClientAuthRoleState | null> => {
+    try {
+      let idToken = await user.getIdToken(forceRefresh);
+      let resp = await safeFetchJson('/api/admins', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+
+      if ((!resp.ok || !resp.data?.success) && resp.status === 401) {
+        try {
+          idToken = await user.getIdToken(true);
+          resp = await safeFetchJson('/api/admins', {
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+        } catch {
+          // ignore forced refresh failure and report below
+        }
+      }
+
+      const { ok, status, data } = resp;
+      if (!ok || !data?.success) {
+        clearClientAuthRole();
+        const serverErr = String(data?.error || '').trim();
+        lastAuthRoleError =
+          serverErr ||
+          (status === 404
+            ? 'सर्भरमा /api/admins रूट भेटिएन (Vercel मा नयाँ बिल्ड/रिडिप्लोय आवश्यक छ)।'
+            : status >= 500
+            ? `सर्भरमा /api/admins त्रुटि (HTTP ${status}) — Vercel Environment Variables र Function Logs जाँच गर्नुहोस्।`
+            : `एडमिन/ओनर भूमिका प्रमाणित हुन सकेन (HTTP ${status || 0})।`);
+        return null;
+      }
+
+      lastAuthRoleError = '';
+      const roleState: ClientAuthRoleState = {
+        uid: String(data.uid || user.uid),
+        email: String(data.email || user.email || '').toLowerCase(),
+        displayName: String(data.displayName || ''),
+        isOwner: Boolean(data.isOwner),
+        isAdmin: Boolean(data.isAdmin),
+        isAdminOrOwner: Boolean(data.isAdminOrOwner),
+        autoClaimedUid: Boolean(data.autoClaimedUid),
+        tursoConfigured: Boolean(data.tursoConfigured),
+        ownerEmail: data.ownerEmail ? String(data.ownerEmail) : undefined,
+        ownerUidConfigured: Boolean(data.ownerUidConfigured),
+        ownerEmailHint: data.ownerEmailHint ? String(data.ownerEmailHint) : undefined,
+        ownerSource: data.ownerSource ? String(data.ownerSource) : undefined,
+        githubRepo: data.githubRepo ? String(data.githubRepo) : undefined,
+        admins: Array.isArray(data.admins) ? data.admins : undefined,
+      };
+      setClientAuthRole(roleState);
+      return roleState;
+    } catch (err: any) {
+      clearClientAuthRole();
+      lastAuthRoleError =
+        String(err?.message || '').trim() ||
+        'सर्भरसँग जडान हुन नसकेकोले एडमिन भूमिका जाँच असफल भयो।';
+      return null;
+    } finally {
+      if (inFlightRoleFetch?.uid === user.uid) {
+        inFlightRoleFetch = null;
       }
     }
+  })();
 
-    const { ok, status, data } = resp;
-    if (!ok || !data?.success) {
-      clearClientAuthRole();
-      const serverErr = String(data?.error || '').trim();
-      lastAuthRoleError =
-        serverErr ||
-        (status === 404
-          ? 'सर्भरमा /api/admins रूट भेटिएन (Vercel मा नयाँ बिल्ड/रिडिप्लोय आवश्यक छ)।'
-          : status >= 500
-          ? `सर्भरमा /api/admins त्रुटि (HTTP ${status}) — Vercel Environment Variables र Function Logs जाँच गर्नुहोस्।`
-          : `एडमिन/ओनर भूमिका प्रमाणित हुन सकेन (HTTP ${status || 0})।`);
-      return null;
-    }
-
-    lastAuthRoleError = '';
-    const roleState: ClientAuthRoleState = {
-      uid: String(data.uid || user.uid),
-      email: String(data.email || user.email || '').toLowerCase(),
-      displayName: String(data.displayName || ''),
-      isOwner: Boolean(data.isOwner),
-      isAdmin: Boolean(data.isAdmin),
-      isAdminOrOwner: Boolean(data.isAdminOrOwner),
-      autoClaimedUid: Boolean(data.autoClaimedUid),
-      tursoConfigured: Boolean(data.tursoConfigured),
-      ownerEmail: data.ownerEmail ? String(data.ownerEmail) : undefined,
-      ownerUidConfigured: Boolean(data.ownerUidConfigured),
-      githubRepo: data.githubRepo ? String(data.githubRepo) : undefined,
-      admins: Array.isArray(data.admins) ? data.admins : undefined,
-    };
-    setClientAuthRole(roleState);
-    return roleState;
-  } catch (err: any) {
-    clearClientAuthRole();
-    lastAuthRoleError =
-      String(err?.message || '').trim() ||
-      'सर्भरसँग जडान हुन नसकेकोले एडमिन भूमिका जाँच असफल भयो।';
-    return null;
-  }
+  inFlightRoleFetch = { uid: user.uid, promise: runPromise };
+  return runPromise;
 }
 
 export async function addAdminViaServer(params: {

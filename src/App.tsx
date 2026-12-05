@@ -366,6 +366,8 @@ export default function App() {
   const [ownerInfo, setOwnerInfo] = useState<{
     ownerEmail?: string;
     ownerUidConfigured?: boolean;
+    ownerEmailHint?: string;
+    ownerSource?: string;
     githubRepo?: string;
     tursoConfigured?: boolean;
   }>({});
@@ -819,6 +821,8 @@ export default function App() {
           setOwnerInfo({
             ownerEmail: role.ownerEmail,
             ownerUidConfigured: role.ownerUidConfigured,
+            ownerEmailHint: role.ownerEmailHint,
+            ownerSource: role.ownerSource,
             githubRepo: role.githubRepo,
             tursoConfigured: role.tursoConfigured,
           });
@@ -934,6 +938,8 @@ export default function App() {
           setOwnerInfo({
             ownerEmail: role.ownerEmail,
             ownerUidConfigured: role.ownerUidConfigured,
+            ownerEmailHint: role.ownerEmailHint,
+            ownerSource: role.ownerSource,
             githubRepo: role.githubRepo,
             tursoConfigured: role.tursoConfigured,
           });
@@ -983,6 +989,32 @@ export default function App() {
     setIsAdminOrOwner(false);
     setOwnerInfo({});
     await signOut(auth);
+  }, []);
+
+  const handleRefreshAuthRole = useCallback(async (): Promise<void> => {
+    const u = auth.currentUser;
+    if (!u) return;
+    const role = await fetchAuthRoleFromServer(u, true);
+    const roleErr = !role ? getLastAuthRoleError() : '';
+    const authorized = Boolean(role?.isAdminOrOwner);
+    setIsOwner(Boolean(role?.isOwner));
+    setIsAdminOrOwner(authorized);
+    if (roleErr) {
+      setAuthErrorMessage(
+        `लगइन भयो (${u.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
+      );
+    } else if (role) {
+      setAuthErrorMessage('');
+      setOwnerInfo({
+        ownerEmail: role.ownerEmail,
+        ownerUidConfigured: role.ownerUidConfigured,
+        ownerEmailHint: role.ownerEmailHint,
+        ownerSource: role.ownerSource,
+        githubRepo: role.githubRepo,
+        tursoConfigured: role.tursoConfigured,
+      });
+    }
+    void refreshSubmissionsAndApproved(u, authorized);
   }, []);
 
   const pendingSubmissionsList = useMemo(
@@ -1873,6 +1905,9 @@ export default function App() {
         totalRows={allRows.length}
         totalDocs={documents.length}
         isAdminOrOwner={isAdminOrOwner}
+        isOwner={isOwner}
+        ownerEmailHint={ownerInfo.ownerEmailHint}
+        ownerSource={ownerInfo.ownerSource}
         onExportExcel={() => handleExportExcelAll()}
         onExportCsv={() => handleExportCsvAll()}
         onExportJson={handleExportJsonAll}
@@ -1891,6 +1926,7 @@ export default function App() {
         currentUser={currentUser}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
+        onRefreshRole={handleRefreshAuthRole}
       />
 
       {/* Auth Sign-In Error Banner (e.g. unauthorized-domain on Vercel or popup blocked) */}

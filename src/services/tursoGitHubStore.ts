@@ -133,28 +133,105 @@ function readFirebaseConfigSafe(): {
   return {};
 }
 
-export function getOwnerConfig(): { ownerEmail: string; ownerUid: string } {
-  const rawEmail = stripWrappingQuotes(process.env.OWNER_EMAIL);
-  const ownerUid = stripWrappingQuotes(process.env.OWNER_UID);
-  const ownerEmail = (
-    rawEmail !== ''
-      ? rawEmail
-      : ownerUid
-        ? ''
-        : DEFAULT_OWNER_EMAIL
-  )
-    .trim()
-    .toLowerCase();
-  return { ownerEmail, ownerUid };
+function cleanEnvToken(raw: unknown): string {
+  let s = stripWrappingQuotes(raw);
+  // Strip accidental "OWNER_EMAIL=..." or "OWNER_GMAIL=..." pasted inside the env value
+  s = s.replace(/^[A-Z0-9_]+\s*=\s*/i, '').trim();
+  s = stripWrappingQuotes(s);
+  if (s.startsWith('<') && s.endsWith('>')) {
+    s = s.slice(1, -1).trim();
+  }
+  s = s.replace(/^mailto:/i, '').trim();
+  return s;
+}
+
+function canonicalizeEmailForCompare(raw: string): string {
+  const clean = cleanEnvToken(raw).toLowerCase();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return clean;
+  const local = clean.slice(0, atIdx);
+  let domain = clean.slice(atIdx + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com' && !local.includes('+')) {
+    return `${local.replace(/\./g, '')}@gmail.com`;
+  }
+  return `${local}@${domain}`;
+}
+
+export function maskEmailForDiagnostic(email: string): string {
+  const clean = cleanEnvToken(email).toLowerCase();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return clean ? '***' : '';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${domain}`;
+}
+
+export function getOwnerConfig(): {
+  ownerEmail: string;
+  ownerUid: string;
+  ownerEmails: string[];
+  ownerSource: string;
+} {
+  const candidateVars: Array<[string, string | undefined]> = [
+    ['OWNER_EMAIL', process.env.OWNER_EMAIL],
+    ['OWNER_GMAIL', process.env.OWNER_GMAIL],
+    ['OWNER_EMAILS', process.env.OWNER_EMAILS],
+    ['ADMIN_OWNER_EMAIL', process.env.ADMIN_OWNER_EMAIL],
+    ['VITE_OWNER_EMAIL', process.env.VITE_OWNER_EMAIL],
+    ['VITE_OWNER_GMAIL', process.env.VITE_OWNER_GMAIL],
+  ];
+
+  const ownerEmails: string[] = [];
+  const sources: string[] = [];
+  for (const [envName, rawVal] of candidateVars) {
+    if (!rawVal) continue;
+    const parts = String(rawVal)
+      .split(/[\s,;]+/)
+      .map(part => cleanEnvToken(part).toLowerCase())
+      .filter(
+        v =>
+          v.includes('@') &&
+          !/^(my_|your_|replace_|placeholder|example)/i.test(v)
+      );
+    if (parts.length > 0) {
+      sources.push(`env:${envName}`);
+      for (const p of parts) {
+        if (!ownerEmails.includes(p)) ownerEmails.push(p);
+      }
+    }
+  }
+
+  const ownerUid = cleanEnvToken(process.env.OWNER_UID);
+  if (ownerEmails.length === 0) {
+    ownerEmails.push(DEFAULT_OWNER_EMAIL);
+    sources.push(ownerUid ? 'env:OWNER_UID+default' : 'default');
+  } else if (ownerUid) {
+    sources.push('env:OWNER_UID');
+  }
+
+  return {
+    ownerEmail: ownerEmails[0] || '',
+    ownerUid,
+    ownerEmails,
+    ownerSource: sources.join(','),
+  };
 }
 
 export function isSingleOwnerMatch(email: string, uid: string): boolean {
-  const { ownerEmail, ownerUid } = getOwnerConfig();
-  const cleanEmail = String(email || '').trim().toLowerCase();
+  const { ownerEmails, ownerUid } = getOwnerConfig();
+  const cleanEmail = cleanEnvToken(email).toLowerCase();
+  const canonicalEmail = canonicalizeEmailForCompare(cleanEmail);
   const cleanUid = String(uid || '').trim();
   if (!cleanEmail && !cleanUid) return false;
 
-  if (ownerEmail && cleanEmail === ownerEmail) {
+  if (
+    cleanEmail &&
+    ownerEmails.some(
+      oe => oe === cleanEmail || canonicalizeEmailForCompare(oe) === canonicalEmail
+    )
+  ) {
     return true;
   }
   if (ownerUid && cleanUid === ownerUid) {
