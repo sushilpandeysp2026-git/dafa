@@ -4,7 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 import {
   findSangaloByPdfPathOrName,
   MASTER_SANGALO_CANDIDATE_PATHS,
-} from '../src/data/sangaloCatalog';
+} from '../src/data/sangaloCatalog.js';
 
 function encodeStaticSegments(relPath: string): string {
   const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');

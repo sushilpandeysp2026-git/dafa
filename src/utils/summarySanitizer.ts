@@ -6,12 +6,12 @@ import type {
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
   UpdafaSummaryItem,
-} from '../types';
+} from '../types.js';
 import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
-} from '../utils/summaryDocIds';
-import { canonicalPdfKey } from './urlUtils';
+} from '../utils/summaryDocIds.js';
+import { canonicalPdfKey } from './urlUtils.js';
 
 const DEV_CHAR_CLASS = '\\u0900-\\u097F';
 

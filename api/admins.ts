@@ -7,7 +7,7 @@ import {
   removeAdminFromTursoAndGitHub,
   upsertAdminInTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
-} from '../src/services/tursoGitHubStore';
+} from '../src/services/tursoGitHubStore.js';
 
 async function readJsonBodySafe(req: any): Promise<Record<string, any>> {
   if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
@@ -68,7 +68,13 @@ export default async function handler(req: any, res: any) {
         });
       }
 
-      const admins = await listAdminsFromTurso();
+      let admins: Awaited<ReturnType<typeof listAdminsFromTurso>> = [];
+      let tursoError = '';
+      try {
+        admins = await listAdminsFromTurso();
+      } catch (tursoErr: any) {
+        tursoError = String(tursoErr?.message || 'Turso जडान त्रुटि');
+      }
       const { ownerEmail, ownerUid } = getOwnerConfig();
       const { repo, branch } = getGitHubDataRepoConfig();
 
@@ -82,6 +88,7 @@ export default async function handler(req: any, res: any) {
         isAdminOrOwner: true,
         autoClaimedUid: false,
         tursoConfigured,
+        ...(tursoError ? { tursoError } : {}),
         ownerEmail,
         ownerUidConfigured: Boolean(ownerUid),
         githubRepo: `${repo} (${branch})`,

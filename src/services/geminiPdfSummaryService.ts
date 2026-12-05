@@ -1,31 +1,32 @@
 import { ThinkingLevel, Type, createPartFromUri } from '@google/genai';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { resolvePdfBuffer } from './pdfResolver.ts';
-import { buildRepresentativePageList, slicePdfPages } from './pdfSlicer.ts';
-import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.ts';
-import { hasCorruptedPdfCmap, sanitizePdfSummaryResult } from '../utils/summarySanitizer.ts';
+import { resolvePdfBuffer } from './pdfResolver.js';
+import { buildRepresentativePageList, slicePdfPages } from './pdfSlicer.js';
+import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
+import { hasCorruptedPdfCmap, sanitizePdfSummaryResult } from '../utils/summarySanitizer.js';
 import {
   GeminiServiceError,
   getGeminiKeysCount,
   isModelInCooldown,
   markModelInCooldown,
   runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
+} from './geminiKeyPool.js';
 import {
   createUserGeminiClient,
   getClientAttemptsForKey,
   parseApiErrorMessage,
   pickHigherPriorityError,
-} from './geminiSmartSearchService.ts';
+} from './geminiSmartSearchService.js';
 import type {
   LegalRow,
   PdfSummaryLanguage,
   PdfSummaryMode,
   PdfSummaryRequest,
   PdfSummaryResult,
-} from '../types';
+} from '../types.js';
 
 export { GeminiServiceError };
 
@@ -156,8 +157,18 @@ let cachedAllRows: LegalRow[] | null = null;
 
 function getCachedAllRows(): LegalRow[] {
   if (cachedAllRows) return cachedAllRows;
-  const allRowsPath = path.resolve(import.meta.dirname, '../data/all_rows.json');
-  if (!fs.existsSync(allRowsPath)) return [];
+  const serviceDir =
+    typeof import.meta.dirname === 'string' && import.meta.dirname
+      ? import.meta.dirname
+      : typeof import.meta.url === 'string' && import.meta.url
+        ? path.dirname(fileURLToPath(import.meta.url))
+        : process.cwd();
+  const candidates = [
+    path.resolve(serviceDir, '../data/all_rows.json'),
+    path.resolve(process.cwd(), 'src/data/all_rows.json'),
+  ];
+  const allRowsPath = candidates.find(p => fs.existsSync(p));
+  if (!allRowsPath) return [];
   cachedAllRows = JSON.parse(fs.readFileSync(allRowsPath, 'utf8')) as LegalRow[];
   return cachedAllRows;
 }

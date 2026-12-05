@@ -26,27 +26,27 @@ for (const envName of ['.env.local', '.env']) {
     // ignore malformed or unreadable .env file
   }
 }
-import { summarizePdfWithGemini, GeminiServiceError } from './src/services/geminiPdfSummaryService.ts';
-import { summarizeDafasBatchWithGemini } from './src/services/geminiDafaSummaryService.ts';
-import { repairTitlesBatchFromPdf } from './src/services/geminiTitleRepairService.ts';
+import { summarizePdfWithGemini, GeminiServiceError } from './src/services/geminiPdfSummaryService.js';
+import { summarizeDafasBatchWithGemini } from './src/services/geminiDafaSummaryService.js';
+import { repairTitlesBatchFromPdf } from './src/services/geminiTitleRepairService.js';
 import {
   chatWithLegalAssistant,
   searchLegalUpdatesWithGrounding,
-} from './src/services/geminiChatAndSearchService.ts';
+} from './src/services/geminiChatAndSearchService.js';
 import {
   transcribeAudioWithGemini,
   generateSpeechTtsWithGemini,
   parseVoiceCommandWithGemini,
   runFolder11ResearchWithGemini,
-} from './src/services/geminiVoiceService.ts';
-import { getGeminiPoolStatus, verifyAllGeminiKeys } from './src/services/geminiKeyPool.ts';
+} from './src/services/geminiVoiceService.js';
+import { getGeminiPoolStatus, verifyAllGeminiKeys } from './src/services/geminiKeyPool.js';
 import {
   validateUserGeminiKey,
   runSmartLegalSearchWithUserKey,
-} from './src/services/geminiSmartSearchService.ts';
-import { resolvePdfForProxy } from './src/services/pdfResolver.ts';
-import { extractPdfPageTextForCompare } from './src/services/pdfPageTextService.ts';
-import { resolveGitHubToken } from './src/services/githubAuthHelper.ts';
+} from './src/services/geminiSmartSearchService.js';
+import { resolvePdfForProxy } from './src/services/pdfResolver.js';
+import { extractPdfPageTextForCompare } from './src/services/pdfPageTextService.js';
+import { resolveGitHubToken } from './src/services/githubAuthHelper.js';
 import {
   verifyBearerFirebaseUser,
   stageUserUploadedPdf,
@@ -65,23 +65,23 @@ import {
   modifyRepoPdf,
   removeRepoPdf,
   saveCustomLegalRowsForPdf,
-} from './src/services/pdfSubmissionServer.ts';
+} from './src/services/pdfSubmissionServer.js';
 import {
   checkOfficialNepalLegalSources,
   markOfficialSourcesSeen,
-} from './src/services/officialSourcesMonitor.ts';
-import adminsApiHandler from './api/admins.ts';
-import summariesApiHandler from './api/summaries.ts';
-import getSummariesApiHandler from './api/get-summaries.ts';
-import saveSummaryApiHandler from './api/save-summary.ts';
-import dailyBackupApiHandler from './api/daily-backup.ts';
-import userGeminiKeyApiHandler from './api/user-gemini-key.ts';
-import updafaInventoryApiHandler from './api/updafa-inventory.ts';
+} from './src/services/officialSourcesMonitor.js';
+import adminsApiHandler from './api/admins.js';
+import summariesApiHandler from './api/summaries.js';
+import getSummariesApiHandler from './api/get-summaries.js';
+import saveSummaryApiHandler from './api/save-summary.js';
+import dailyBackupApiHandler from './api/daily-backup.js';
+import userGeminiKeyApiHandler from './api/user-gemini-key.js';
+import updafaInventoryApiHandler from './api/updafa-inventory.js';
 import {
   getUserSavedGeminiKeySecret,
   verifyFirebaseTokenAndResolveRole,
-} from './src/services/tursoGitHubStore.ts';
-import { scanAllPdfsUpdafaInventory } from './src/services/updafaInventoryService.ts';
+} from './src/services/tursoGitHubStore.js';
+import { scanAllPdfsUpdafaInventory } from './src/services/updafaInventoryService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

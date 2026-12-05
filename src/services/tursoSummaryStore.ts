@@ -62,6 +62,7 @@ const IDB_META_CACHE_KEY = 'turso_pdf_metadata_v1';
 const IDB_UPDAFA_INV_CACHE_KEY = 'turso_updafa_inventory_v1';
 
 let currentRoleState: ClientAuthRoleState | null = null;
+let lastAuthRoleError = '';
 
 export function setClientAuthRole(state: ClientAuthRoleState | null): void {
   currentRoleState = state;
@@ -69,6 +70,11 @@ export function setClientAuthRole(state: ClientAuthRoleState | null): void {
 
 export function clearClientAuthRole(): void {
   currentRoleState = null;
+  lastAuthRoleError = '';
+}
+
+export function getLastAuthRoleError(): string {
+  return lastAuthRoleError;
 }
 
 export function getClientAuthRole(): ClientAuthRoleState | null {
@@ -92,24 +98,53 @@ export async function fetchAuthRoleFromServer(
     uid: string;
     email?: string | null;
     emailVerified?: boolean | null;
-    getIdToken: () => Promise<string>;
+    getIdToken: (forceRefresh?: boolean) => Promise<string>;
   } | null
 ): Promise<ClientAuthRoleState | null> {
   const user = userOverride ?? auth.currentUser;
-  if (!user || !user.emailVerified) {
+  if (!user) {
     clearClientAuthRole();
+    return null;
+  }
+  if (!user.emailVerified) {
+    clearClientAuthRole();
+    lastAuthRoleError =
+      'तपाईंको Google खाताको इमेल प्रमाणित (Verified) नभएकोले एडमिन फोल्डर खोल्न सकिएन।';
     return null;
   }
 
   try {
-    const idToken = await user.getIdToken();
-    const { ok, data } = await safeFetchJson('/api/admins', {
+    let idToken = await user.getIdToken();
+    let resp = await safeFetchJson('/api/admins', {
       headers: { Authorization: `Bearer ${idToken}` },
     });
+
+    if ((!resp.ok || !resp.data?.success) && resp.status === 401) {
+      try {
+        idToken = await user.getIdToken(true);
+        resp = await safeFetchJson('/api/admins', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+      } catch {
+        // ignore forced refresh failure and report below
+      }
+    }
+
+    const { ok, status, data } = resp;
     if (!ok || !data?.success) {
       clearClientAuthRole();
+      const serverErr = String(data?.error || '').trim();
+      lastAuthRoleError =
+        serverErr ||
+        (status === 404
+          ? 'सर्भरमा /api/admins रूट भेटिएन (Vercel मा नयाँ बिल्ड/रिडिप्लोय आवश्यक छ)।'
+          : status >= 500
+          ? `सर्भरमा /api/admins त्रुटि (HTTP ${status}) — Vercel Environment Variables र Function Logs जाँच गर्नुहोस्।`
+          : `एडमिन/ओनर भूमिका प्रमाणित हुन सकेन (HTTP ${status || 0})।`);
       return null;
     }
+
+    lastAuthRoleError = '';
     const roleState: ClientAuthRoleState = {
       uid: String(data.uid || user.uid),
       email: String(data.email || user.email || '').toLowerCase(),
@@ -126,8 +161,11 @@ export async function fetchAuthRoleFromServer(
     };
     setClientAuthRole(roleState);
     return roleState;
-  } catch {
+  } catch (err: any) {
     clearClientAuthRole();
+    lastAuthRoleError =
+      String(err?.message || '').trim() ||
+      'सर्भरसँग जडान हुन नसकेकोले एडमिन भूमिका जाँच असफल भयो।';
     return null;
   }
 }

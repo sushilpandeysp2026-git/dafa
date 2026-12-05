@@ -1,20 +1,27 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import {
   getAppKvStateFromTurso,
   isTursoConfigured,
   setAppKvStateInTurso,
-} from './tursoGitHubStore.ts';
+} from './tursoGitHubStore.js';
 import type {
   OfficialAgencyId,
   OfficialAgencyMonitorStatus,
   OfficialPdfLinkItem,
   OfficialQuickLink,
   OfficialSourcesMonitorResponse,
-} from '../types';
+} from '../types.js';
 
-const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
+const SERVICE_DIR =
+  typeof import.meta.dirname === 'string' && import.meta.dirname
+    ? import.meta.dirname
+    : typeof import.meta.url === 'string' && import.meta.url
+      ? path.dirname(fileURLToPath(import.meta.url))
+      : process.cwd();
+const PROJECT_ROOT = path.resolve(SERVICE_DIR, '../..');
 const WATCH_DIR = path.resolve(PROJECT_ROOT, 'submissions_pending');
 const WATCH_STATE_FILE = path.resolve(WATCH_DIR, 'official_pdf_watch.json');
 

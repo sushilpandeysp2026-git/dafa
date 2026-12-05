@@ -89,6 +89,7 @@ import { buildDafaSummaryDocId } from './utils/summaryDocIds';
 import {
   clearClientAuthRole,
   fetchAuthRoleFromServer,
+  getLastAuthRoleError,
   listAllCachedDafaSummaries,
   listAllCachedPdfSummaries,
   listCachedUpdafaInventory,
@@ -801,11 +802,19 @@ export default function App() {
         clearClientAuthRole();
       }
       const role = user ? await fetchAuthRoleFromServer(user) : null;
+      const roleErr = user && !role ? getLastAuthRoleError() : '';
       const authorized = Boolean(role?.isAdminOrOwner);
       const ownerFlag = Boolean(role?.isOwner);
       if (active) {
         setIsOwner(ownerFlag);
         setIsAdminOrOwner(authorized);
+        if (roleErr) {
+          setAuthErrorMessage(
+            `लगइन भयो (${user?.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
+          );
+        } else if (role) {
+          setAuthErrorMessage('');
+        }
         if (role) {
           setOwnerInfo({
             ownerEmail: role.ownerEmail,
@@ -914,9 +923,14 @@ export default function App() {
         // Prompt and remember microphone access right after Google Sign-In so users aren't asked repeatedly
         void ensureMicPermissionGranted(true);
         const role = await fetchAuthRoleFromServer(cred.user);
+        const roleErr = !role ? getLastAuthRoleError() : '';
         setIsOwner(Boolean(role?.isOwner));
         setIsAdminOrOwner(Boolean(role?.isAdminOrOwner));
-        if (role) {
+        if (roleErr) {
+          setAuthErrorMessage(
+            `लगइन भयो (${cred.user.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
+          );
+        } else if (role) {
           setOwnerInfo({
             ownerEmail: role.ownerEmail,
             ownerUidConfigured: role.ownerUidConfigured,

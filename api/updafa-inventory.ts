@@ -1,8 +1,8 @@
 import {
   readUpdafaInventoryFromTurso,
   verifyFirebaseTokenAndResolveRole,
-} from '../src/services/tursoGitHubStore';
-import { scanAllPdfsUpdafaInventory } from '../src/services/updafaInventoryService';
+} from '../src/services/tursoGitHubStore.js';
+import { scanAllPdfsUpdafaInventory } from '../src/services/updafaInventoryService.js';
 
 export default async function handler(req: any, res: any) {
   const method = String(req?.method || 'GET').toUpperCase();

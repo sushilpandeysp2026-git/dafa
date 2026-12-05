@@ -3,17 +3,17 @@ import {
   GeminiServiceError,
   getGeminiKeysCount,
   runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
+} from './geminiKeyPool.js';
 import {
   createUserGeminiClient,
   getClientAttemptsForKey,
   parseApiErrorMessage,
   pickHigherPriorityError,
-} from './geminiSmartSearchService.ts';
-import { extractPdfPageTextForCompare } from './pdfPageTextService.ts';
-import { canonicalizeRomanToken, foldNepaliPhonetic, normalizeSearchText, parseNaturalLegalQuery } from '../utils/legalSearch.ts';
-import { cleanSpokenNepali } from '../utils/cleanSpokenNepali.ts';
-import type { GroundingSource } from '../types';
+} from './geminiSmartSearchService.js';
+import { extractPdfPageTextForCompare } from './pdfPageTextService.js';
+import { canonicalizeRomanToken, foldNepaliPhonetic, normalizeSearchText, parseNaturalLegalQuery } from '../utils/legalSearch.js';
+import { cleanSpokenNepali } from '../utils/cleanSpokenNepali.js';
+import type { GroundingSource } from '../types.js';
 
 export interface VoiceDocHint {
   filename: string;

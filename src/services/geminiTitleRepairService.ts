@@ -1,9 +1,9 @@
 import { ThinkingLevel, Type } from '@google/genai';
-import { resolvePdfBuffer } from './pdfResolver.ts';
-import { slicePdfPages } from './pdfSlicer.ts';
-import { runWithGeminiKeyFailover } from './geminiKeyPool.ts';
-import { toPhysicalPdfPage } from '../utils/pdfPageMap.ts';
-import { devaToNum } from '../utils/markdownUtils.ts';
+import { resolvePdfBuffer } from './pdfResolver.js';
+import { slicePdfPages } from './pdfSlicer.js';
+import { runWithGeminiKeyFailover } from './geminiKeyPool.js';
+import { toPhysicalPdfPage } from '../utils/pdfPageMap.js';
+import { devaToNum } from '../utils/markdownUtils.js';
 
 const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const MAX_INLINE_PDF_BYTES = 14 * 1024 * 1024;

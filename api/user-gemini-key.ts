@@ -1,10 +1,10 @@
-import { validateUserGeminiKey } from '../src/services/geminiSmartSearchService.ts';
+import { validateUserGeminiKey } from '../src/services/geminiSmartSearchService.js';
 import {
   deleteUserGeminiKey,
   getUserGeminiKeyStatus,
   saveUserGeminiKey,
   verifyFirebaseTokenAndResolveRole,
-} from '../src/services/tursoGitHubStore.ts';
+} from '../src/services/tursoGitHubStore.js';
 
 async function readJsonBodySafe(req: any): Promise<Record<string, any>> {
   if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {

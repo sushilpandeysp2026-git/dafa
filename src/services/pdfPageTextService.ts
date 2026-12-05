@@ -1,7 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { resolvePdfBuffer } from './pdfResolver.ts';
-import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.ts';
-import { hasCorruptedPdfCmap } from '../utils/summarySanitizer.ts';
+import { resolvePdfBuffer } from './pdfResolver.js';
+import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
+import { hasCorruptedPdfCmap } from '../utils/summarySanitizer.js';
 
 export interface PdfPageTextResult {
   pdfPath: string;

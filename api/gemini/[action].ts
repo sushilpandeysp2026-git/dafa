@@ -1,24 +1,24 @@
-import { GeminiServiceError, summarizePdfWithGemini } from '../../src/services/geminiPdfSummaryService.ts';
-import { summarizeDafasBatchWithGemini } from '../../src/services/geminiDafaSummaryService.ts';
+import { GeminiServiceError, summarizePdfWithGemini } from '../../src/services/geminiPdfSummaryService.js';
+import { summarizeDafasBatchWithGemini } from '../../src/services/geminiDafaSummaryService.js';
 import {
   chatWithLegalAssistant,
   searchLegalUpdatesWithGrounding,
-} from '../../src/services/geminiChatAndSearchService.ts';
+} from '../../src/services/geminiChatAndSearchService.js';
 import {
   generateSpeechTtsWithGemini,
   parseVoiceCommandWithGemini,
   runFolder11ResearchWithGemini,
   transcribeAudioWithGemini,
-} from '../../src/services/geminiVoiceService.ts';
+} from '../../src/services/geminiVoiceService.js';
 import {
   runSmartLegalSearchWithUserKey,
   validateUserGeminiKey,
-} from '../../src/services/geminiSmartSearchService.ts';
-import { getGeminiPoolStatus } from '../../src/services/geminiKeyPool.ts';
+} from '../../src/services/geminiSmartSearchService.js';
+import { getGeminiPoolStatus } from '../../src/services/geminiKeyPool.js';
 import {
   getUserSavedGeminiKeySecret,
   verifyFirebaseTokenAndResolveRole,
-} from '../../src/services/tursoGitHubStore.ts';
+} from '../../src/services/tursoGitHubStore.js';
 
 async function readJsonBodySafe(req: any, maxBytes = 10 * 1024 * 1024): Promise<Record<string, any>> {
   if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {

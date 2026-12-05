@@ -1,20 +1,21 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import { PDFDocument } from 'pdf-lib';
-import { validateNepaliSubmissionFilename } from '../utils/pdfUploadValidation.ts';
-import { resetLocalPdfIndex } from './pdfResolver.ts';
-import { MASTER_SANGALO_CANDIDATE_PATHS } from '../data/sangaloCatalog.ts';
+import { validateNepaliSubmissionFilename } from '../utils/pdfUploadValidation.js';
+import { resetLocalPdfIndex } from './pdfResolver.js';
+import { MASTER_SANGALO_CANDIDATE_PATHS } from '../data/sangaloCatalog.js';
 import {
   ALLOWED_OFFICIAL_LINK_HOSTS,
   markOfficialSourcesSeen,
-} from './officialSourcesMonitor.ts';
+} from './officialSourcesMonitor.js';
 import {
   fetchGitHubWithSmartAuth,
   probeGitHubUserAndRepos,
   resolveGitHubToken,
   type AccessibleGitHubRepoSummary,
-} from './githubAuthHelper.ts';
+} from './githubAuthHelper.js';
 import {
   deleteCustomLegalRowsForPdfInTurso,
   deleteSummaryOrMetadataFromTursoAndGitHub,
@@ -28,13 +29,13 @@ import {
   upsertPdfSubmissionInTurso,
   upsertSummariesAndMetadataToTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
-} from './tursoGitHubStore.ts';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds.ts';
+} from './tursoGitHubStore.js';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds.js';
 import {
   sanitizeNepaliSummaryText,
   sanitizeObligationsList,
   sanitizeUpdafaItemsList,
-} from '../utils/summarySanitizer.ts';
+} from '../utils/summarySanitizer.js';
 import type {
   DafaSummaryItem,
   DocumentSummary,
@@ -44,9 +45,15 @@ import type {
   PdfSubmissionType,
   StoredDafaSummaryRecord,
   UpdafaSummaryItem,
-} from '../types';
+} from '../types.js';
 
-const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
+const SERVICE_DIR =
+  typeof import.meta.dirname === 'string' && import.meta.dirname
+    ? import.meta.dirname
+    : typeof import.meta.url === 'string' && import.meta.url
+      ? path.dirname(fileURLToPath(import.meta.url))
+      : process.cwd();
+const PROJECT_ROOT = path.resolve(SERVICE_DIR, '../..');
 const STAGING_DIR = path.resolve(PROJECT_ROOT, 'submissions_pending');
 const STAGING_SCREENSHOTS_DIR = path.resolve(STAGING_DIR, 'screenshots');
 const STAGING_INDEX_FILE = path.resolve(STAGING_DIR, 'submissions_index.json');

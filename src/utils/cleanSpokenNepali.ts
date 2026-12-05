@@ -6,7 +6,7 @@
 // 4. All saved updafas (updafaSummary + updafaItems + keyObligations) are included cleanly in speech.
 // 5. Zero "Sunya", "dot", "dasmalab", or "asterisk" spoken artifacts.
 
-import type { UpdafaSummaryItem } from '../types';
+import type { UpdafaSummaryItem } from '../types.js';
 
 const ASCII_TO_DEVA_DIGITS: Record<string, string> = {
   '0': '०',

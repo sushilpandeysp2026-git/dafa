@@ -1,5 +1,5 @@
-import { LegalRow } from '../types';
-import { findSangaloByPdfPathOrName } from '../data/sangaloCatalog';
+import type { LegalRow } from '../types.js';
+import { findSangaloByPdfPathOrName } from '../data/sangaloCatalog.js';
 
 /**
  * Normalizes a relative PDF path for GitHub Raw/Blob URLs inside `sushilpandeysp2026-git/Dafa`.

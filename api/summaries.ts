@@ -3,7 +3,7 @@ import {
   readAllSummariesFromTurso,
   upsertSummariesAndMetadataToTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
-} from '../src/services/tursoGitHubStore';
+} from '../src/services/tursoGitHubStore.js';
 
 async function readJsonBodySafe(req: any): Promise<Record<string, any>> {
   if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {

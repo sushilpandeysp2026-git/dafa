@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import {
   runDailyBackupToGitHub,
   verifyFirebaseTokenAndResolveRole,
-} from '../src/services/tursoGitHubStore';
+} from '../src/services/tursoGitHubStore.js';
 
 function safeEqualStrings(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');

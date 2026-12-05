@@ -3,14 +3,14 @@ import {
   GeminiServiceError,
   getGeminiKeysCount,
   runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
+} from './geminiKeyPool.js';
 import {
   createUserGeminiClient,
   getClientAttemptsForKey,
   parseApiErrorMessage,
   pickHigherPriorityError,
-} from './geminiSmartSearchService.ts';
-import type { ChatTaskMode, GroundingSource } from '../types';
+} from './geminiSmartSearchService.js';
+import type { ChatTaskMode, GroundingSource } from '../types.js';
 
 export { GeminiServiceError };
 

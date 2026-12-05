@@ -3,11 +3,11 @@ import {
   GeminiServiceError,
   getGeminiKeysCount,
   runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
-import { extractPdfPageTextForCompare } from './pdfPageTextService.ts';
-import { toPhysicalPdfPage } from '../utils/pdfPageMap.ts';
-import { devaToNum, toDeva } from '../utils/markdownUtils.ts';
-import type { GroundingSource } from '../types';
+} from './geminiKeyPool.js';
+import { extractPdfPageTextForCompare } from './pdfPageTextService.js';
+import { toPhysicalPdfPage } from '../utils/pdfPageMap.js';
+import { devaToNum, toDeva } from '../utils/markdownUtils.js';
+import type { GroundingSource } from '../types.js';
 
 const PRIMARY_MODEL = 'gemini-4-hydrogen';
 const FAST_FALLBACK_MODEL = 'gemini-3.1-flash-lite';

@@ -1,11 +1,12 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import { createClient, type Client, type InStatement } from '@libsql/client';
 import {
   fetchGitHubWithSmartAuth,
   resolveGitHubToken,
-} from './githubAuthHelper.ts';
+} from './githubAuthHelper.js';
 import type {
   ApprovedRepoDocumentEntry,
   DafaSummaryItem,
@@ -20,7 +21,7 @@ import type {
   StoredPdfSummaryRecord,
   UpdafaScanStatus,
   UpdafaSummaryItem,
-} from '../types';
+} from '../types.js';
 
 export interface TursoAdminEntry {
   email: string;
@@ -67,38 +68,62 @@ let schemaInitPromise: Promise<void> | null = null;
 
 import { fileURLToPath } from 'url';
 
+function stripWrappingQuotes(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 function readFirebaseConfigSafe(): {
   apiKey?: string;
   projectId?: string;
   firestoreDatabaseId?: string;
 } {
-  const envApiKey =
-    process.env.FIREBASE_API_KEY ||
-    process.env.VITE_FIREBASE_API_KEY ||
-    '';
-  const envProjectId =
-    process.env.FIREBASE_PROJECT_ID ||
-    process.env.VITE_FIREBASE_PROJECT_ID ||
-    '';
-  const envDbId =
+  const envApiKey = stripWrappingQuotes(
+    process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || ''
+  );
+  const envProjectId = stripWrappingQuotes(
+    process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || ''
+  );
+  const envDbId = stripWrappingQuotes(
     process.env.FIREBASE_FIRESTORE_DATABASE_ID ||
-    process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
-    '';
+      process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
+      ''
+  );
   if (envApiKey) {
     return {
-      apiKey: envApiKey.trim(),
-      projectId: envProjectId.trim() || undefined,
-      firestoreDatabaseId: envDbId.trim() || undefined,
+      apiKey: envApiKey,
+      projectId: envProjectId || undefined,
+      firestoreDatabaseId: envDbId || undefined,
     };
   }
-  const candidates = [
-    fileURLToPath(new URL('../../firebase-applet-config.json', import.meta.url)),
-    path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(import.meta.dirname, '../../firebase-applet-config.json'),
-  ];
+
+  try {
+    const req = createRequire(import.meta.url);
+    const bundled = req('../../firebase-applet-config.json');
+    if (bundled && typeof bundled === 'object' && bundled.apiKey) {
+      return bundled;
+    }
+  } catch {
+    // fallback to filesystem lookup below
+  }
+
+  const candidates: string[] = [];
+  try {
+    candidates.push(fileURLToPath(new URL('../../firebase-applet-config.json', import.meta.url)));
+  } catch {
+    // ignore
+  }
+  candidates.push(path.resolve(process.cwd(), 'firebase-applet-config.json'));
+  if (typeof import.meta.dirname === 'string' && import.meta.dirname) {
+    candidates.push(path.resolve(import.meta.dirname, '../../firebase-applet-config.json'));
+  }
+
   for (const candidate of candidates) {
     try {
-      if (fs.existsSync(candidate)) {
+      if (candidate && fs.existsSync(candidate)) {
         return JSON.parse(fs.readFileSync(candidate, 'utf8'));
       }
     } catch {
@@ -109,17 +134,17 @@ function readFirebaseConfigSafe(): {
 }
 
 export function getOwnerConfig(): { ownerEmail: string; ownerUid: string } {
-  const rawEmail = process.env.OWNER_EMAIL;
+  const rawEmail = stripWrappingQuotes(process.env.OWNER_EMAIL);
+  const ownerUid = stripWrappingQuotes(process.env.OWNER_UID);
   const ownerEmail = (
-    rawEmail !== undefined && rawEmail.trim() !== ''
+    rawEmail !== ''
       ? rawEmail
-      : process.env.OWNER_UID?.trim()
+      : ownerUid
         ? ''
         : DEFAULT_OWNER_EMAIL
   )
     .trim()
     .toLowerCase();
-  const ownerUid = String(process.env.OWNER_UID || '').trim();
   return { ownerEmail, ownerUid };
 }
 
@@ -173,13 +198,13 @@ export function getGitHubDataRepoConfig(): { repo: string; branch: string } {
 }
 
 export function isTursoConfigured(): boolean {
-  const url = String(process.env.TURSO_DATABASE_URL || '').trim();
+  const url = stripWrappingQuotes(process.env.TURSO_DATABASE_URL);
   return Boolean(url);
 }
 
 function getTursoClient(): Client {
-  const url = String(process.env.TURSO_DATABASE_URL || '').trim();
-  const authToken = String(process.env.TURSO_AUTH_TOKEN || '').trim();
+  const url = stripWrappingQuotes(process.env.TURSO_DATABASE_URL);
+  const authToken = stripWrappingQuotes(process.env.TURSO_AUTH_TOKEN);
   if (!url) {
     throw new Error(
       'TURSO_DATABASE_URL सेट गरिएको छैन। कृपया Vercel वा .env मा Turso Database URL र Auth Token राख्नुहोस्।'
@@ -415,7 +440,10 @@ export async function verifyFirebaseTokenAndResolveRole(
     }
   );
   if (!lookupRes.ok) {
-    throw new Error('अमान्य वा म्याद सकिएको लगइन टोकन। कृपया पुनः Sign-In गर्नुहोस्।');
+    const errJson = (await lookupRes.json().catch(() => null)) as any;
+    const fbMsg = String(errJson?.error?.message || '').trim();
+    const detail = fbMsg ? ` (${fbMsg})` : '';
+    throw new Error(`अमान्य वा म्याद सकिएको लगइन टोकन${detail}। कृपया पुनः Sign-In गर्नुहोस्।`);
   }
 
   const data = (await lookupRes.json()) as any;

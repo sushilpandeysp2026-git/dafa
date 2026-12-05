@@ -1,4 +1,4 @@
-import { readAllSummariesFromTurso } from '../src/services/tursoGitHubStore';
+import { readAllSummariesFromTurso } from '../src/services/tursoGitHubStore.js';
 
 export default async function handler(req: any, res: any) {
   const method = String(req?.method || 'GET').toUpperCase();

@@ -1,29 +1,29 @@
 import { ThinkingLevel, Type, createPartFromUri } from '@google/genai';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import path from 'path';
-import { resolvePdfBuffer } from './pdfResolver.ts';
-import { slicePdfPages } from './pdfSlicer.ts';
-import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.ts';
+import { resolvePdfBuffer } from './pdfResolver.js';
+import { slicePdfPages } from './pdfSlicer.js';
+import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
 import {
   hasCleanUpdafaSummary,
   hasCorruptedPdfCmap,
   isDirtyOrIncompleteDafaRecord,
   sanitizeDafaSummaryItem,
-} from '../utils/summarySanitizer.ts';
+} from '../utils/summarySanitizer.js';
 import {
   GeminiServiceError,
   getGeminiKeysCount,
   isModelInCooldown,
   markModelInCooldown,
   runWithGeminiKeyFailover,
-} from './geminiKeyPool.ts';
+} from './geminiKeyPool.js';
 import {
   createUserGeminiClient,
   getClientAttemptsForKey,
   parseApiErrorMessage,
   pickHigherPriorityError,
-} from './geminiSmartSearchService.ts';
-import type { DafaSummaryItem, LegalRow, UpdafaSummaryItem } from '../types';
+} from './geminiSmartSearchService.js';
+import type { DafaSummaryItem, LegalRow, UpdafaSummaryItem } from '../types.js';
 
 const SUMMARY_MODEL = 'gemini-4-hydrogen';
 const FAST_FALLBACK_MODEL = 'gemini-3.1-flash-lite';

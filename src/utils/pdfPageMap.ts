@@ -1,6 +1,6 @@
-import { stripDocPrefix } from './urlUtils';
-import { devaToNum, toDeva } from './markdownUtils';
-import { SANGALO_5_TO_11_CATALOG } from '../data/sangaloCatalog';
+import { stripDocPrefix } from './urlUtils.js';
+import { devaToNum, toDeva } from './markdownUtils.js';
+import { SANGALO_5_TO_11_CATALOG } from '../data/sangaloCatalog.js';
 
 export interface PdfPageRule {
   /** Offset added to all_rows data page (title_page / anusuchi_print_page) to reach physical PDF page (1-based) */

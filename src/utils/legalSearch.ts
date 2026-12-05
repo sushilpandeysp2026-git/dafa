@@ -1,12 +1,12 @@
-import type { LegalRow, StoredDafaSummaryRecord } from '../types';
+import type { LegalRow, StoredDafaSummaryRecord } from '../types.js';
 import {
   getDisplaySectionId,
   getDisplaySectionTitle,
   formatAnusuchiIdOnly,
   formatAnusuchiTitleClean,
   canonicalPdfKey,
-} from './urlUtils';
-import { isDirtyOrIncompleteDafaRecord } from './summarySanitizer';
+} from './urlUtils.js';
+import { isDirtyOrIncompleteDafaRecord } from './summarySanitizer.js';
 
 const DEVA_DIGITS = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];
 

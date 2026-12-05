@@ -1,12 +1,12 @@
-import { LegalRow, DocumentSummary, StoredDafaSummaryRecord } from '../types';
-import { toPhysicalPdfPage } from './pdfPageMap';
+import type { LegalRow, DocumentSummary, StoredDafaSummaryRecord } from '../types.js';
+import { toPhysicalPdfPage } from './pdfPageMap.js';
 import {
   isAnusuchiRow,
   formatAnusuchiIdOnly,
   formatAnusuchiTitleClean,
   canonicalPdfKey,
-} from './urlUtils';
-import { buildDafaSummaryDocId } from './summaryDocIds';
+} from './urlUtils.js';
+import { buildDafaSummaryDocId } from './summaryDocIds.js';
 
 export interface LegalMarkdownDoc {
   id: string;

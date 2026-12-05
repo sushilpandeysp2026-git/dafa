@@ -2,7 +2,7 @@ import type {
   LegalRow,
   PdfSummaryLanguage,
   PdfSummaryMode,
-} from '../types';
+} from '../types.js';
 
 function stableHash64(input: string): string {
   let h1 = 0x811c9dc5;

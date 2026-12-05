@@ -3,15 +3,22 @@ import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
-import { fetchRawGitHubWithSmartAuth } from './githubAuthHelper.ts';
+import { fileURLToPath } from 'url';
+import { fetchRawGitHubWithSmartAuth } from './githubAuthHelper.js';
 import {
   findSangaloByPdfPathOrName,
   MASTER_SANGALO_CANDIDATE_PATHS,
   type SangaloItemSpec,
-} from '../data/sangaloCatalog.ts';
-import { slicePdfPages } from './pdfSlicer.ts';
+} from '../data/sangaloCatalog.js';
+import { slicePdfPages } from './pdfSlicer.js';
 
-const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
+const SERVICE_DIR =
+  typeof import.meta.dirname === 'string' && import.meta.dirname
+    ? import.meta.dirname
+    : typeof import.meta.url === 'string' && import.meta.url
+      ? path.dirname(fileURLToPath(import.meta.url))
+      : process.cwd();
+const PROJECT_ROOT = path.resolve(SERVICE_DIR, '../..');
 const PROXY_CACHE_DIR = path.join(os.tmpdir(), 'any-pdf-active-slot');
 const ACTIVE_CACHE_FILE = path.join(PROXY_CACHE_DIR, 'active.pdf');
 const ACTIVE_CACHE_PART = path.join(PROXY_CACHE_DIR, 'active.pdf.part');

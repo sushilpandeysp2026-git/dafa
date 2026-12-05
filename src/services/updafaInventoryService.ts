@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {
   DocumentSummary,
@@ -8,33 +9,39 @@ import type {
   SectionUpdafaCountEntry,
   StoredDafaSummaryRecord,
   UpdafaScanStatus,
-} from '../types';
-import { resolvePdfBuffer } from './pdfResolver.ts';
-import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.ts';
-import { readRepoLiveState } from './pdfSubmissionServer.ts';
+} from '../types.js';
+import { resolvePdfBuffer } from './pdfResolver.js';
+import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
+import { readRepoLiveState } from './pdfSubmissionServer.js';
 import {
   readAllSummariesFromTurso,
   readUpdafaInventoryFromTurso,
   upsertUpdafaInventoryToTursoAndGitHub,
-} from './tursoGitHubStore.ts';
-import { toPhysicalPdfPage } from '../utils/pdfPageMap.ts';
+} from './tursoGitHubStore.js';
+import { toPhysicalPdfPage } from '../utils/pdfPageMap.js';
 import {
   canonicalPdfKey,
   compareLegalRows,
   devaDigitsToAscii,
   isAnusuchiRow,
-} from '../utils/urlUtils.ts';
+} from '../utils/urlUtils.js';
 import {
   buildCanonicalSectionKey,
   buildDafaSummaryDocId,
-} from '../utils/summaryDocIds.ts';
+} from '../utils/summaryDocIds.js';
 import {
   hasCleanUpdafaSummary,
   hasCorruptedPdfCmap,
   isDirtyOrIncompleteDafaRecord,
-} from '../utils/summarySanitizer.ts';
+} from '../utils/summarySanitizer.js';
 
-const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
+const SERVICE_DIR =
+  typeof import.meta.dirname === 'string' && import.meta.dirname
+    ? import.meta.dirname
+    : typeof import.meta.url === 'string' && import.meta.url
+      ? path.dirname(fileURLToPath(import.meta.url))
+      : process.cwd();
+const PROJECT_ROOT = path.resolve(SERVICE_DIR, '../..');
 const BASE_DOCUMENTS_SUMMARY_FILE = path.resolve(PROJECT_ROOT, 'src/data/documents_summary.json');
 const BASE_ALL_ROWS_FILE = path.resolve(PROJECT_ROOT, 'src/data/all_rows.json');
 
