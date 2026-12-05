@@ -330,8 +330,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const cycleVoiceStyle = () => {
     stopSpeaking();
     const order: VoiceStylePref[] = [
-      'cinematic_venom',
       'nepali_documentary',
+      'cinematic_venom',
       'cinematic_hero',
       'nepali_male',
     ];
@@ -1160,22 +1160,22 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                   type="button"
                   onClick={cycleVoiceStyle}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
-                    voiceStyle === 'cinematic_venom' || !voiceStyle
-                      ? 'bg-rose-950 text-rose-100 border-rose-600 hover:bg-rose-900'
-                      : voiceStyle === 'nepali_documentary'
+                    voiceStyle === 'nepali_documentary' || !voiceStyle
                       ? 'bg-cyan-950 text-cyan-100 border-cyan-600 hover:bg-cyan-900'
+                      : voiceStyle === 'cinematic_venom'
+                      ? 'bg-rose-950 text-rose-100 border-rose-600 hover:bg-rose-900'
                       : voiceStyle === 'cinematic_hero'
                       ? 'bg-amber-900 text-amber-100 border-amber-700 hover:bg-amber-800'
                       : 'bg-indigo-900 text-indigo-100 border-indigo-700 hover:bg-indigo-800'
                   }`}
-                  title="आवाज शैली बदल्नुहोस् (केवल पुरुष/Gents): भेनोम (Algenib) / डकुमेन्ट्री (Sadaltager) / गहिरो वाचक (Umbriel) / नेपाली पुरुष (Charon)"
+                  title="आवाज शैली बदल्नुहोस् (केवल पुरुष/Gents): डकुमेन्ट्री (Sadaltager) / भेनोम (Algenib) / गहिरो वाचक (Umbriel) / नेपाली पुरुष (Charon)"
                 >
                   <Film className="w-3.5 h-3.5" />
                   <span>
-                    {voiceStyle === 'cinematic_venom' || !voiceStyle
-                      ? 'आवाज: भेनोम (Algenib)'
-                      : voiceStyle === 'nepali_documentary'
+                    {voiceStyle === 'nepali_documentary' || !voiceStyle
                       ? 'आवाज: डकुमेन्ट्री (Sadaltager)'
+                      : voiceStyle === 'cinematic_venom'
+                      ? 'आवाज: भेनोम (Algenib)'
                       : voiceStyle === 'cinematic_hero'
                       ? 'आवाज: गहिरो वाचक (Umbriel)'
                       : 'आवाज: नेपाली पुरुष (Charon)'}

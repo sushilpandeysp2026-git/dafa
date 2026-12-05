@@ -13,6 +13,7 @@ import {
   AlertCircle,
   ExternalLink,
   ArrowRight,
+  LogIn,
 } from 'lucide-react';
 import type { GroundingSource, LegalRow, StoredDafaSummaryRecord } from '../types';
 import type { ThemeColor } from './UnifiedFolderView';
@@ -29,6 +30,8 @@ import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import {
   buildRowSummarySearchText,
+  deduplicateRowsCanonical,
+  getMatchedSummaryDisplayText,
   hasSummaryMatch,
   matchesPreparedLegalRow,
   prepareLegalQuery,
@@ -184,6 +187,14 @@ const FOLDER_PLACEHOLDER_EXAMPLES: Record<string, string> = {
   '१२.': 'यस फोल्डरमा खोज्नुहोस् (जस्तै: मालपोत सेवा, नापी, भूउपयोग)...',
 };
 
+const FOLDER_QUICK_EXAMPLES: Record<string, string[]> = {
+  '१.': ['5.', 'nagarikta', 'sambidhan dhara 5', 'दफा ७'],
+  '२.': ['5.', 'मालपोत', 'नापजाँच', 'अनुसूची १'],
+  '३.': ['5.', 'अध्यादेश', 'वन'],
+  '४.': ['5.', 'नियम ५', 'अनुसूची १'],
+  '५.': ['5.', 'स्रेस्ता', 'निर्देशिका'],
+};
+
 export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   folderId,
   folderName,
@@ -199,10 +210,12 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const {
     isSignedIn,
     verifiedMeta,
+    signInWithGoogle,
   } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
+  const [kindFilter, setKindFilter] = useState<'all' | 'dafa' | 'anusuchi'>('all');
   const [useExternalInternet, setUseExternalInternet] = useState(false);
   const [limit, setLimit] = useState(8);
 
@@ -214,6 +227,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const placeholder =
     FOLDER_PLACEHOLDER_EXAMPLES[folderId] ||
     `${folderName} भित्र मात्र खोज्नुहोस्...`;
+  const quickExamples = FOLDER_QUICK_EXAMPLES[folderId] || ['5.', 'दफा ७', 'अनुसूची १'];
 
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
@@ -240,8 +254,17 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     const scored: { row: LegalRow; score: number }[] = [];
 
     for (const row of folderRows) {
+      if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) continue;
+      if (kindFilter === 'dafa' && isAnusuchiRow(row)) continue;
+
       const dafaRec = rowDafaMap.get(row);
-      if (!matchesPreparedLegalRow(row, prepared, dafaRec)) continue;
+      if (
+        !matchesPreparedLegalRow(row, prepared, dafaRec, {
+          allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+        })
+      ) {
+        continue;
+      }
       const score = scorePreparedLegalRowMatch(row, prepared, dafaRec);
       scored.push({ row, score });
     }
@@ -255,26 +278,28 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       const topScore = scored[0].score;
       finalRows = scored.filter(item => item.score >= topScore - 40).map(item => item.row);
     }
+    finalRows = deduplicateRowsCanonical(finalRows);
 
     return {
       matches: finalRows,
       pdfCount: new Set(finalRows.map(r => r.pdf_path || r.pdf_name)).size,
       totalMatches: finalRows.length,
     };
-  }, [folderRows, rowDafaMap, submittedQuery]);
+  }, [folderRows, rowDafaMap, submittedQuery, kindFilter]);
 
   const displayedMatches = useMemo(
     () => searchResult.matches.slice(0, limit),
     [searchResult.matches, limit]
   );
 
-  const runFolderAiSearch = async () => {
-    const activeQuery = query.trim();
+  const runFolderAiSearch = async (overrideQuery?: string, overrideGoogle?: boolean) => {
+    const activeQuery = (overrideQuery ?? query).trim();
+    const activeGoogle = overrideGoogle ?? useExternalInternet;
     if (!activeQuery) return;
 
     if (!isSignedIn) {
       setAiResult(null);
-      if (useExternalInternet) {
+      if (activeGoogle) {
         setAiError('PDF + बाह्य इन्टरनेट खोज्न पहिले Google बाट Sign-In गर्नुहोस्।');
       } else {
         setAiError('');
@@ -282,7 +307,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       return;
     }
 
-    const sig = `${folderId}::${activeQuery}::${useExternalInternet ? 'G' : 'PDF'}`;
+    const sig = `${folderId}::${kindFilter}::${activeQuery}::${activeGoogle ? 'G' : 'PDF'}`;
     if (sig === lastAiSignature && aiResult && !aiError) {
       return;
     }
@@ -295,8 +320,16 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       const prepared = prepareLegalQuery(activeQuery);
       const candidates = folderRows
         .map(row => {
+          if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) return null;
+          if (kindFilter === 'dafa' && isAnusuchiRow(row)) return null;
           const dafaRec = rowDafaMap.get(row);
-          if (!matchesPreparedLegalRow(row, prepared, dafaRec)) return null;
+          if (
+            !matchesPreparedLegalRow(row, prepared, dafaRec, {
+              allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+            })
+          ) {
+            return null;
+          }
           return {
             row,
             cleanSum: buildRowSummarySearchText(dafaRec),
@@ -452,8 +485,64 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             )}
             <span>खोज्नुहोस्</span>
           </button>
+
+          {/* Kind Filter (Parity with Top Search Bar) */}
+          <div className="inline-flex items-center bg-white p-0.5 rounded-md border border-slate-200 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setKindFilter('all')}
+              className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
+                kindFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              सबै
+            </button>
+            <button
+              type="button"
+              onClick={() => setKindFilter('dafa')}
+              className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
+                kindFilter === 'dafa' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              दफा / धारा
+            </button>
+            <button
+              type="button"
+              onClick={() => setKindFilter('anusuchi')}
+              className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
+                kindFilter === 'anusuchi' ? 'bg-purple-700 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              अनुसूची
+            </button>
+          </div>
         </div>
       </form>
+
+      {/* Folder-Scoped Quick Examples (Parity with Top Search Bar) */}
+      {!hasSubmittedQuery && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+          <span className="font-semibold text-slate-600">फोल्डर उदाहरण:</span>
+          {quickExamples.map(ex => (
+            <button
+              key={ex}
+              type="button"
+              onClick={() => {
+                setQuery(ex);
+                setSubmittedQuery(ex);
+                setLimit(8);
+                setAiError('');
+                if (isSignedIn) {
+                  void runFolderAiSearch(ex, useExternalInternet);
+                }
+              }}
+              className="px-1.5 py-0.5 rounded bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 font-medium cursor-pointer"
+            >
+              {ex}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Error / Notice */}
       {aiError && (
@@ -462,13 +551,25 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <span>{aiError}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setAiError('')}
-            className="text-amber-700 hover:text-amber-900 cursor-pointer"
-          >
-            <X className="w-3 h-3" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isSignedIn && (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold cursor-pointer"
+              >
+                <LogIn className="w-2.5 h-2.5 text-emerald-400" />
+                <span>Sign-In</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setAiError('')}
+              className="text-amber-700 hover:text-amber-900 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -546,6 +647,13 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
               {aiResult.answerNepali}
             </p>
+            {aiResult.keyPoints && aiResult.keyPoints.length > 0 && (
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 pt-1 border-t border-slate-100">
+                {aiResult.keyPoints.map((kp, i) => (
+                  <li key={i}>{kp}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {/* 3. स्रोत (directly below सारांश) */}
@@ -683,11 +791,13 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 const physPage = toPhysicalPdfPage(row.pdf_path, devaToNum(rawPage));
                 const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
-                const hasCleanSummary = Boolean(cleanSumText);
+                const displaySummaryText = getMatchedSummaryDisplayText(dafaRec, submittedQuery, 230);
+                const hasCleanSummary = Boolean(displaySummaryText);
                 const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
                 const highlightText = isAnu
                   ? [anuId, anuTitle].filter(Boolean).join(' ')
                   : [secId, secTitle].filter(Boolean).join(' ');
+                const headerTitleText = isAnu ? anuTitle || secTitle : secTitle || anuTitle;
 
                 return (
                   <div
@@ -707,7 +817,15 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                           {isAnu ? anuId || 'अनुसूची' : `${row.type || 'दफा'} ${secId || ''}`.trim()}
                         </span>
                         <span className="font-bold text-slate-950 text-xs leading-snug">
-                          {isAnu ? anuTitle || secTitle : secTitle || anuTitle}
+                          {splitTextForHighlight(headerTitleText, submittedQuery).map((part, pIdx) =>
+                            part.match ? (
+                              <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5">
+                                {part.text}
+                              </mark>
+                            ) : (
+                              <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                            )
+                          )}
                         </span>
                         {summaryMatched && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -717,11 +835,11 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                       </div>
 
                       {/* 2. सारांश (directly below Highlighted Header, directly above स्रोत) */}
-                      {hasCleanSummary && dafaRec?.summaryNepali && (
+                      {hasCleanSummary && (
                         <div className="rounded bg-white border border-slate-200 px-2 py-1 text-[11px] text-slate-800 leading-relaxed">
                           <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                           <span>
-                            {splitTextForHighlight(dafaRec.summaryNepali, submittedQuery).map((part, pIdx) =>
+                            {splitTextForHighlight(displaySummaryText, submittedQuery).map((part, pIdx) =>
                               part.match ? (
                                 <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                   {part.text}

@@ -27,6 +27,7 @@ import { AdSlot } from './AdSlot';
 import {
   buildRowSummarySearchText,
   extractMatchedSummarySnippet,
+  getMatchedSummaryDisplayText,
   hasSummaryMatch,
   matchesPreparedLegalRow,
   prepareLegalQuery,
@@ -353,7 +354,9 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
 
       // Search term (title + metadata + सारांश)
       if (!prepared) return true;
-      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r));
+      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r), {
+        allowAnusuchiOnDottedNumber: typeFilter === 'अनुसूची',
+      });
     });
 
     if (prepared) {
@@ -956,6 +959,8 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                     cachedDafaMap={cachedDafaMap}
                     onOpenPdf={onOpenPdf}
                     onOpenModal={onOpenModal}
+                    onOpenMdSync={onOpenMdSync}
+                    onOpenCompare={onOpenCompare}
                   />
                 </div>
 
@@ -1249,7 +1254,11 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                           trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText)
                         );
                         const sumSnippet = matchedInSum
-                          ? extractMatchedSummarySnippet(dafaRec?.summaryNepali || sumText, trimmedSearch, 150)
+                          ? extractMatchedSummarySnippet(
+                              getMatchedSummaryDisplayText(dafaRec, trimmedSearch, 150) || sumText,
+                              trimmedSearch,
+                              150
+                            )
                           : '';
                         return (
                           <td 

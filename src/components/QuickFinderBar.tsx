@@ -34,6 +34,7 @@ import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import {
   buildRowSummarySearchText,
   deduplicateRowsCanonical,
+  getMatchedSummaryDisplayText,
   hasSummaryMatch,
   matchesPreparedLegalRow,
   parseNaturalLegalQuery,
@@ -148,7 +149,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       if (kindFilter === 'dafa' && isAnusuchiRow(row)) continue;
 
       const dafaRec = rowDafaMap.get(row);
-      if (!matchesPreparedLegalRow(row, prepared, dafaRec)) continue;
+      if (
+        !matchesPreparedLegalRow(row, prepared, dafaRec, {
+          allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+        })
+      ) {
+        continue;
+      }
 
       const score = scorePreparedLegalRowMatch(row, prepared, dafaRec);
       scored.push({ row, score });
@@ -212,8 +219,16 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       // Build top confirmed PDF structure candidates for PDF-only mode (or fallback context)
       const scoredCandidates = allRows
         .map(row => {
+          if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) return null;
+          if (kindFilter === 'dafa' && isAnusuchiRow(row)) return null;
           const dafaRec = rowDafaMap.get(row);
-          if (!matchesPreparedLegalRow(row, prepared, dafaRec)) return null;
+          if (
+            !matchesPreparedLegalRow(row, prepared, dafaRec, {
+              allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+            })
+          ) {
+            return null;
+          }
           return {
             row,
             cleanSum: buildRowSummarySearchText(dafaRec),
@@ -701,11 +716,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 const physPage = toPhysicalPdfPage(row.pdf_path, devaToNum(rawPage));
                 const dafaRec = rowDafaMap.get(row);
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
-                const hasCleanSummary = Boolean(cleanSumText);
+                const displaySummaryText = getMatchedSummaryDisplayText(dafaRec, submittedQuery, 260);
+                const hasCleanSummary = Boolean(displaySummaryText);
                 const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
                 const highlightText = isAnu
                   ? [anuId, anuTitle].filter(Boolean).join(' ')
                   : [secId, secTitle].filter(Boolean).join(' ');
+                const headerTitleText = isAnu ? anuTitle || secTitle : secTitle || anuTitle;
 
                 return (
                   <div
@@ -726,7 +743,15 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                             {isAnu ? anuId || 'अनुसूची' : `${row.type || 'दफा'} ${secId || ''}`.trim()}
                           </span>
                           <span className="font-bold text-slate-950 text-xs sm:text-sm leading-snug">
-                            {isAnu ? anuTitle || secTitle : secTitle || anuTitle}
+                            {splitTextForHighlight(headerTitleText, submittedQuery).map((part, pIdx) =>
+                              part.match ? (
+                                <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5">
+                                  {part.text}
+                                </mark>
+                              ) : (
+                                <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                              )
+                            )}
                           </span>
                           {summaryMatched && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -736,11 +761,11 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                         </div>
 
                         {/* 2. सारांश (directly below Highlighted Header, directly above स्रोत) */}
-                        {hasCleanSummary && dafaRec?.summaryNepali && (
+                        {hasCleanSummary && (
                           <div className="rounded-lg bg-white border border-slate-200/90 px-2.5 py-1.5 text-xs text-slate-800 leading-relaxed">
                             <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
                             <span>
-                              {splitTextForHighlight(dafaRec.summaryNepali, submittedQuery).map((part, pIdx) =>
+                              {splitTextForHighlight(displaySummaryText, submittedQuery).map((part, pIdx) =>
                                 part.match ? (
                                   <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
                                     {part.text}

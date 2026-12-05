@@ -20,10 +20,22 @@ import {
   Bookmark,
   FileCode,
   RotateCcw,
+  Eye,
+  AlertCircle,
+  LogIn,
 } from 'lucide-react';
 import { LegalRow, DocumentSummary, StoredDafaSummaryRecord } from '../types';
 import { generateMarkdownForDoc, toDeva, devaToNum, LegalMarkdownDoc } from '../utils/markdownUtils';
-import { toStaticPdfUrl } from '../utils/urlUtils';
+import {
+  canonicalPdfKey,
+  formatAnusuchiIdOnly,
+  formatAnusuchiTitleClean,
+  getDisplaySectionId,
+  getDisplaySectionPage,
+  getDisplaySectionTitle,
+  isAnusuchiRow,
+  toStaticPdfUrl,
+} from '../utils/urlUtils';
 import { PdfCanvasViewer, type PdfHighlightMatchInfo } from './PdfCanvasViewer';
 import { HighlightedPdfSummaryBar } from './HighlightedPdfSummaryBar';
 import { LegalDisclaimerNotice } from './LegalDisclaimerNotice';
@@ -37,7 +49,21 @@ import {
   setUserPdfPageOffset,
   toPhysicalPdfPage,
 } from '../utils/pdfPageMap';
-import { matchesNormalizedAllTokens } from '../utils/legalSearch';
+import {
+  buildRowSummarySearchText,
+  getMatchedSummaryDisplayText,
+  hasSummaryMatch,
+  matchesNormalizedAllTokens,
+  matchesPreparedLegalRow,
+  parseNaturalLegalQuery,
+  prepareLegalQuery,
+  scorePreparedLegalRowMatch,
+  splitTextForHighlight,
+} from '../utils/legalSearch';
+import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import { toDevaDigits } from '../utils/summaryCoverage';
+import { safeFetchJson } from '../utils/safeFetchJson';
+import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 
 interface MarkdownPdfSyncViewProps {
   documents: DocumentSummary[];
@@ -134,10 +160,55 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
   // Reading theme: 'light' | 'dark' | 'sepia'
   const [readingTheme, setReadingTheme] = useState<'light' | 'dark' | 'sepia'>('light');
 
-  // Sidebar / TOC state
+  // Sidebar / TOC & Strict Individual-PDF Smart Search state
+  const { isSignedIn, verifiedMeta, signInWithGoogle } = useUserGeminiKeySession();
   const [showToc, setShowToc] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [submittedSearchQuery, setSubmittedSearchQuery] = useState<string>('');
+  const [searchKindFilter, setSearchKindFilter] = useState<'all' | 'dafa' | 'anusuchi'>('all');
+  const [searchLimit, setSearchLimit] = useState<number>(8);
+  const [aiSearchLoading, setAiSearchLoading] = useState<boolean>(false);
+  const [aiSearchError, setAiSearchError] = useState<string>('');
+  const [aiSearchResult, setAiSearchResult] = useState<{
+    modelUsed: string;
+    headerTitle?: string;
+    pageLabel?: string;
+    answerNepali: string;
+    keyPoints: string[];
+    extractedPdfUsed: boolean;
+  } | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
+
+  const activeDocRows = useMemo(() => {
+    if (!activeDoc) return [] as LegalRow[];
+    const direct = allRows.filter(
+      r => r.pdf_path === activeDoc.path || r.pdf_name === activeDoc.filename
+    );
+    if (direct.length > 0) return direct;
+    const targetCanon = canonicalPdfKey(activeDoc.filename || activeDoc.path);
+    const seenKeys = new Set<string>();
+    const out: LegalRow[] = [];
+    for (const r of allRows) {
+      if (targetCanon && canonicalPdfKey(r.pdf_name || r.pdf_path) === targetCanon) {
+        const dedupKey = `${r.section_id || ''}||${r.anusuchi_id || ''}||${r.title_page || ''}||${r.anusuchi_print_page || ''}`;
+        if (!seenKeys.has(dedupKey)) {
+          seenKeys.add(dedupKey);
+          out.push(r);
+        }
+      }
+    }
+    return out;
+  }, [activeDoc, allRows]);
+
+  const activeRowDafaMap = useMemo(() => {
+    const m = new Map<LegalRow, StoredDafaSummaryRecord>();
+    if (!cachedDafaMap) return m;
+    for (const r of activeDocRows) {
+      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      if (rec) m.set(r, rec);
+    }
+    return m;
+  }, [activeDocRows, cachedDafaMap]);
 
   // File upload input ref
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -328,17 +399,183 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
     e.target.value = '';
   };
 
-  // Filter TOC based on search (title + page + सारांश, supporting multi-word combinations)
+  // Smart Search strictly inside activeDocRows (same intelligence as Top Search Bar)
+  const pdfSmartMatches = useMemo(() => {
+    const trimmed = submittedSearchQuery.trim();
+    if (!trimmed) return [] as LegalRow[];
+
+    const prepared = prepareLegalQuery(trimmed);
+    const runPass = (activePrepared: typeof prepared) => {
+      const scored: { row: LegalRow; score: number }[] = [];
+      for (const row of activeDocRows) {
+        if (searchKindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) continue;
+        if (searchKindFilter === 'dafa' && isAnusuchiRow(row)) continue;
+
+        const dafaRec = activeRowDafaMap.get(row);
+        if (
+          !matchesPreparedLegalRow(row, activePrepared, dafaRec, {
+            allowAnusuchiOnDottedNumber: searchKindFilter === 'anusuchi',
+          })
+        ) {
+          continue;
+        }
+        scored.push({
+          row,
+          score: scorePreparedLegalRowMatch(row, activePrepared, dafaRec),
+        });
+      }
+      return scored;
+    };
+
+    let scored = runPass(prepared);
+    if (
+      scored.length === 0 &&
+      searchKindFilter === 'all' &&
+      prepared.parsed.kindHint &&
+      prepared.parsed.kindHint !== 'अनुसूची' &&
+      prepared.parsed.numberTokens.length > 0
+    ) {
+      scored = runPass({
+        ...prepared,
+        kindHintNorm: '',
+        parsed: { ...prepared.parsed, kindHint: null },
+      });
+    }
+
+    scored.sort(
+      (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+    );
+    if (prepared.parsed.numberTokens.length > 0 && scored.length > 0) {
+      const topScore = scored[0].score;
+      return scored.filter(item => item.score >= topScore - 40).map(item => item.row);
+    }
+    return scored.map(item => item.row);
+  }, [activeDocRows, activeRowDafaMap, submittedSearchQuery, searchKindFilter]);
+
+  const handleSubmitActivePdfSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const activeQuery = searchQuery.trim();
+    setSubmittedSearchQuery(activeQuery);
+    setSearchLimit(8);
+    if (!activeQuery) {
+      setAiSearchResult(null);
+      setAiSearchError('');
+      return;
+    }
+
+    if (!isSignedIn || !activeDoc) return;
+
+    setAiSearchLoading(true);
+    setAiSearchError('');
+    try {
+      const prepared = prepareLegalQuery(activeQuery);
+      const localScored: { row: LegalRow; score: number }[] = [];
+      for (const r of activeDocRows) {
+        if (searchKindFilter === 'anusuchi' && !isAnusuchiRow(r) && !r.anusuchi_id) continue;
+        if (searchKindFilter === 'dafa' && isAnusuchiRow(r)) continue;
+        const rec = activeRowDafaMap.get(r);
+        if (
+          matchesPreparedLegalRow(r, prepared, rec, {
+            allowAnusuchiOnDottedNumber: searchKindFilter === 'anusuchi',
+          })
+        ) {
+          localScored.push({ row: r, score: scorePreparedLegalRowMatch(r, prepared, rec) });
+        }
+      }
+      localScored.sort(
+        (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+      );
+      const candidates = localScored.slice(0, 4).map(({ row }) => {
+        const dafaRec = activeRowDafaMap.get(row);
+        const cleanSum = buildRowSummarySearchText(dafaRec);
+        const isAnu = isAnusuchiRow(row);
+        const secId = getDisplaySectionId(row);
+        const secTitle = getDisplaySectionTitle(row);
+        const secPage = getDisplaySectionPage(row);
+        const anuId = formatAnusuchiIdOnly(row.anusuchi_id);
+        const anuTitle = formatAnusuchiTitleClean(row.anusuchi_title);
+        return {
+          folderName: row.folder_name,
+          subfolderName: row.subfolder_name || '',
+          pdfName: row.pdf_name,
+          pdfPath: row.pdf_path,
+          recordType: isAnu ? 'अनुसूची' : row.type || 'दफा',
+          sectionId: isAnu ? anuId : secId,
+          headerTitle: isAnu ? anuTitle || secTitle : secTitle || anuTitle,
+          page: isAnu ? row.anusuchi_print_page || secPage || '१' : secPage || '१',
+          cachedSummaryNepali: cleanSum || undefined,
+        };
+      });
+
+      const { ok, data } = await safeFetchJson('/api/gemini/smart-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: activeQuery,
+          useGoogleSearch: false,
+          candidates,
+          preferredModel: verifiedMeta.model,
+          preferredVertexai: verifiedMeta.vertexai,
+          scopeFolderName: activeDoc.folderName,
+          scopePdfName: activeDoc.filename,
+        }),
+      });
+      if (!ok || !data?.success || !data?.result) {
+        setAiSearchError(data?.error || 'खोज नतिजा तयार गर्न सकिएन।');
+        setAiSearchResult(null);
+        return;
+      }
+      setAiSearchResult({
+        modelUsed: String(data.result.modelUsed || ''),
+        headerTitle: data.result.headerTitle,
+        pageLabel: data.result.pageLabel,
+        answerNepali: String(data.result.answerNepali || '').trim(),
+        keyPoints: Array.isArray(data.result.keyPoints) ? data.result.keyPoints : [],
+        extractedPdfUsed: Boolean(data.result.extractedPdfUsed),
+      });
+    } catch (err: any) {
+      setAiSearchError(err?.message || 'सर्भरसँग सम्पर्क हुन सकेन।');
+      setAiSearchResult(null);
+    } finally {
+      setAiSearchLoading(false);
+    }
+  };
+
+  const handleClearActivePdfSearch = () => {
+    setSearchQuery('');
+    setSubmittedSearchQuery('');
+    setSearchKindFilter('all');
+    setSearchLimit(8);
+    setAiSearchResult(null);
+    setAiSearchError('');
+  };
+
+  // Filter TOC based on submitted search (smart section/title/summary/Romanized matching)
   const filteredToc = useMemo(() => {
     if (!generatedDoc?.toc) return [];
-    if (!searchQuery.trim()) return generatedDoc.toc;
-    return generatedDoc.toc.filter(item =>
-      matchesNormalizedAllTokens(
-        `${item.title} ${item.page} ${toDeva(item.page)} ${item.type} ${item.summaryText || ''}`,
-        searchQuery
-      )
+    const trimmed = submittedSearchQuery.trim();
+    if (!trimmed) return generatedDoc.toc;
+    const parsed = parseNaturalLegalQuery(trimmed);
+    const matchedTitleSet = new Set(
+      pdfSmartMatches.map(r => {
+        const isAnu = isAnusuchiRow(r);
+        if (isAnu) {
+          return `${formatAnusuchiIdOnly(r.anusuchi_id)}: ${formatAnusuchiTitleClean(r.anusuchi_title)}`;
+        }
+        return getDisplaySectionTitle(r) || `${r.type || 'दफा'} ${getDisplaySectionId(r)}`;
+      })
     );
-  }, [generatedDoc, searchQuery]);
+    return generatedDoc.toc.filter(item => {
+      if (matchedTitleSet.has(item.title)) return true;
+      if (parsed.hasDottedSectionSyntax) {
+        return matchedTitleSet.size > 0 && matchedTitleSet.has(item.title);
+      }
+      return matchesNormalizedAllTokens(
+        `${item.title} ${item.type} ${item.summaryText || ''}`,
+        trimmed
+      );
+    });
+  }, [generatedDoc, submittedSearchQuery, pdfSmartMatches]);
 
   // PDF URLs & Calibration
   const pdfRelativePath = activeDoc?.path || '';
@@ -497,6 +734,10 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
                 setTotalPdfPages(0);
                 setSyncedHighlightQuery('');
                 setSyncedSectionTitle('');
+                setSearchQuery('');
+                setSubmittedSearchQuery('');
+                setAiSearchResult(null);
+                setAiSearchError('');
               }}
               className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white font-medium text-slate-700 hover:border-slate-300 focus:outline-none focus:border-indigo-500 max-w-xs truncate"
             >
@@ -627,6 +868,256 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
             )}
           </div>
         </div>
+        {/* Third row: Individual PDF Smart Search Bar (Strict Active-PDF Scope, Top-Search Parity) */}
+        <div className="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
+          <form onSubmit={handleSubmitActivePdfSearch} className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-indigo-600 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder={`"${activeDoc?.filename || 'यस PDF'}" भित्र मात्र खोज्नुहोस् (जस्तै: 5., nagarikta, दफा वा सारांश — Enter थिच्नुहोस्)...`}
+                value={searchQuery}
+                onChange={e => {
+                  setSearchQuery(e.target.value);
+                  setAiSearchError('');
+                  if (!e.target.value.trim()) {
+                    setSubmittedSearchQuery('');
+                    setAiSearchResult(null);
+                  }
+                }}
+                className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              />
+              {(searchQuery.trim() || submittedSearchQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={handleClearActivePdfSearch}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="खोजी खाली गर्नुहोस्"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+              <button
+                type="submit"
+                disabled={!searchQuery.trim() || aiSearchLoading}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                {aiSearchLoading ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                <span>खोज्नुहोस्</span>
+              </button>
+
+              <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSearchKindFilter('all')}
+                  className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                    searchKindFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  सबै
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchKindFilter('dafa')}
+                  className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                    searchKindFilter === 'dafa' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  दफा / धारा
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchKindFilter('anusuchi')}
+                  className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                    searchKindFilter === 'anusuchi' ? 'bg-purple-700 text-white shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  अनुसूची
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {aiSearchError && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>{aiSearchError}</span>
+              </div>
+              {!isSignedIn && (
+                <button
+                  type="button"
+                  onClick={() => void signInWithGoogle()}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <LogIn className="w-3 h-3 text-emerald-400" />
+                  <span>Sign-In</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {aiSearchResult && aiSearchResult.answerNepali && !aiSearchLoading && submittedSearchQuery.trim() && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
+                  <FileText className="w-3 h-3" />
+                  <span>यस PDF भित्र प्रमाणित</span>
+                </span>
+                <span className="font-mono text-slate-400">{aiSearchResult.modelUsed}</span>
+              </div>
+              {aiSearchResult.headerTitle && (
+                <div className="rounded-md bg-amber-50/90 border border-amber-200 border-l-4 border-l-amber-500 px-2.5 py-1.5 font-bold text-slate-950">
+                  {aiSearchResult.headerTitle}
+                </div>
+              )}
+              <div className="rounded-md bg-white border border-slate-200 px-2.5 py-2 space-y-1">
+                <div className="text-[10px] font-extrabold text-emerald-800">सारांश:</div>
+                <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+                  {aiSearchResult.answerNepali}
+                </p>
+                {aiSearchResult.keyPoints && aiSearchResult.keyPoints.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 pt-1 border-t border-slate-100">
+                    {aiSearchResult.keyPoints.map((kp, i) => (
+                      <li key={i}>{kp}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div className="text-[11px] text-slate-600">
+                <strong className="text-slate-800">स्रोत:</strong> {activeDoc?.filename}{' '}
+                {aiSearchResult.pageLabel ? `· ${aiSearchResult.pageLabel}` : ''}
+              </div>
+            </div>
+          )}
+
+          {submittedSearchQuery.trim() && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-800 tabular-nums">
+                  यस PDF नतिजा: <span className="text-indigo-700">{toDevaDigits(pdfSmartMatches.length)}</span> रेकर्ड
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearActivePdfSearch}
+                  className="text-[11px] text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+                >
+                  खोजी बन्द ✕
+                </button>
+              </div>
+              {pdfSmartMatches.length === 0 ? (
+                <div className="text-xs text-slate-500 text-center py-2">
+                  “{submittedSearchQuery}” सँग मिल्दो दफा वा सारांश यस PDF भित्र फेला परेन।
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {pdfSmartMatches.slice(0, searchLimit).map((row, idx) => {
+                    const isAnu = isAnusuchiRow(row);
+                    const secId = getDisplaySectionId(row);
+                    const secTitle = getDisplaySectionTitle(row);
+                    const secPage = getDisplaySectionPage(row);
+                    const anuId = formatAnusuchiIdOnly(row.anusuchi_id);
+                    const anuTitle = formatAnusuchiTitleClean(row.anusuchi_title);
+                    const rawPage = isAnu
+                      ? row.anusuchi_print_page || secPage || '1'
+                      : secPage || row.anusuchi_print_page || '1';
+                    const physPage = toPhysicalPdfPage(row.pdf_path, devaToNum(rawPage));
+                    const dafaRec = activeRowDafaMap.get(row);
+                    const cleanSumText = buildRowSummarySearchText(dafaRec);
+                    const displaySummary = getMatchedSummaryDisplayText(dafaRec, submittedSearchQuery, 220);
+                    const summaryMatched = Boolean(
+                      cleanSumText && hasSummaryMatch(submittedSearchQuery, cleanSumText)
+                    );
+                    const titleText = isAnu ? anuTitle || secTitle : secTitle || anuTitle;
+                    const highlightText = isAnu
+                      ? [anuId, anuTitle].filter(Boolean).join(' ')
+                      : [secId, secTitle].filter(Boolean).join(' ');
+                    return (
+                      <div
+                        key={`${row.order_index ?? idx}_${secId}_${anuId}`}
+                        className="rounded-lg border border-slate-200 bg-white p-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5 rounded bg-amber-50/90 border border-amber-200 border-l-4 border-l-amber-500 px-2 py-1">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                              {isAnu ? anuId || 'अनुसूची' : `${row.type || 'दफा'} ${secId || ''}`.trim()}
+                            </span>
+                            <span className="font-bold text-slate-950">
+                              {splitTextForHighlight(titleText, submittedSearchQuery).map((part, pIdx) =>
+                                part.match ? (
+                                  <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5">
+                                    {part.text}
+                                  </mark>
+                                ) : (
+                                  <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                                )
+                              )}
+                            </span>
+                            {summaryMatched && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                सारांशमा भेटियो
+                              </span>
+                            )}
+                          </div>
+                          {displaySummary && (
+                            <div className="rounded bg-slate-50 border border-slate-200 px-2 py-1 text-[11px] text-slate-800 leading-relaxed">
+                              <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
+                              {splitTextForHighlight(displaySummary, submittedSearchQuery).map((part, pIdx) =>
+                                part.match ? (
+                                  <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
+                                    {part.text}
+                                  </mark>
+                                ) : (
+                                  <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                                )
+                              )}
+                            </div>
+                          )}
+                          <div className="text-[10px] text-slate-500">
+                            <strong className="text-slate-700">स्रोत:</strong> {activeDoc?.filename} · पृ.{' '}
+                            {toDeva(rawPage)}
+                            {physPage !== devaToNum(rawPage) ? ` (PDF ${toDeva(physPage)})` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSyncToPage(
+                              rawPage,
+                              titleText,
+                              !isDesktopLg || viewMode === 'md-only',
+                              highlightText
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>पृष्ठ सिंक</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {pdfSmartMatches.length > searchLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchLimit(l => l + 10)}
+                      className="w-full py-1 text-center text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                    >
+                      +{toDevaDigits(pdfSmartMatches.length - searchLimit)} थप देखाउनुहोस्
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </FontSizeScope>
 
       {/* Main Workspace: Split (desktop only side-by-side when mini window closed) or Single MD/PDF View */}
@@ -646,16 +1137,11 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
                     <Bookmark className="w-3.5 h-3.5 text-indigo-600" />
                     <span>विषय-सूची (सिधै दफा/धारामा जानुहोस्)</span>
                   </div>
-                  <div className="relative w-44">
-                    <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      placeholder="दफा, शीर्षक वा सारांश खोज्नुहोस्..."
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      className="w-full pl-6 pr-2 py-1 text-[11px] rounded-lg border border-slate-200 focus:outline-none focus:border-indigo-500"
-                    />
-                  </div>
+                  {submittedSearchQuery.trim() && (
+                    <span className="text-[11px] font-semibold text-indigo-700">
+                      फिल्टर: “{submittedSearchQuery.trim()}”
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex gap-1.5 overflow-x-auto pb-1 max-h-36 flex-wrap">

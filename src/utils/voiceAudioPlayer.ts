@@ -301,7 +301,7 @@ export async function playTtsWavBase64(
   }
 
   stopAllVoicePlayback();
-  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'cinematic_venom';
+  const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
 
   let wavBytes: Uint8Array;
   try {

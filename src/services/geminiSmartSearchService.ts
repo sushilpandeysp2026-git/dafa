@@ -41,6 +41,7 @@ export interface SmartSearchWithUserKeyRequest {
   preferredModel?: string;
   preferredVertexai?: boolean;
   scopeFolderName?: string;
+  scopePdfName?: string;
 }
 
 export interface SmartSearchWithUserKeyResponse {
@@ -405,12 +406,24 @@ async function runLocalPdfOnlySearch(params: {
   pdfContext: PreparedPdfContext;
   internetWarning?: string;
   scopeFolderName?: string;
+  scopePdfName?: string;
 }): Promise<SmartSearchWithUserKeyResponse> {
-  const { query, apiKey, allowServerKey, attempts, pdfContext, internetWarning, scopeFolderName } = params;
+  const {
+    query,
+    apiKey,
+    allowServerKey,
+    attempts,
+    pdfContext,
+    internetWarning,
+    scopeFolderName,
+    scopePdfName,
+  } = params;
   const { primary, dataPageNum, physicalPage, extractedPageText, extractedPdfUsed, contextLines } =
     pdfContext;
 
-  const scopeLine = scopeFolderName
+  const scopeLine = scopePdfName
+    ? `व्यक्तिगत PDF सीमा: केवल "${scopePdfName}" PDF कागजात भित्रबाट मात्र उत्तर दिनुहोस् (अन्य PDF वा बाह्य स्रोत नल्याउनुहोस्)\n`
+    : scopeFolderName
     ? `फोल्डर सीमा: केवल "${scopeFolderName}" फोल्डर भित्रका PDF कागजातहरू मात्र\n`
     : '';
 
@@ -552,14 +565,16 @@ export async function runSmartLegalSearchWithUserKey(
     ? getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel)
     : [];
   const candidates = Array.isArray(req.candidates) ? req.candidates.slice(0, 5) : [];
+  const scopePdfName = req.scopePdfName ? String(req.scopePdfName).trim() : '';
   const scopeFolderName = req.scopeFolderName ? String(req.scopeFolderName).trim() : '';
+  const effectiveUseGoogleSearch = scopePdfName ? false : Boolean(req.useGoogleSearch);
   const pdfContext = await prepareLocalPdfContext(candidates);
   const scopePrefix = scopeFolderName
     ? `लक्षित फोल्डर: "${scopeFolderName}" (स्थानीय खोज यही फोल्डरका PDF भित्र मात्र सीमित छ)\n`
     : '';
 
   // Mode 1: "बाह्य इन्टरनेट" Checkbox TICKED -> Combined Local PDF + External Internet Search via Gemini Key
-  if (req.useGoogleSearch) {
+  if (effectiveUseGoogleSearch) {
     const combinedPrompt = pdfContext
       ? `${scopePrefix}प्रयोगकर्ताको प्रश्न: "${query}"
 
@@ -707,7 +722,9 @@ ${
     return {
       mode: 'pdf-only',
       modelUsed: 'local-pdf-index',
-      answerNepali: scopeFolderName
+      answerNepali: scopePdfName
+        ? `तपाईंले खोज्नुभएको प्रश्नसँग मिल्ने कुनै दफा/धारा/अनुसूची "${scopePdfName}" PDF भित्र फेला परेन।`
+        : scopeFolderName
         ? `तपाईंले खोज्नुभएको प्रश्नसँग मिल्ने कुनै PDF वा दफा/धारा/अनुसूची "${scopeFolderName}" फोल्डरभित्र फेला परेन। यस फोल्डरका PDF र बाह्य इन्टरनेट दुवैबाट खोज्न छेउको "बाह्य इन्टरनेट" चेकमार्कमा टिक लगाउनुहोस्।`
         : 'तपाईंले खोज्नुभएको प्रश्नसँग मिल्ने कुनै PDF वा दफा/धारा/अनुसूची हाम्रो स्थानीय PDF संग्रहभित्र फेला परेन। स्थानीय PDF र बाह्य इन्टरनेट दुवैबाट खोज्न चाहनुहुन्छ भने छेउको "बाह्य इन्टरनेट" चेकमार्कमा टिक लगाउनुहोस्।',
       keyPoints: [],
@@ -724,5 +741,6 @@ ${
     attempts,
     pdfContext,
     scopeFolderName: scopeFolderName || undefined,
+    scopePdfName: scopePdfName || undefined,
   });
 }

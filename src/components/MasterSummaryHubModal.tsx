@@ -34,6 +34,7 @@ import {
   StoredPdfSummaryRecord,
 } from '../types';
 import {
+  buildCanonicalSectionKey,
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
 } from '../utils/summaryDocIds';
@@ -130,9 +131,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   const [importMessage, setImportMessage] = useState<string>('');
   const [importFolder, setImportFolder] = useState<string>('');
   const [importDocPath, setImportDocPath] = useState<string>('');
-  const [importPromptTarget, setImportPromptTarget] = useState<'both' | 'pdf' | 'dafas'>('both');
+  const [importPromptTarget, setImportPromptTarget] = useState<'both' | 'pdf' | 'dafas' | 'updafa'>('both');
   const [importIncludeSubclauses, setImportIncludeSubclauses] = useState<boolean>(true);
   const [importSkipCachedDafas, setImportSkipCachedDafas] = useState<boolean>(true);
+  const [importBatchChunkIndex, setImportBatchChunkIndex] = useState<number>(-1);
 
   const [scopeMode, setScopeMode] = useState<'all' | 'folder' | 'doc'>('all');
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
@@ -502,6 +504,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     return map;
   }, [uniqueDocs, portalCoverage]);
 
+  const updafaInventoryByCanonical = useMemo(() => {
+    const map = new Map<string, PdfUpdafaInventoryRecord>();
+    for (const inv of updafaInventory || []) {
+      if (!inv) continue;
+      const k = inv.docKey || canonicalPdfKey(inv.pdfName || inv.pdfPath);
+      if (k && !map.has(k)) map.set(k, inv);
+    }
+    return map;
+  }, [updafaInventory]);
+
   const defaultImportFolder = useMemo(() => {
     if (importSkipCachedDafas) {
       const twelvePending = uniqueFolders.find(
@@ -596,20 +608,71 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     return importDocAllRows.length === 0;
   }, [importDocAllRows.length]);
 
-  const importTargetDafas = useMemo(() => {
+  const selectedImportInventory = useMemo(() => {
+    if (!selectedImportDoc) return undefined;
+    return updafaInventoryByCanonical.get(
+      canonicalPdfKey(selectedImportDoc.filename || selectedImportDoc.path)
+    );
+  }, [selectedImportDoc, updafaInventoryByCanonical]);
+
+  const importTargetDafasAll = useMemo(() => {
+    const effectiveSubclauses = importIncludeSubclauses || importPromptTarget === 'updafa';
     return importDocAllRows
-      .map((row, idx) => ({
-        indexInPdf: idx + 1,
-        docId: buildDafaSummaryDocId(row),
-        row,
-      }))
+      .map((row, idx) => {
+        const docId = buildDafaSummaryDocId(row);
+        const dafaDone = hasCleanDafaSummary(docId, row);
+        const updafaDone = hasCleanUpdafaOnly(docId, row);
+        const secKey = buildCanonicalSectionKey(row);
+        const invEntry = selectedImportInventory?.perSectionCounts?.[secKey];
+        return {
+          indexInPdf: idx + 1,
+          docId,
+          row,
+          dafaDone,
+          updafaDone,
+          invEntry,
+        };
+      })
       .filter(entry => {
         if (!importSkipCachedDafas) return true;
-        const dafaDone = hasCleanDafaSummary(entry.docId, entry.row);
-        if (!importIncludeSubclauses) return !dafaDone;
-        return !dafaDone || !hasCleanUpdafaOnly(entry.docId, entry.row);
+        if (importPromptTarget === 'updafa') return !entry.updafaDone;
+        if (!effectiveSubclauses) return !entry.dafaDone;
+        return !entry.dafaDone || !entry.updafaDone;
       });
-  }, [importDocAllRows, importSkipCachedDafas, importIncludeSubclauses, cachedDafaMap, cachedDafaByCanonical, cachedUpdafaByCanonical]);
+  }, [
+    importDocAllRows,
+    importSkipCachedDafas,
+    importIncludeSubclauses,
+    importPromptTarget,
+    selectedImportInventory,
+    cachedDafaMap,
+    cachedDafaByCanonical,
+    cachedUpdafaByCanonical,
+  ]);
+
+  const IMPORT_CHUNK_SIZE = 30;
+  const importBatchChunks = useMemo(() => {
+    if (importTargetDafasAll.length <= 35) return [];
+    const chunks: Array<{ index: number; label: string }> = [];
+    for (let i = 0; i < importTargetDafasAll.length; i += IMPORT_CHUNK_SIZE) {
+      const start = i + 1;
+      const end = Math.min(importTargetDafasAll.length, i + IMPORT_CHUNK_SIZE);
+      chunks.push({
+        index: Math.floor(i / IMPORT_CHUNK_SIZE),
+        label: `भाग ${toDevaNum(Math.floor(i / IMPORT_CHUNK_SIZE) + 1)} (${toDevaNum(start)}–${toDevaNum(end)})`,
+      });
+    }
+    return chunks;
+  }, [importTargetDafasAll.length]);
+
+  const importTargetDafas = useMemo(() => {
+    if (importBatchChunkIndex < 0 || importTargetDafasAll.length <= 35) {
+      return importTargetDafasAll;
+    }
+    const start = importBatchChunkIndex * IMPORT_CHUNK_SIZE;
+    if (start >= importTargetDafasAll.length) return importTargetDafasAll;
+    return importTargetDafasAll.slice(start, start + IMPORT_CHUNK_SIZE);
+  }, [importTargetDafasAll, importBatchChunkIndex]);
 
   const importTargetBreakdownLabel = useMemo(() => {
     if (importHasNoIndexedRows) {
@@ -644,7 +707,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       );
     }
 
-    return `कुल ${toDevaNum(importTargetDafas.length)} रेकर्ड: ${parts.join(' + ')}`;
+    const totalDetectedInTarget = importTargetDafas.reduce(
+      (sum, e) => sum + (e.invEntry?.updafaCount || 0),
+      0
+    );
+    const updafaSuffix =
+      totalDetectedInTarget > 0 ? ` · ${toDevaNum(totalDetectedInTarget)} उपदफा` : '';
+
+    return `कुल ${toDevaNum(importTargetDafas.length)} रेकर्ड: ${parts.join(' + ')}${updafaSuffix}`;
   }, [importHasNoIndexedRows, importTargetDafas]);
 
   const importIncludePdfInPrompt = useMemo(() => {
@@ -656,7 +726,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   }, [importPromptTarget, importHasNoIndexedRows, importSkipCachedDafas, importDocHasCleanPdfSummary]);
 
   const importIncludeDafasInPrompt = useMemo(() => {
-    const wantsDafas = importPromptTarget === 'both' || importPromptTarget === 'dafas';
+    const wantsDafas =
+      importPromptTarget === 'both' ||
+      importPromptTarget === 'dafas' ||
+      importPromptTarget === 'updafa';
     if (!wantsDafas) return false;
     if (importHasNoIndexedRows) return true;
     return importTargetDafas.length > 0;
@@ -726,16 +799,35 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const pdfName = selectedImportDoc.filename;
     const pdfPath = selectedImportDoc.path;
     const cBase = canonicalPdfKey(pdfName || pdfPath) || 'doc';
+    const effectiveSubclauses = importIncludeSubclauses || importPromptTarget === 'updafa';
+
+    const isConstitutionDoc = /संविधान|संबिधान/i.test(pdfName);
+    const isRuleDoc = /नियम|नियमावली/i.test(pdfName);
+    const subclauseNoun = isConstitutionDoc ? 'उपधारा' : isRuleDoc ? 'उपनियम' : 'उपदफा';
+    const sectionNoun = isConstitutionDoc ? 'धारा' : isRuleDoc ? 'नियम' : 'दफा';
 
     const targetDafaPayload = importTargetDafas.map(entry => ({
       docId: entry.docId,
       sectionId: entry.row.section_id || '',
       titleName: entry.row.title_name || '',
       titlePage: entry.row.title_page || entry.row.anusuchi_print_page || '',
-      recordType: entry.row.type || 'दफा',
+      recordType: entry.row.type || sectionNoun,
       anusuchiId: entry.row.anusuchi_id || '',
       anusuchiTitle: entry.row.anusuchi_title || '',
+      dafaDone: entry.dafaDone,
+      updafaDone: entry.updafaDone,
+      invEntry: entry.invEntry,
+      isAnu: isAnusuchiRow(entry.row),
     }));
+
+    const allTargetHaveDafaSummary =
+      !isNewPdfExtraction &&
+      targetDafaPayload.length > 0 &&
+      targetDafaPayload.every(item => item.dafaDone);
+    const isUpdafaOnlyMode =
+      !isNewPdfExtraction &&
+      !includePdf &&
+      (importPromptTarget === 'updafa' || (effectiveSubclauses && allTargetHaveDafaSummary));
 
     const pdfTemplate = {
       docId: importDocPdfId,
@@ -750,41 +842,40 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       keyPoints: ['मुख्य कानुनी बुँदा १', 'मुख्य कानुनी बुँदा २', 'मुख्य कानुनी बुँदा ३', 'मुख्य कानुनी बुँदा ४', 'मुख्य कानुनी बुँदा ५'],
       importantSections: [
         {
-          reference: 'दफा १',
+          reference: `${sectionNoun} १`,
           title: 'संक्षिप्त नाम र प्रारम्भ',
-          summary: importIncludeSubclauses
-            ? 'मूल व्यवस्था १ वाक्य + उपदफा (१), (२)... र खण्ड (क), (ख)... को क्रमबद्ध नेपाली विवरण।'
+          summary: effectiveSubclauses
+            ? `मूल व्यवस्था १ वाक्य + ${subclauseNoun} (१), (२)... र खण्ड (क), (ख)... को क्रमबद्ध नेपाली विवरण।`
             : '१–२ वाक्यको स्पष्ट व्याख्या।',
           page: '१',
         },
       ],
       complianceAndDeadlines: ['अधिकार, हदम्याद, प्रक्रिया वा दण्ड-सजाय सम्बन्धी मुख्य बुँदाहरू...'],
       schedulesOverview: ['अनुसूचीहरू भए तिनको सारांश, नभए "यस कागजातमा छुट्टै अनुसूची उल्लेख छैन।"'],
-      totalPages: 10,
+      totalPages: selectedImportInventory?.totalPages || 10,
       analyzedRange: 'पूरा कागजात',
       inputMethod: 'text-extracted',
       modelUsed: 'external-ai',
     };
 
-    const sampleDafaSummaryText = importIncludeSubclauses
-      ? 'मूल व्यवस्थाको १–२ वाक्यको सार...\n• उपदफा (१): पहिलो उपदफाको स्पष्ट प्रावधान...\n• उपदफा (२): दोस्रो उपदफा, खण्ड (क), (ख)... र परन्तुकको विवरण...'
+    const sampleDafaSummaryText = effectiveSubclauses
+      ? `मूल व्यवस्थाको १–२ वाक्यको सार...\n• ${subclauseNoun} (१): पहिलो ${subclauseNoun}को स्पष्ट प्रावधान...\n• ${subclauseNoun} (२): दोस्रो ${subclauseNoun}, खण्ड (क), (ख)... र परन्तुकको विवरण...`
       : 'यस प्रावधानको २–३ वाक्यको स्पष्ट, आधिकारिक र शुद्ध नेपाली युनिकोड सारांश...';
 
-    const sampleUpdafaSummaryText =
-      '• उपदफा (१): पहिलो उपदफाको स्पष्ट प्रावधान...\n• उपदफा (२): दोस्रो उपदफा, खण्ड (क), (ख)... र परन्तुकको विवरण...';
+    const sampleUpdafaSummaryText = `• ${subclauseNoun} (१): पहिलो ${subclauseNoun}को स्पष्ट प्रावधान...\n• ${subclauseNoun} (२): दोस्रो ${subclauseNoun}, खण्ड (क), (ख)... र परन्तुकको विवरण...`;
 
     const sampleUpdafaItems = [
       {
         label: '(१)',
-        title: 'पहिलो उपदफा',
-        summaryNepali: 'पहिलो उपदफाको मुख्य कानुनी व्यवस्था र प्रक्रिया।',
-        obligations: ['मुख्य दायित्व वा शर्त'],
+        title: `पहिलो ${subclauseNoun}को मूल विषय`,
+        summaryNepali: `पहिलो ${subclauseNoun}को स्पष्ट र पूर्ण नेपाली कानुनी व्यवस्था (र भएमा खण्ड (क), (ख)... समेत)।`,
+        obligations: ['मुख्य दायित्व, शर्त वा अधिकार'],
       },
       {
         label: '(२)',
-        title: 'दोस्रो उपदफा',
-        summaryNepali: 'दोस्रो उपदफा वा अपवाद र परन्तुकको व्यवस्था।',
-        obligations: ['समयसीमा वा प्रक्रिया'],
+        title: `दोस्रो ${subclauseNoun} वा अपवाद`,
+        summaryNepali: `दोस्रो ${subclauseNoun}, प्रक्रिया, परन्तुक वा स्पष्टीकरणको पूर्ण विवरण।`,
+        obligations: ['समयसीमा, शुल्क, दण्ड वा प्रक्रिया'],
       },
     ];
 
@@ -795,12 +886,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             sectionId: '१.',
             titleName: 'संक्षिप्त नाम र प्रारम्भ',
             titlePage: '१',
-            recordType: 'दफा',
+            recordType: sectionNoun,
             anusuchiId: '',
             anusuchiTitle: '',
             summaryNepali: sampleDafaSummaryText,
             keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
-            ...(importIncludeSubclauses
+            ...(effectiveSubclauses
               ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
               : {}),
           },
@@ -809,27 +900,40 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             sectionId: '२.',
             titleName: 'परिभाषा',
             titlePage: '१',
-            recordType: 'दफा',
+            recordType: sectionNoun,
             anusuchiId: '',
             anusuchiTitle: '',
-            summaryNepali: importIncludeSubclauses
+            summaryNepali: effectiveSubclauses
               ? 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा:\n• खण्ड (क): ...\n• खण्ड (ख): ...'
               : 'यस कागजातमा प्रयुक्त मुख्य कानुनी शब्दहरूको परिभाषा...',
             keyObligations: ['परिभाषित प्रमुख शब्दहरू'],
-            ...(importIncludeSubclauses
+            ...(effectiveSubclauses
               ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
               : {}),
           },
         ]
-      : targetDafaPayload.slice(0, 1).map(d => ({
-          docId: d.docId,
-          sectionId: d.sectionId || d.anusuchiId,
-          summaryNepali: sampleDafaSummaryText,
-          keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
-          ...(importIncludeSubclauses
-            ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
-            : {}),
-        }));
+      : targetDafaPayload.slice(0, 1).map(d =>
+          isUpdafaOnlyMode
+            ? {
+                docId: d.docId,
+                sectionId: d.sectionId || d.anusuchiId,
+                updafaSummary: sampleUpdafaSummaryText,
+                updafaItems: sampleUpdafaItems,
+              }
+            : {
+                docId: d.docId,
+                sectionId: d.sectionId || d.anusuchiId,
+                ...(d.dafaDone
+                  ? {}
+                  : {
+                      summaryNepali: sampleDafaSummaryText,
+                      keyObligations: ['मुख्य दायित्व, शर्त, हदम्याद वा प्रक्रिया'],
+                    }),
+                ...(effectiveSubclauses
+                  ? { updafaSummary: sampleUpdafaSummaryText, updafaItems: sampleUpdafaItems }
+                  : {}),
+              }
+        );
 
     const legalRowsSample = [
       {
@@ -839,7 +943,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         anusuchi_id: '',
         anusuchi_title: '',
         anusuchi_print_page: '',
-        type: 'दफा',
+        type: sectionNoun,
       },
       {
         section_id: '२.',
@@ -848,7 +952,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         anusuchi_id: '',
         anusuchi_title: '',
         anusuchi_print_page: '',
-        type: 'दफा',
+        type: sectionNoun,
       },
     ];
 
@@ -861,9 +965,15 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     if (includePdf) schemaObj.pdfSummaries = [pdfTemplate];
     if (includeDafas) schemaObj.dafaSummaries = dafaSample;
     if (isNewPdfExtraction) schemaObj.legalRows = legalRowsSample;
-    else if (!includePdf && !isNewPdfExtraction) schemaObj.dafaSummaries = [];
+    else if (!includePdf && !isNewPdfExtraction && !includeDafas) schemaObj.dafaSummaries = [];
 
     const totalDafaCountDeva = toDevaNum(targetDafaPayload.length);
+    const totalDetectedInPdf = selectedImportInventory?.totalDetectedUpdafas || 0;
+    const targetDetectedCount = targetDafaPayload.reduce(
+      (sum, item) => sum + (item.invEntry?.updafaCount || 0),
+      0
+    );
+
     const compactTargetDafaList =
       targetDafaPayload.length > 0
         ? targetDafaPayload
@@ -873,10 +983,32 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               const cleanTitle = (item.titleName || item.anusuchiTitle || '')
                 .replace(/\s+/g, ' ')
                 .trim();
-              return `${item.docId} | ${idLabel} (${item.recordType}) | पृ.${pageLabel} | ${cleanTitle}`;
+              const dafaStateTag = item.dafaDone ? 'दफा✓' : 'दफा+उपदफा बाँकी';
+              let updafaHint = '';
+              if (item.isAnu) {
+                updafaHint = 'अनुसूची विवरण (१ एकल/तालिका)';
+              } else if (item.invEntry && item.invEntry.updafaCount > 0) {
+                updafaHint = `${subclauseNoun} ${toDevaNum(item.invEntry.updafaCount)} वटा [${item.invEntry.labels.join(', ')}]`;
+              } else if (item.invEntry?.source === 'single-clause') {
+                updafaHint = `एकल प्रावधान (० ${subclauseNoun})`;
+              } else {
+                updafaHint = `PDF पृष्ठबाट ${subclauseNoun} (१)(२)... यकिन गर्नुहोस्`;
+              }
+              return `${item.docId} | ${idLabel} (${item.recordType}) | पृ.${pageLabel} | ${dafaStateTag} | ${updafaHint} | ${cleanTitle}`;
             })
             .join('\n')
         : '(कुनै बाँकी रेकर्ड छैन)';
+
+    const inventoryOverviewLine = selectedImportInventory
+      ? selectedImportInventory.scanStatus === 'extracted'
+        ? `PDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaNum(totalDetectedInPdf)} वास्तविक ${subclauseNoun} (${toDevaNum(selectedImportInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्${targetDetectedCount > 0 ? ` — यस प्रम्प्टमा ${toDevaNum(targetDetectedCount)} ${subclauseNoun} पूरा गर्नुपर्नेछ` : ''}।`
+        : `PDF स्क्यान स्थिति: ${selectedImportInventory.scanStatus === 'ocr-needed' ? 'स्क्यान/छवि PDF — प्रत्येक पृष्ठको छवि पढेर वास्तविक (१), (२), (३)... निकाल्नुहोस्' : 'आंशिक स्क्यान — PDF बाट प्रत्येक ' + subclauseNoun + ' जाँची निकाल्नुहोस्'}।`
+      : `नोट: PDF पृष्ठ हेरी प्रत्येक ${sectionNoun} भित्रका सबै ${subclauseNoun} (१), (२), (३)... अनिवार्य निकाल्नुहोस्।`;
+
+    const chunkNoteLine =
+      importBatchChunks.length > 0 && importBatchChunkIndex >= 0
+        ? `चयनित खण्ड: ${importBatchChunks[importBatchChunkIndex]?.label || ''} (बाँकी ${toDevaNum(importTargetDafasAll.length)} मध्ये ${totalDafaCountDeva} रेकर्ड)`
+        : '';
 
     const lines: string[] = [
       'तपाईं नेपाल कानुन आयोग, मुद्रण विभाग (नेपाल राजपत्र), भूमि व्यवस्थापन तथा अभिलेख विभाग र नापी विभागका आधिकारिक कानुनी दस्तावेजहरूको विशेषज्ञ नेपाली कानुनी विश्लेषक हुनुहुन्छ।',
@@ -887,26 +1019,33 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       `PDF फाइल नाम: ${pdfName}`,
       `PDF Repository Path: ${pdfPath}`,
       `PDF Doc ID: ${importDocPdfId}`,
+      inventoryOverviewLine,
+      ...(chunkNoteLine ? [chunkNoteLine] : []),
       `आउटपुट फाइल नाम (Downloadable JSON File): ${suggestedImportJsonFilename}`,
       '',
       '=== अनिवार्य नियमहरू (STRICT RULES — पुरै र डाउनलोडयोग्य .json फाइल) ===',
       '१. १००% शुद्ध नेपाली देवनागरी युनिकोडमा मात्र लेख्नुहोस्। कुनै पनि अङ्ग्रेजी वाक्य, "Note:", "Wait", टिप्पणी वा ब्रोकन Preeti/CMap अक्षर (जस्तै िमतपूमतय, मममत, ठदनु, र्दताा) नलेख्नुहोस्।',
       '२. माथि दिइएको pdfName, pdfPath र folderId हुबहु यही नै राख्नुहोस्।',
       isNewPdfExtraction
-        ? '३. नयाँ थपिएको PDF — सम्पूर्ण दफा सुरुदेखि अन्त्यसम्म क्रमबद्ध निकाल्नुहोस्: यस संलग्न PDF कागजातलाई सुरुदेखि अन्त्यसम्म पूरै अध्ययन गरी कुनै पनि परिच्छेद, दफा, धारा, नियम वा अनुसूची नछोडी (दफा १ बाट सुरु गरी अन्तिम दफा र सबै अनुसूचीसम्म) एउटै पूर्ण JSON भित्र निकाल्नुहोस्। बीचमा कुनै पनि दफा नछोड्नुहोस्, काटछाँट वा "..." नगर्नुहोस् वा "बाँकी अर्को भागमा" नभनी पुरै एकैपटकमा तयार गर्नुहोस्।'
+        ? `३. नयाँ थपिएको PDF — सम्पूर्ण ${sectionNoun} र ${subclauseNoun} सुरुदेखि अन्त्यसम्म क्रमबद्ध निकाल्नुहोस्: यस संलग्न PDF कागजातलाई सुरुदेखि अन्त्यसम्म पूरै अध्ययन गरी कुनै पनि परिच्छेद, ${sectionNoun}, ${subclauseNoun} वा अनुसूची नछोडी एउटै पूर्ण JSON भित्र निकाल्नुहोस्। बीचमा काटछाँट वा "..." नगर्नुहोस् वा "बाँकी अर्को भागमा" नभनी पुरै एकैपटकमा तयार गर्नुहोस्।`
         : includeDafas
-        ? `३. पार्ट-पार्ट वा भाग-भाग नगरी पुरै एकैपटकमा तयार गर्नुहोस्: तल सूचीबद्ध ${importTargetBreakdownLabel} भित्रको एउटा पनि रेकर्ड नछोडी र बीचमा "बाँकी अर्को भागमा" वा "Continue?" नसोधी ${includePdf ? 'PDF सारांश सहित ' : ''}सबै ${totalDafaCountDeva} वटै रेकर्ड एउटै पूर्ण JSON भित्र समेट्नुहोस्।`
+        ? `३. एउटा पनि रेकर्ड वा ${subclauseNoun} नछोडी पुरै तयार गर्नुहोस्: तल सूचीबद्ध ${importTargetBreakdownLabel} भित्रको एउटा पनि रेकर्ड नछोडी र बीचमा "बाँकी अर्को भागमा" वा "Continue?" नसोधी ${includePdf ? 'PDF सारांश सहित ' : ''}सबै ${totalDafaCountDeva} वटै रेकर्ड एउटै पूर्ण JSON भित्र समेट्नुहोस्।`
         : '३. भाग-भाग वा संक्षिप्त नगरी सम्पूर्ण PDF कागजातको पूर्ण सारांश एउटै पूर्ण JSON भित्र तयार गर्नुहोस्।',
       isNewPdfExtraction
-        ? '४. १०-स्तम्भ तालिका र सारांश दुवै समावेश गर्नुहोस्: JSON मा "pdfSummaries" (कागजातको कार्यकारी सारांश), "dafaSummaries" (प्रत्येक दफाको व्याख्या/दायित्व) र "legalRows" (१०-स्तम्भ सूची: section_id, title_name, title_page, type, anusuchi_id) एकैसाथ दिनुहोस् ताकि पोर्टलमा सबै दफाहरू तुरुन्तै इन्डेक्स भई शतप्रतिशत हरियो टिक (✅) लागोस्।'
+        ? `४. १०-स्तम्भ तालिका र सारांश दुवै समावेश गर्नुहोस्: JSON मा "pdfSummaries", "dafaSummaries" (प्रत्येक ${sectionNoun} को सारांश र ${subclauseNoun} सहित) र "legalRows" एकैसाथ दिनुहोस् ताकि पोर्टलमा सबै ${sectionNoun} तुरुन्तै इन्डेक्स भई शतप्रतिशत हरियो टिक (✅) लागोस्।`
         : `४. डाउनलोड गर्न मिल्ने .json फाइल दिनुहोस्: तयार भएको सम्पूर्ण वैध UTF-8 (ensure_ascii=False) JSON डाटालाई "${suggestedImportJsonFilename}" नामको सिधै डाउनलोड गर्न मिल्ने .json फाइल (Downloadable .json File / Code Interpreter / Artifact File) बनाएर दिनुहोस्। यदि तपाईंसँग फाइल डाउनलोड बनाउने सुविधा उपलब्ध छैन भने मात्र पूरा वैध JSON एउटै \`\`\`json कोड ब्लकमा (कुनै काटछाँट वा "..." नराखी) दिनुहोस्।`,
       '५. स्क्यान वा CMap फन्ट समस्या भएमा: यदि संलग्न PDF स्क्यान गरिएको (इमेज-आधारित) छ वा टेक्स्ट निकाल्दा अक्षर बिग्रिएको देखिन्छ वा वाटरमार्क छ भने पनि पृष्ठ इमेज/OCR बाट वास्तविक नेपाली कानुनी पाठ पढेर सही सारांश लेख्नुहोस्। "उपलब्ध सामग्रीमा समावेश छैन", "शीर्षकअनुसार मात्र" वा "ढाँचा उपलब्ध छैन" जस्ता खाली बहाना कदापि नलेख्नुहोस्।',
       isNewPdfExtraction
         ? `६. डाउनलोड गर्न मिल्ने .json फाइल: तयार भएको सम्पूर्ण वैध UTF-8 (ensure_ascii=False) JSON डाटालाई "${suggestedImportJsonFilename}" नामको सिधै डाउनलोड गर्न मिल्ने .json फाइल (वा एउटै पूर्ण \`\`\`json कोड ब्लकमा) दिनुहोस्।`
-        : '६. टोकन बचत ढाँचा: "dafaSummaries" का प्रत्येक रेकर्डमा तलको नमूना अनुसार "docId", "sectionId", "summaryNepali", "keyObligations" र उपदफाका लागि "updafaSummary" / "updafaItems" राख्नुहोस् (प्रत्येक वस्तुमा लामो pdfPath/titleName दोहोर्‍याउनु पर्दैन — पोर्टलले docId बाट स्वतः मिलाउँछ)।',
-      ...(importIncludeSubclauses
+        : isUpdafaOnlyMode
+        ? `६. टोकन बचत (${subclauseNoun} मात्र मोड): तलका ${sectionNoun}हरूमा मूल दफा सारांश (दफा✓) पहिले नै Turso मा सुरक्षित भइसकेको छ — त्यसैले अनावश्यक रूपमा "summaryNepali" दोहोर्‍याएर टोकन खर्च नगर्नुहोस्। केवल "docId", "sectionId", "updafaSummary" र "updafaItems" (र "दफा+उपदफा बाँकी" लेखिएको भएमा मात्र "summaryNepali") आउटपुट दिनुहोस्।`
+        : `६. टोकन बचत ढाँचा: "dafaSummaries" का प्रत्येक रेकर्डमा तलको नमूना अनुसार "docId", "sectionId" सहित (जसमा "दफा+उपदफा बाँकी" छ त्यसमा "summaryNepali", "keyObligations" र सबैमा "${subclauseNoun}" को लागि "updafaSummary" / "updafaItems") राख्नुहोस्।`,
+      ...(effectiveSubclauses
         ? [
-            '७. दफा र उपदफा दुवैको अनिवार्य सारांश: प्रत्येक दफा/धारामा "summaryNepali" सँगै छुट्टै "updafaSummary" र "updafaItems" एरे (उपदफा (१), (२), (३)... वा खण्ड (क), (ख)... यदि दफामा उपदफा छैन भने "यस दफामा छुट्टै उपदफा छैन — एकल प्रावधान।" उल्लेख गरी) अनिवार्य लेख्नुहोस्, ताकि Turso मा PDF सारांश, दफा सारांश र उपदफा सारांश तीनवटै पूरा होस्।',
+            `७. ${subclauseNoun} निकाल्ने कडा र पूर्ण नियम (एकदम महत्वपूर्ण):`,
+            `   • यदि सूचीमा "${subclauseNoun} N वटा [(१), (२), ...]" उल्लेख छ भने त्यति नै वटा (र PDF मा थप संशोधित (२क), (३क)... वा खण्ड (क), (ख)... भए ती समेत) प्रत्येक ${subclauseNoun} छुट्टाछुट्टै "updafaItems" एरेमा {"label": "(१)", "title": "विषय", "summaryNepali": "स्पष्ट सारांश...", "obligations": [...]} ढाँचामा अनिवार्य लेख्नुहोस्। केवल (१) मात्र लेखेर (२), (३)... कहिल्यै नछोड्नुहोस्!`,
+            `   • यदि कुनै ${sectionNoun} मा साँच्चै छुट्टै (१), (२) ${subclauseNoun} छैन ("एकल प्रावधान (० ${subclauseNoun})") वा "अनुसूची" हो भने पनि खाली नछोड्नुहोस् — "updafaSummary": "यस ${sectionNoun}मा छुट्टै ${subclauseNoun} छैन — एकल प्रावधान।" र "updafaItems": [{"label": "मूल प्रावधान", "title": "एकल व्यवस्था", "summaryNepali": "यस प्रावधानको पूरा सार...", "obligations": [...]}] अनिवार्य लेख्नुहोस् ताकि पोर्टलमा हरियो टिक (✅) लागोस्।`,
+            `   • "updafaSummary" मा उक्त ${sectionNoun} भित्रका सबै ${subclauseNoun}हरूको बुँदागत समग्र सार (कम्तीमा २ वाक्य / ४०+ अक्षर) लेख्नुहोस्।`,
           ]
         : []),
     ];
@@ -915,14 +1054,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       if (isNewPdfExtraction) {
         lines.push(
           '',
-          '=== निकाल्नुपर्ने दफा/अनुसूची संरचना (ALL SECTIONS EXTRACTION REQUIRED) ===',
-          'संलग्न PDF कागजात खोलेर दफा १, २, ३ ... अन्तिम दफा तथा अनुसूची १, २ ... सम्मका सबै रेकर्ड तलको ढाँचा अनुसार "dafaSummaries" र "legalRows" मा क्रमशः राख्नुहोस् (काटछाँट नगरी पूरा सूची)।'
+          `=== निकाल्नुपर्ने ${sectionNoun}/अनुसूची र ${subclauseNoun} संरचना (ALL SECTIONS + SUBCLAUSES) ===`,
+          `संलग्न PDF कागजात खोलेर ${sectionNoun} १, २, ३ ... अन्तिम ${sectionNoun} तथा अनुसूची १, २ ... सम्मका सबै रेकर्ड र तिनका सबै ${subclauseNoun} (१), (२)... तलको ढाँचा अनुसार "dafaSummaries" र "legalRows" मा क्रमशः राख्नुहोस्।`
         );
       } else {
         lines.push(
           '',
-          `=== लक्षित सम्पूर्ण सूची (${importTargetBreakdownLabel} — docId | पहिचान | पृष्ठ | शीर्षक) ===`,
-          `तल दिइएका सबै ${totalDafaCountDeva} वटै रेकर्डको लागि "dafaSummaries" एरेमा एक-एक पूर्ण सारांश बनाउनुहोस् (एउटा पनि नछोड्नुहोस्):`,
+          `=== लक्षित सम्पूर्ण सूची (${importTargetBreakdownLabel} — docId | पहिचान | पृष्ठ | स्थिति | ${subclauseNoun} संख्या | शीर्षक) ===`,
+          `तल दिइएका सबै ${totalDafaCountDeva} वटै रेकर्डको लागि "dafaSummaries" एरेमा एक-एक पूर्ण प्रविष्टि बनाउनुहोस् (एउटा पनि रेकर्ड वा ${subclauseNoun} नछोड्नुहोस्):`,
           compactTargetDafaList
         );
       }
@@ -932,9 +1071,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       '',
       '=== अपेक्षित JSON फाइल ढाँचा (EXACT OUTPUT JSON SCHEMA) ===',
       isNewPdfExtraction
-        ? `नोट: तलको "dafaSummaries" र "legalRows" मा संरचना देखाउन केवल २ नमूना छन् — वास्तविक आउटपुट .json फाइलमा यस PDF का दफा १ देखि अन्तिम दफा र सबै अनुसूचीसम्मका सम्पूर्ण रेकर्ड समावेश गर्नुहोस्।`
+        ? `नोट: तलको "dafaSummaries" र "legalRows" मा संरचना देखाउन केवल २ नमूना छन् — वास्तविक आउटपुट .json फाइलमा यस PDF का ${sectionNoun} १ देखि अन्तिम ${sectionNoun} र सबै अनुसूचीसम्मका सम्पूर्ण रेकर्ड (र हरेक रेकर्डका सबै ${subclauseNoun}) समावेश गर्नुहोस्।`
         : includeDafas
-        ? `नोट: तलको "dafaSummaries" मा संरचना देखाउन केवल १ नमूना मात्र छ — वास्तविक आउटपुट .json फाइलमा माथि सूचीबद्ध सबै ${totalDafaCountDeva} वटै रेकर्ड राख्नुहोस्।`
+        ? `नोट: तलको "dafaSummaries" मा संरचना देखाउन केवल १ नमूना मात्र छ — वास्तविक आउटपुट .json फाइलमा माथि सूचीबद्ध सबै ${totalDafaCountDeva} वटै रेकर्ड र प्रत्येकका सबै ${subclauseNoun} (१), (२), (३)... अनिवार्य राख्नुहोस्।`
         : 'तलको ढाँचा अनुसार पूर्ण वैध JSON तयार गरी डाउनलोड गर्न मिल्ने .json फाइल दिनुहोस्।',
       JSON.stringify(schemaObj, null, 2)
     );
@@ -946,11 +1085,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     importIncludePdfInPrompt,
     importIncludeDafasInPrompt,
     importIncludeSubclauses,
+    importPromptTarget,
     importDocPdfId,
     importTargetDafas,
+    importTargetDafasAll.length,
     importTargetBreakdownLabel,
     suggestedImportJsonFilename,
     importHasNoIndexedRows,
+    selectedImportInventory,
+    importBatchChunks,
+    importBatchChunkIndex,
   ]);
 
   const handleBatchImportJson = async () => {
@@ -1116,15 +1260,19 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         rowsToPersist = parsedRaw.rows;
       } else if (importDocAllRows.length === 0 && rawDafas.length > 0) {
         // Automatically derive 10-column rows from dafa summaries for new PDFs
-        rowsToPersist = rawDafas.map((d: any, idx: number) => ({
-          section_id: d.sectionId || (d.anusuchiId ? '' : `${toDevaNum(idx + 1)}.`),
-          title_name: d.titleName || d.anusuchiTitle || d.title || `दफा ${toDevaNum(idx + 1)}`,
-          title_page: d.titlePage || d.page || '१',
-          anusuchi_id: d.anusuchiId || '',
-          anusuchi_title: d.anusuchiTitle || '',
-          anusuchi_print_page: d.anusuchiPrintPage || '',
-          type: d.recordType || (d.anusuchiId ? 'अनुसूची' : 'दफा'),
-        }));
+        rowsToPersist = rawDafas.map((d: any, idx: number) => {
+          const anuId = d.anusuchiId || d.anusuchi_id || '';
+          const secId = d.sectionId || d.section_id || (anuId ? '' : `${toDevaNum(idx + 1)}.`);
+          return {
+            section_id: secId,
+            title_name: d.titleName || d.title_name || d.anusuchiTitle || d.anusuchi_title || d.title || `दफा ${toDevaNum(idx + 1)}`,
+            title_page: d.titlePage || d.title_page || d.page || '१',
+            anusuchi_id: anuId,
+            anusuchi_title: d.anusuchiTitle || d.anusuchi_title || '',
+            anusuchi_print_page: d.anusuchiPrintPage || d.anusuchi_print_page || '',
+            type: d.recordType || d.record_type || d.type || (anuId ? 'अनुसूची' : 'दफा'),
+          };
+        });
       }
 
       let activeAllRows = allRows;
@@ -1173,24 +1321,31 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         : activeAllRows.filter(r => r.pdf_path === selectedImportDoc?.path) || importDocAllRows;
 
       const dafaItemsToSave: DafaSummaryItem[] = [];
-      for (const d of rawDafas) {
-        if (!d || typeof d !== 'object') continue;
+      for (const rawD of rawDafas) {
+        if (!rawD || typeof rawD !== 'object') continue;
+        const d = rawD as any;
+        const rawDocId = String(d.docId || d.doc_id || '').trim();
+        const rawSecId = String(d.sectionId || d.section_id || '').trim();
+        const rawAnuId = String(d.anusuchiId || d.anusuchi_id || '').trim();
+        const rawPdfName = String(d.pdfName || d.pdf_name || '').trim();
+        const rawPdfPath = String(d.pdfPath || d.pdf_path || '').trim();
+
         const candidateRows =
-          d.pdfName || d.pdfPath
-            ? rowsByCanonicalMap.get(canonicalPdfKey(String(d.pdfName || d.pdfPath))) || rootPdfRows
+          rawPdfName || rawPdfPath
+            ? rowsByCanonicalMap.get(canonicalPdfKey(rawPdfName || rawPdfPath)) || rootPdfRows
             : rootPdfRows;
         const matchedRow =
-          (d.docId ? rowByDocId.get(d.docId) : undefined) ||
+          (rawDocId ? rowByDocId.get(rawDocId) : undefined) ||
           candidateRows.find(
             r =>
-              (d.sectionId && r.section_id === d.sectionId) ||
-              (d.anusuchiId && r.anusuchi_id === d.anusuchiId)
+              (rawSecId && r.section_id === rawSecId) ||
+              (rawAnuId && r.anusuchi_id === rawAnuId)
           );
 
-        const docId = matchedRow ? buildDafaSummaryDocId(matchedRow) : String(d.docId || '');
+        const docId = matchedRow ? buildDafaSummaryDocId(matchedRow) : rawDocId;
         const pdfPath =
           matchedRow?.pdf_path ||
-          d.pdfPath ||
+          rawPdfPath ||
           (parsedRaw && !Array.isArray(parsedRaw) ? parsedRaw.pdfPath : '') ||
           selectedImportDoc?.path ||
           '';
@@ -1199,12 +1354,20 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           continue;
         }
 
-        const existingRec = mergedExistingDafaMap.get(docId);
-        const incomingHasUpdafa = Boolean(
-          String(d.updafaSummary || d.updafa_summary || '').trim() ||
-            (Array.isArray(d.updafaItems) && d.updafaItems.length > 0) ||
-            (Array.isArray(d.updafa_items) && d.updafa_items.length > 0)
-        );
+        const canonLookupKey = matchedRow
+          ? `${canonicalPdfKey(matchedRow.pdf_name || matchedRow.pdf_path)}||${(matchedRow.section_id || '').trim()}||${(matchedRow.anusuchi_id || '').trim()}||${(matchedRow.title_page || '').trim()}`
+          : '';
+        const existingRec =
+          mergedExistingDafaMap.get(docId) ||
+          (canonLookupKey ? cachedDafaByCanonical.get(canonLookupKey) : undefined);
+
+        const rawUpdafaSum = String(d.updafaSummary || d.updafa_summary || '').trim();
+        const rawUpdafaItems = Array.isArray(d.updafaItems)
+          ? d.updafaItems
+          : Array.isArray(d.updafa_items)
+          ? d.updafa_items
+          : [];
+        const incomingHasUpdafa = Boolean(rawUpdafaSum || rawUpdafaItems.length > 0);
         if (
           importSkipCachedDafas &&
           hasCleanDafaSummary(docId, matchedRow) &&
@@ -1214,41 +1377,51 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           continue;
         }
 
-        const rawIncomingDafaText = String(d.summaryNepali || d.summary || '').trim();
-        const rawIncomingObligations = Array.isArray(d.keyObligations)
-          ? d.keyObligations.map((x: any) => String(x || ''))
+        const rawIncomingDafaText = String(
+          d.summaryNepali || d.summary_ne || d.summary || ''
+        ).trim();
+        const rawObsSrc = Array.isArray(d.keyObligations)
+          ? d.keyObligations
+          : Array.isArray(d.key_obligations)
+          ? d.key_obligations
           : [];
+        const rawIncomingObligations = rawObsSrc.map((x: any) => String(x || ''));
 
         const sanitizedDafa = sanitizeDafaSummaryItem<DafaSummaryItem>({
           docId: String(docId),
           pdfPath: String(pdfPath),
           pdfName: String(
             matchedRow?.pdf_name ||
-              d.pdfName ||
+              rawPdfName ||
               (parsedRaw && !Array.isArray(parsedRaw) ? parsedRaw.pdfName : '') ||
               selectedImportDoc?.filename ||
               ''
           ),
-          folderId: String(matchedRow?.folder_id || d.folderId || selectedImportDoc?.folderId || ''),
-          sectionId: String(matchedRow?.section_id || d.sectionId || ''),
-          titleName: String(matchedRow?.title_name || d.titleName || ''),
-          titlePage: String(
-            matchedRow?.title_page || matchedRow?.anusuchi_print_page || d.titlePage || ''
+          folderId: String(
+            matchedRow?.folder_id || d.folderId || d.folder_id || selectedImportDoc?.folderId || ''
           ),
-          recordType: String(matchedRow?.type || d.recordType || 'दफा'),
-          anusuchiId: String(matchedRow?.anusuchi_id || d.anusuchiId || ''),
-          anusuchiTitle: String(matchedRow?.anusuchi_title || d.anusuchiTitle || ''),
+          sectionId: String(matchedRow?.section_id || rawSecId || ''),
+          titleName: String(matchedRow?.title_name || d.titleName || d.title_name || ''),
+          titlePage: String(
+            matchedRow?.title_page ||
+              matchedRow?.anusuchi_print_page ||
+              d.titlePage ||
+              d.title_page ||
+              ''
+          ),
+          recordType: String(matchedRow?.type || d.recordType || d.record_type || d.type || 'दफा'),
+          anusuchiId: String(matchedRow?.anusuchi_id || rawAnuId || ''),
+          anusuchiTitle: String(
+            matchedRow?.anusuchi_title || d.anusuchiTitle || d.anusuchi_title || ''
+          ),
           summaryNepali: rawIncomingDafaText || existingRec?.summaryNepali || '',
           keyObligations:
             rawIncomingObligations.length > 0
               ? rawIncomingObligations
               : existingRec?.keyObligations || [],
-          updafaSummary: String(
-            d.updafaSummary || d.updafa_summary || existingRec?.updafaSummary || ''
-          ),
-          updafaItems: Array.isArray(d.updafaItems || d.updafa_items)
-            ? d.updafaItems || d.updafa_items
-            : existingRec?.updafaItems || [],
+          updafaSummary: rawUpdafaSum || existingRec?.updafaSummary || '',
+          updafaItems:
+            rawUpdafaItems.length > 0 ? rawUpdafaItems : existingRec?.updafaItems || [],
           modelUsed: String(d.modelUsed || 'external-ai'),
         });
 
@@ -1261,6 +1434,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         dafaItemsToSave.push(sanitizedDafa);
       }
 
+      let importedUpdafas = 0;
       if (dafaItemsToSave.length > 0) {
         const savedDafas = await saveDafaSummariesAcrossFoldersToTurso({
           items: dafaItemsToSave,
@@ -1269,7 +1443,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         });
         savedDafas.forEach(item => {
           if (!isDirtyOrIncompleteDafaRecord(item)) cleanDafaIdsRef.current.add(item.docId);
-          if (hasCleanUpdafaSummary(item)) cleanUpdafaIdsRef.current.add(item.docId);
+          if (hasCleanUpdafaSummary(item)) {
+            cleanUpdafaIdsRef.current.add(item.docId);
+            importedUpdafas++;
+          }
         });
         onDafasSaved(savedDafas);
         importedDafas = savedDafas.length;
@@ -1296,7 +1473,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         setImportMessage(
           `सफलतापूर्वक Turso मास्टर स्टोरमा सेभ भयो! ✅ PDF: ${toDevaNum(importedPdfs)}, दफा: ${toDevaNum(
             importedDafas
-          )}${
+          )}, उपदफा: ${toDevaNum(importedUpdafas)}${
             importedRowsCount > 0
               ? ` • १०-स्तम्भ तालिका: ${toDevaNum(importedRowsCount)} दफा सुरक्षित`
               : ''
@@ -2811,6 +2988,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       onChange={e => {
                         const nextFolder = e.target.value;
                         setImportFolder(nextFolder);
+                        setImportBatchChunkIndex(-1);
                         const folderDocs = uniqueDocs.filter(d => d.folderName === nextFolder);
                         const nextDoc =
                           (importSkipCachedDafas
@@ -2846,6 +3024,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         value={selectedImportDoc?.path || ''}
                         onChange={e => {
                           setImportDocPath(e.target.value);
+                          setImportBatchChunkIndex(-1);
                         }}
                         className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800"
                       >
@@ -2876,7 +3055,10 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       </select>
                       <button
                         type="button"
-                        onClick={handleJumpToNextPendingImportDoc}
+                        onClick={() => {
+                          setImportBatchChunkIndex(-1);
+                          handleJumpToNextPendingImportDoc();
+                        }}
                         className="px-2.5 py-2 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-bold whitespace-nowrap cursor-pointer"
                         title={
                           importSkipCachedDafas
@@ -2898,12 +3080,17 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         { id: 'both', label: 'PDF + दफा र उपदफा दुवै' },
                         { id: 'pdf', label: 'PDF सारांश मात्र' },
                         { id: 'dafas', label: 'दफा र उपदफा मात्र' },
+                        { id: 'updafa', label: 'उपदफा सारांश मात्र' },
                       ] as const
                     ).map(opt => (
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => setImportPromptTarget(opt.id)}
+                        onClick={() => {
+                          setImportPromptTarget(opt.id);
+                          setImportBatchChunkIndex(-1);
+                          if (opt.id === 'updafa') setImportIncludeSubclauses(true);
+                        }}
                         className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer ${
                           importPromptTarget === opt.id
                             ? 'bg-purple-700 text-white border-purple-700'
@@ -2916,15 +3103,17 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex items-center gap-1.5 font-semibold text-purple-900 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={importIncludeSubclauses}
-                        onChange={e => setImportIncludeSubclauses(e.target.checked)}
-                        className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
-                      />
-                      <span>उपदफा (१)(२)... सहित दुवैको सारांश</span>
-                    </label>
+                    {importPromptTarget !== 'updafa' && (
+                      <label className="inline-flex items-center gap-1.5 font-semibold text-purple-900 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={importIncludeSubclauses}
+                          onChange={e => setImportIncludeSubclauses(e.target.checked)}
+                          className="rounded border-purple-300 text-purple-600 focus:ring-purple-500"
+                        />
+                        <span>उपदफा (१)(२)... सहित दुवैको सारांश</span>
+                      </label>
+                    )}
 
                     <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
                       <input
@@ -2932,6 +3121,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         checked={importSkipCachedDafas}
                         onChange={e => {
                           setImportSkipCachedDafas(e.target.checked);
+                          setImportBatchChunkIndex(-1);
                         }}
                         className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
                       />
@@ -2940,9 +3130,42 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                   </div>
                 </div>
 
+                {importBatchChunks.length > 0 && importIncludeDafasInPrompt && !importHasNoIndexedRows && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-purple-200/70">
+                    <span className="font-bold text-slate-700 text-[11px]">
+                      लामो PDF खण्ड छनोट (AI टोकन नकाटिन ३०–३० रेकर्ड):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setImportBatchChunkIndex(-1)}
+                      className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                        importBatchChunkIndex === -1
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      सबै बाँकी ({toDevaNum(importTargetDafasAll.length)})
+                    </button>
+                    {importBatchChunks.map(ch => (
+                      <button
+                        key={ch.index}
+                        type="button"
+                        onClick={() => setImportBatchChunkIndex(ch.index)}
+                        className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                          importBatchChunkIndex === ch.index
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {ch.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="space-y-1.5 pt-1.5 border-t border-purple-200/70">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-700">प्रम्प्ट दायरा (भाग नगरी पुरै):</span>
+                    <span className="font-semibold text-slate-700">प्रम्प्ट दायरा:</span>
                     <span className="px-2 py-0.5 rounded-md bg-white border border-purple-200 text-purple-800 font-mono text-[11px] font-semibold">
                       अपेक्षित फाइल: {suggestedImportJsonFilename}
                     </span>
@@ -2952,7 +3175,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
                         <span className="text-amber-950 font-extrabold">नयाँ थपिएको PDF (० दफा):</span>{' '}
-                        दफा १ देखि अन्तिम दफा र सबै अनुसूचीहरूसहितको सम्पूर्ण १०-स्तम्भ तालिका, दफा-गत व्याख्या र कार्यकारी सारांश एकैपटक एउटै प्रम्प्टमा तयार गरिएको छ।
+                        दफा १ देखि अन्तिम दफा र सबै अनुसूचीहरूसहितको सम्पूर्ण १०-स्तम्भ तालिका, दफा-गत व्याख्या र उपदफा सारांश एकैपटक एउटै प्रम्प्टमा तयार गरिएको छ।
                       </div>
                     </div>
                   ) : !importIncludePdfInPrompt && !importIncludeDafasInPrompt ? (
@@ -2965,13 +3188,13 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         ? `PDF सारांश + ${importTargetBreakdownLabel} (एकैपटक)`
                         : importIncludePdfInPrompt
                         ? importPromptTarget === 'both'
-                          ? 'PDF सारांश मात्र (सबै दफा पहिले नै तयार भएकाले छोडियो ✅)'
+                          ? 'PDF सारांश मात्र (सबै दफा र उपदफा पहिले नै तयार भएकाले छोडियो ✅)'
                           : 'सम्पूर्ण PDF कार्यकारी सारांश मात्र'
                         : `${
                             importPromptTarget === 'both'
                               ? 'PDF सारांश पहिले नै तयार छ ✅ — '
                               : ''
-                          }${importTargetBreakdownLabel} (एकैपटक)`}
+                          }${importTargetBreakdownLabel}`}
                     </div>
                   )}
                 </div>

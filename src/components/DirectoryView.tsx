@@ -4,6 +4,7 @@ import { DocumentSummary } from '../types';
 import { toGitHubRawUrl } from '../utils/urlUtils';
 import { FontSizeControls } from './FontSizeControls';
 import { devaToNum } from '../utils/markdownUtils';
+import { matchesNormalizedAllTokens } from '../utils/legalSearch';
 import {
   toDevaDigits,
   type DocSummaryCoverage,
@@ -111,13 +112,11 @@ export const DirectoryView: React.FC<DirectoryViewProps> = ({
   const filteredDocs = useMemo(() => {
     return documents.filter(doc => {
       if (selectedFolder !== 'all' && doc.folderName !== selectedFolder) return false;
-      const q = submittedSearchTerm.toLowerCase().trim();
+      const q = submittedSearchTerm.trim();
       if (!q) return true;
-      return (
-        doc.filename.toLowerCase().includes(q) ||
-        doc.folderName.toLowerCase().includes(q) ||
-        doc.subfolderName.toLowerCase().includes(q) ||
-        doc.path.toLowerCase().includes(q)
+      return matchesNormalizedAllTokens(
+        `${doc.filename} ${doc.folderName} ${doc.subfolderName} ${doc.path}`,
+        q
       );
     });
   }, [documents, selectedFolder, submittedSearchTerm]);

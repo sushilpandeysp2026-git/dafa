@@ -209,6 +209,7 @@ app.post('/api/gemini/smart-search', async (req, res) => {
       preferredVertexai: creds.preferredVertexai,
       allowServerKey: creds.allowServerKey,
       scopeFolderName: body.scopeFolderName ? String(body.scopeFolderName) : undefined,
+      scopePdfName: body.scopePdfName ? String(body.scopePdfName) : undefined,
     });
     res.json({ success: true, result });
   } catch (err: any) {
@@ -453,7 +454,7 @@ app.post('/api/gemini/tts', async (req, res) => {
     type MaleVoice = (typeof allowedVoices)[number];
     const safeVoice: MaleVoice = allowedVoices.includes(String(voiceName || '') as MaleVoice)
       ? (voiceName as MaleVoice)
-      : 'Charon';
+      : 'Sadaltager';
     const safeStyle =
       voiceStyle === 'nepali_documentary' ||
       voiceStyle === 'nepali_male' ||

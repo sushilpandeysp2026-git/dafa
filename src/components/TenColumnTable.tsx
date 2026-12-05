@@ -26,6 +26,7 @@ import {
   buildRowSummarySearchText,
   deduplicateRowsCanonical,
   extractMatchedSummarySnippet,
+  getMatchedSummaryDisplayText,
   hasSummaryMatch,
   matchesPreparedLegalRow,
   prepareLegalQuery,
@@ -219,7 +220,9 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
       }
 
       if (!prepared) return true;
-      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r));
+      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r), {
+        allowAnusuchiOnDottedNumber: typeFilter === 'अनुसूची',
+      });
     });
 
     if (prepared) {
@@ -442,7 +445,11 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
           const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
           const matchedInSum = Boolean(trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText));
           const sumSnippet = matchedInSum
-            ? extractMatchedSummarySnippet(dafaRec?.summaryNepali || sumText, trimmedSearch, 140)
+            ? extractMatchedSummarySnippet(
+                getMatchedSummaryDisplayText(dafaRec, trimmedSearch, 140) || sumText,
+                trimmedSearch,
+                140
+              )
             : '';
           const snippetNode = sumSnippet ? (
             <div className="mt-1 rounded bg-emerald-50/90 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-sans font-normal text-slate-700 leading-snug">

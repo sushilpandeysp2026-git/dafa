@@ -37,8 +37,10 @@ export function canonicalizeRomanToken(token: string): string {
     .replace(/e+/g, 'e')
     .replace(/o+/g, 'o');
 
-  // Normalize Nepali Roman consonant spelling variants
+  // Normalize Nepali Roman consonant & vowel sound variants
   s = s
+    .replace(/ou/g, 'au')
+    .replace(/x/g, 'ks')
     .replace(/ph/g, 'f')
     .replace(/sh/g, 's')
     .replace(/[vw]/g, 'b')
@@ -85,7 +87,12 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   nidesan: 'निर्देशन',
   sansodan: 'संशोधन',
   sansod: 'संशोधन',
+  sanosan: 'संशोधन',
+  samsodan: 'संशोधन',
   amendment: 'संशोधन',
+  sambandi: 'सम्बन्धी',
+  samandi: 'सम्बन्धी',
+  ekaisau: 'एक्काइसौ',
   bunda: 'बुँदा',
   buda: 'बुँदा',
   point: 'बुँदा',
@@ -151,8 +158,22 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   bumihin: 'भूमिहीन',
   abyabasthit: 'अव्यवस्थित',
   abyabastit: 'अव्यवस्थित',
+  abaybasthit: 'अव्यवस्थित',
+  abaybastit: 'अव्यवस्थित',
+  abebasthit: 'अव्यवस्थित',
+  abebastit: 'अव्यवस्थित',
+  abyabasit: 'अव्यवस्थित',
+  abaybasit: 'अव्यवस्थित',
+  abayasthit: 'अव्यवस्थित',
+  abayastit: 'अव्यवस्थित',
+  abayabastit: 'अव्यवस्थित',
+  bebasta: 'व्यवस्था',
+  babasta: 'व्यवस्था',
+  baybasta: 'व्यवस्था',
+  byabasta: 'व्यवस्था',
   basobasi: 'बसोबासी',
   basobas: 'बसोबासी',
+  basubasi: 'बसोबासी',
   dalit: 'दलित',
   ayog: 'आयोग',
   samasya: 'समस्या',
@@ -179,10 +200,13 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   sanpati: 'सम्पत्ति',
   nagarik: 'नागरिक',
   nagrik: 'नागरिक',
-  nagarikta: 'नागरिक',
-  nagrikta: 'नागरिक',
+  nagarikta: 'नागरिकता',
+  nagrikta: 'नागरिकता',
+  nagarikata: 'नागरिकता',
+  nagrikata: 'नागरिकता',
+  nagrkta: 'नागरिकता',
   citizen: 'नागरिक',
-  citizenship: 'नागरिक',
+  citizenship: 'नागरिकता',
   purja: 'पुर्जा',
   lalpurja: 'लालपुर्जा',
   hadbandi: 'हदबन्दी',
@@ -193,14 +217,49 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   kitakat: 'कित्ताकाट',
   badar: 'बदर',
   jaribana: 'जरिवाना',
+  jarimana: 'जरिवाना',
   sajaya: 'सजाय',
   myad: 'म्याद',
   punarabelokan: 'पुनरावलोकन',
+  punarabalokan: 'पुनरावलोकन',
+  punarbalokan: 'पुनरावलोकन',
   punarabedan: 'पुनरावेदन',
   sifaris: 'सिफारिस',
   karbahi: 'कारबाही',
   muabja: 'मुआब्जा',
-  chhatipurti: 'क्षतिपूर्ति',
+  ksatipurti: 'क्षतिपूर्ति',
+  chatipurti: 'क्षतिपूर्ति',
+  bigyapan: 'विज्ञापन',
+  bugtan: 'भुक्तान',
+  adhikar: 'अधिकार',
+  kartabya: 'कर्तव्य',
+  sarbocha: 'सर्वोच्च',
+  ucha: 'उच्च',
+  jila: 'जिल्ला',
+  staniya: 'स्थानीय',
+  nagarpalika: 'नगरपालिका',
+  gaupalika: 'गाउँपालिका',
+  bada: 'वडा',
+  prades: 'प्रदेश',
+  sanga: 'संघ',
+  sarkar: 'सरकार',
+  kitta: 'कित्ता',
+  mohi: 'मोही',
+  talsing: 'तल्सिङ',
+  ansa: 'अंश',
+  bibaha: 'विवाह',
+  bikri: 'बिक्री',
+  karej: 'खारेज',
+  ujuri: 'उजुरी',
+  muda: 'मुद्दा',
+  faisala: 'फैसला',
+  bida: 'बिदा',
+  talab: 'तलब',
+  subida: 'सुविधा',
+  niyukti: 'नियुक्ति',
+  baduwa: 'बढुवा',
+  saruwa: 'सरुवा',
+  kaid: 'कैद',
 };
 
 function lookupRomanAlias(rawToken: string): string | undefined {
@@ -375,6 +434,7 @@ export function normalizeSearchText(text: string): string {
     .replace(/बिबरण/g, 'विवरण')
     .replace(/नाप\s+जाँच/g, 'नापजाँच')
     .replace(/अनसुूची/g, 'अनुसूची')
+    .replace(/ौं(?=\s|$)/g, 'ौ')
     .toLowerCase()
     .replace(/[()[\]{}.,।:;ः'"`\-–—/?!|]+/g, ' ')
     .replace(/\s+/g, ' ')
@@ -487,6 +547,22 @@ function transliterateDevaWord(word: string, dropMedialSchwa: boolean): string {
     if (DEVA_MATRAS[ch] || ch === VIRAMA) {
       continue;
     }
+    // Conjunct ज्ञ (ज + ् + ञ) is pronounced "gy" in Nepali (e.g. विज्ञापन -> bigyapan)
+    if (ch === 'ज' && chars[i + 1] === VIRAMA && chars[i + 2] === 'ञ') {
+      out += 'gy';
+      i += 2;
+      const next = chars[i + 1];
+      if (next && DEVA_MATRAS[next]) {
+        out += DEVA_MATRAS[next];
+        i++;
+      } else {
+        const isLast = i === chars.length - 1;
+        if (!isLast && !dropMedialSchwa) {
+          out += 'a';
+        }
+      }
+      continue;
+    }
     const cons = DEVA_CONSONANTS[ch];
     if (cons) {
       out += cons;
@@ -562,6 +638,92 @@ function getRowPhoneticTokens(row: LegalRow): { docTokens: string[]; allTokens: 
   return built;
 }
 
+function consonantSkeleton(canon: string): string {
+  if (!canon) return '';
+  return canon[0] + canon.slice(1).replace(/[aeiou]/g, '');
+}
+
+function damerauDistanceBounded(a: string, b: string, maxDist: number): number {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+  if (a === b) return 0;
+
+  const dp: number[][] = Array.from({ length: la + 1 }, () => new Array(lb + 1).fill(0));
+  for (let i = 0; i <= la; i++) dp[i][0] = i;
+  for (let j = 0; j <= lb; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= la; i++) {
+    let rowMin = maxDist + 1;
+    for (let j = 1; j <= lb; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + cost);
+      }
+      dp[i][j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return dp[la][lb];
+}
+
+function consIndelTransDistance(a: string, b: string, maxDist: number): number {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > maxDist) return maxDist + 1;
+  if (a === b) return 0;
+
+  const dp: number[][] = Array.from({ length: la + 1 }, () => new Array(lb + 1).fill(0));
+  for (let i = 0; i <= la; i++) dp[i][0] = i;
+  for (let j = 0; j <= lb; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= la; i++) {
+    let rowMin = maxDist + 1;
+    for (let j = 1; j <= lb; j++) {
+      const same = a[i - 1] === b[j - 1];
+      let val = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (same ? 0 : 99));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + (same ? 0 : 1));
+      }
+      dp[i][j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return dp[la][lb];
+}
+
+function isFuzzySoundTokenMatch(rt: string, canon: string): boolean {
+  if (canon.length < 5 || rt.length < 5) return false;
+  if (canon[0] !== rt[0]) return false;
+  const maxD = canon.length >= 7 ? 2 : 1;
+  const d = damerauDistanceBounded(canon, rt, maxD);
+  if (d > maxD) return false;
+  const c1 = consonantSkeleton(canon);
+  const c2 = consonantSkeleton(rt);
+  if (d <= 1) return damerauDistanceBounded(c1, c2, 1) <= 1;
+  return consIndelTransDistance(c1, c2, 1) <= 1;
+}
+
+function isDevaWordSoundMatch(devaWord: string, rawAsciiToken: string): boolean {
+  const canon = canonicalizeRomanToken(rawAsciiToken);
+  if (!canon || canon.length < 4) return false;
+  const norm = normalizeSearchText(devaWord);
+  if (!norm || !/[\u0900-\u097f]/.test(norm)) return false;
+  const full = transliterateDevaWord(norm, false);
+  const schwa = transliterateDevaWord(norm, true);
+  for (const rt of [full, schwa]) {
+    if (!rt) continue;
+    if (rt === canon) return true;
+    if (canon.length >= 4 && rt.startsWith(canon)) return true;
+    if (canon.length >= 5 && rt.includes(canon)) return true;
+    if (isFuzzySoundTokenMatch(rt, canon)) return true;
+  }
+  return false;
+}
+
 function matchesPhoneticToken(romanTokens: string[], rawAsciiToken: string): boolean {
   const canon = canonicalizeRomanToken(rawAsciiToken);
   if (!canon) return false;
@@ -570,14 +732,21 @@ function matchesPhoneticToken(romanTokens: string[], rawAsciiToken: string): boo
     if (canon.length >= 4 && rt.startsWith(canon)) return true;
     if (canon.length >= 5 && rt.includes(canon)) return true;
   }
+  if (canon.length >= 5) {
+    for (const rt of romanTokens) {
+      if (isFuzzySoundTokenMatch(rt, canon)) return true;
+    }
+  }
   return false;
 }
 
 function splitAttachedSuffixes(token: string): string[] {
   if (QUERY_STOPWORDS.has(token)) return [token];
 
-  // Handle attached Nepali/Romanized case suffixes like "संविधानको" or "sambidhanko" or "dharaa5"
-  const splitNum = token.replace(/([a-z\u0900-\u097f]+)(\d+[a-z\u0900-\u097f]*)/gi, '$1 $2');
+  // Handle attached Nepali/Romanized case suffixes like "संविधानको" or "sambidhanko" or "dharaa5" or "5ma"/"५मा"
+  const splitNum = token
+    .replace(/([a-z\u0900-\u097f]+)(\d+[a-z\u0900-\u097f]*)/gi, '$1 $2')
+    .replace(/^(\d+[क-हa-z]?)(ko|ka|ki|ma|le|lai|bata|को|का|की|मा|ले|लाई|बाट)$/iu, '$1');
   const pieces = splitNum.split(' ').filter(Boolean);
   const out: string[] = [];
 
@@ -610,9 +779,11 @@ export interface ParsedLegalQuery {
   docHintTokens: string[];
   topicTokens: string[];
   kindHint: 'धारा' | 'दफा' | 'नियम' | 'अनुसूची' | 'निर्देशन' | 'संशोधन' | 'बुँदा' | null;
+  hasDottedSectionSyntax: boolean;
 }
 
 export function parseNaturalLegalQuery(rawQuery: string): ParsedLegalQuery {
+  const asciiRaw = toAsciiDigits((rawQuery || '').normalize('NFC')).trim();
   const norm = normalizeSearchText(rawQuery);
   if (!norm) {
     return {
@@ -622,6 +793,7 @@ export function parseNaturalLegalQuery(rawQuery: string): ParsedLegalQuery {
       docHintTokens: [],
       topicTokens: [],
       kindHint: null,
+      hasDottedSectionSyntax: false,
     };
   }
 
@@ -678,6 +850,12 @@ export function parseNaturalLegalQuery(rawQuery: string): ParsedLegalQuery {
     }
   }
 
+  // Detect explicit dotted section syntax like "5.", "५.", "12क.", "dafa 5." -> section/dafa/dhara/niyam ID match
+  const hasDottedSectionSyntax =
+    numberTokens.length > 0 &&
+    kindHint !== 'अनुसूची' &&
+    /(?:^|\s)\d{1,3}[क-हa-z]?\.(?=\s|$)/iu.test(asciiRaw);
+
   return {
     raw: rawQuery,
     meaningfulTokens,
@@ -685,6 +863,7 @@ export function parseNaturalLegalQuery(rawQuery: string): ParsedLegalQuery {
     docHintTokens,
     topicTokens,
     kindHint,
+    hasDottedSectionSyntax,
   };
 }
 
@@ -727,10 +906,28 @@ function getSummaryIndex(dafaRec?: StoredDafaSummaryRecord | null): PreparedSumm
 
   const s = (dafaRec.summaryNepali || '').trim();
   const obl = Array.isArray(dafaRec.keyObligations) ? dafaRec.keyObligations.join(' ').trim() : '';
-  const rawText = [s, obl].filter(Boolean).join(' ').trim();
+  const updafaSum = (dafaRec.updafaSummary || '').trim();
+  const updafaItemsText = Array.isArray(dafaRec.updafaItems)
+    ? dafaRec.updafaItems
+        .map(item =>
+          [
+            item.label || '',
+            item.title || '',
+            item.summaryNepali || '',
+            ...(Array.isArray(item.obligations) ? item.obligations : []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        )
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const rawText = [s, obl, updafaSum, updafaItemsText].filter(Boolean).join(' ').trim();
   const summaryNorm = normalizeSearchText(s);
   const obligationsNorm = obl ? normalizeSearchText(obl) : '';
-  const combinedNorm = obligationsNorm ? `${summaryNorm} ${obligationsNorm}`.trim() : summaryNorm;
+  const extraUpdafaNorm = [updafaSum, updafaItemsText].filter(Boolean).join(' ').trim();
+  const updafaNorm = extraUpdafaNorm ? normalizeSearchText(extraUpdafaNorm) : '';
+  const combinedNorm = [summaryNorm, obligationsNorm, updafaNorm].filter(Boolean).join(' ').trim();
 
   const built: PreparedSummaryIndex = {
     rawText,
@@ -911,6 +1108,12 @@ export function prepareLegalQuery(rawQuery: string): PreparedLegalQuery {
   };
 }
 
+function hasWholeWordToken(normHaystack: string, token: string): boolean {
+  if (!normHaystack || !token) return false;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`, 'i').test(normHaystack);
+}
+
 function tokenMatchesHaystack(
   tok: string,
   normHaystack: string,
@@ -919,6 +1122,10 @@ function tokenMatchesHaystack(
   precomputed?: { isDeva: boolean; folded: string; stemFolded: string; isAscii: boolean }
 ): boolean {
   if (!tok) return true;
+  if (/^\d+[a-z\u0900-\u097f]?$/i.test(tok) && tok.length <= 3) {
+    if (hasWholeWordToken(normHaystack, tok)) return true;
+    return false;
+  }
   if (normHaystack.includes(tok)) return true;
   const isDeva = precomputed ? precomputed.isDeva : /[\u0900-\u097f]/.test(tok);
   if (isDeva) {
@@ -957,10 +1164,15 @@ export function matchesNormalizedAllTokens(haystackText: string, rawQuery: strin
   );
 }
 
+export interface MatchLegalRowOptions {
+  allowAnusuchiOnDottedNumber?: boolean;
+}
+
 export function matchesPreparedLegalRow(
   row: LegalRow,
   prepared: PreparedLegalQuery,
-  dafaSummary?: StoredDafaSummaryRecord | string | null
+  dafaSummary?: StoredDafaSummaryRecord | string | null,
+  options?: MatchLegalRowOptions
 ): boolean {
   const { parsed, kindHintNorm, foldedDocHints, requiredWordTokens } = prepared;
   if (parsed.meaningfulTokens.length === 0) return true;
@@ -1011,23 +1223,32 @@ export function matchesPreparedLegalRow(
 
   if (parsed.numberTokens.length > 0) {
     const targetNum = parsed.numberTokens[0];
-    const matchesSecNum = rIdx.secIdNum === targetNum;
-    const matchesAnuNum = rIdx.anuIdNum === targetNum;
+    const matchesSecNum = !rIdx.isRowAnusuchi && rIdx.secIdNum === targetNum;
+    const matchesAnuNum = rIdx.isRowAnusuchi && rIdx.anuIdNum === targetNum;
+    const matchesCrossAnuRef = !rIdx.isRowAnusuchi && rIdx.anuIdNum === targetNum;
 
     if (parsed.kindHint === 'अनुसूची') {
-      if (!matchesAnuNum && !(rIdx.isRowAnusuchi && matchesSecNum)) return false;
+      if (!matchesAnuNum && !matchesCrossAnuRef && !(rIdx.isRowAnusuchi && rIdx.secIdNum === targetNum)) {
+        return false;
+      }
     } else if (parsed.kindHint) {
       if (rIdx.isRowAnusuchi) return false;
       const typeMatches = rIdx.typeNorm
         ? rIdx.typeNorm === kindHintNorm
         : fullHaystack.includes(kindHintNorm);
       if (!matchesSecNum || !typeMatches) return false;
+    } else if (parsed.hasDottedSectionSyntax) {
+      // Explicit "5." / "५." syntax targets section/dafa/dhara/niyam IDs cleanly (not 2075 or 15 in summaries)
+      const allowAnu = Boolean(options?.allowAnusuchiOnDottedNumber) && matchesAnuNum;
+      if (!matchesSecNum && !allowAnu) {
+        return false;
+      }
     } else {
       if (!matchesSecNum && !matchesAnuNum) {
-        if (targetNum.length === 4 && fullHaystack.includes(targetNum)) {
+        if (targetNum.length === 4 && hasWholeWordToken(fullHaystack, targetNum)) {
           // Allow 4-digit year queries like "२०७२" or "2074"
-        } else if (summaryNorm && summaryNorm.includes(targetNum)) {
-          // Allow numeric match inside सारांश
+        } else if (parsed.topicTokens.length > 0 && summaryNorm && hasWholeWordToken(summaryNorm, targetNum)) {
+          // Allow numeric match inside सारांश only when accompanied by a topic word (e.g. "नागरिकता ५ वर्ष")
         } else {
           return false;
         }
@@ -1105,18 +1326,20 @@ export function scorePreparedLegalRowMatch(
 
   for (const numTok of parsed.numberTokens) {
     if (parsed.kindHint === 'अनुसूची') {
-      if (rIdx.anuIdNum === numTok) score += 230;
+      if (rIdx.isRowAnusuchi && rIdx.anuIdNum === numTok) score += 260;
+      else if (rIdx.anuIdNum === numTok) score += 200;
       else if (rIdx.secIdNum === numTok) score += 160;
     } else {
-      if (rIdx.secIdNum === numTok) score += 230;
-      else if (rIdx.anuIdNum === numTok) score += 180;
+      if (!rIdx.isRowAnusuchi && rIdx.secIdNum === numTok) score += 260;
+      else if (rIdx.isRowAnusuchi && rIdx.anuIdNum === numTok) score += 170;
+      else if (rIdx.anuIdNum === numTok) score += 120;
     }
-    if (rIdx.secIdNorm === numTok || rIdx.anuIdNorm === numTok) {
+    if (rIdx.secIdNorm === numTok || (rIdx.isRowAnusuchi && rIdx.anuIdNorm === numTok)) {
       score += 150;
     } else if (rIdx.secIdNorm.includes(numTok) || rIdx.anuIdNorm.includes(numTok)) {
       score += 80;
     }
-    if (summaryNorm && summaryNorm.includes(numTok)) {
+    if (summaryNorm && hasWholeWordToken(summaryNorm, numTok)) {
       score += 20;
     }
   }
@@ -1279,13 +1502,17 @@ export function extractMatchedSummarySnippet(
   }
 
   if (bestIdx < 0) {
-    // Try word-by-word normalized matching in original text
+    // Try word-by-word normalized & phonetic sound matching in original text
     const words = clean.split(' ');
+    const asciiTokens = tokens.filter(t => /^[a-z]{4,}$/i.test(t));
     let charPos = 0;
     for (const w of words) {
       const nw = normalizeSearchText(w);
       const fw = foldNepaliPhoneticDeva(nw);
-      if (tokens.some(t => nw.includes(t) || fw.includes(foldNepaliPhoneticDeva(t)))) {
+      if (
+        tokens.some(t => nw.includes(t) || fw.includes(foldNepaliPhoneticDeva(t))) ||
+        asciiTokens.some(at => isDevaWordSoundMatch(w, at))
+      ) {
         bestIdx = charPos;
         break;
       }
@@ -1313,6 +1540,7 @@ export function extractMatchedSummarySnippet(
 
 /**
  * Splits display text into segments for safe React <mark> highlighting of matched query terms.
+ * Also expands Romanized tokens (e.g. "nagarikta" -> "नागरिकता", "नागरिक") and spelling variants.
  */
 export function splitTextForHighlight(
   text: string,
@@ -1323,16 +1551,73 @@ export function splitTextForHighlight(
 
   const parsed = parseNaturalLegalQuery(rawQuery);
   const rawWords = normalizeSearchText(rawQuery).split(' ').filter(w => w.length >= 2);
-  const candidates = Array.from(
-    new Set([
-      ...parsed.docHintTokens,
-      ...parsed.topicTokens,
-      ...rawWords,
-    ])
-  )
+  const expandedSet = new Set<string>([
+    ...parsed.docHintTokens,
+    ...parsed.topicTokens,
+    ...rawWords,
+  ]);
+
+  // Expand Devanagari variants & stems + numeral equivalents for reliable <mark> highlights
+  for (const tok of Array.from(expandedSet)) {
+    if (tok === 'संबिधान') expandedSet.add('संविधान');
+    if (tok === 'संविधान') expandedSet.add('संबिधान');
+    if (tok === 'भूमि') expandedSet.add('भुमि');
+    if (tok === 'भुमि') expandedSet.add('भूमि');
+    if (tok === 'संशोधन') expandedSet.add('संसोधन');
+    if (tok === 'नागरिकता') expandedSet.add('नागरिक');
+    if (tok === 'नागरिक') expandedSet.add('नागरिकता');
+    if (tok === 'व्यवस्था') {
+      expandedSet.add('ब्यवस्था');
+      expandedSet.add('व्यबस्था');
+    }
+    if (tok === 'कार्यविधि') expandedSet.add('कार्यबिधि');
+    if (tok === 'प्रक्रिया') expandedSet.add('प्रकृया');
+    if (tok === 'विभाग') expandedSet.add('बिभाग');
+    if (tok === 'विवरण') expandedSet.add('बिबरण');
+    if (tok === 'सम्बन्धी') {
+      expandedSet.add('सम्बन्धि');
+      expandedSet.add('संबन्धी');
+      expandedSet.add('संबन्धि');
+      expandedSet.add('सम्वन्धी');
+    }
+    if (tok === 'अव्यवस्थित') {
+      expandedSet.add('अव्यबस्थित');
+      expandedSet.add('अब्यवस्थित');
+      expandedSet.add('अब्यबस्थित');
+    }
+    if (tok === 'एक्काइसौ') {
+      expandedSet.add('एक्काइसौं');
+    }
+    if (tok.length >= 5 && DEVA_STEM_SUFFIX_RE.test(tok)) {
+      const stem = tok.replace(DEVA_STEM_SUFFIX_RE, '');
+      if (stem.length >= 4) expandedSet.add(stem);
+    }
+  }
+
+  // Highlight any Devanagari word in the displayed text that matches Romanized query tokens by sound
+  const asciiHighlightTokens = Array.from(expandedSet).filter(t => /^[a-z]{4,}$/i.test(t));
+  if (asciiHighlightTokens.length > 0 && /[\u0900-\u097f]/.test(src)) {
+    const srcWords = src.split(/[\s,।()[\]{}:;"'–—-]+/).filter(w => w.length >= 3 && /[\u0900-\u097f]/.test(w));
+    for (const w of srcWords) {
+      if (asciiHighlightTokens.some(at => isDevaWordSoundMatch(w, at))) {
+        expandedSet.add(w);
+      }
+    }
+  }
+
+  for (const numTok of parsed.numberTokens) {
+    const devaNum = numTok.replace(/[0-9]/g, d => DEVA_DIGITS[parseInt(d, 10)] || d);
+    if (devaNum.length >= 2) expandedSet.add(devaNum);
+    expandedSet.add(`दफा ${devaNum}`);
+    expandedSet.add(`धारा ${devaNum}`);
+    expandedSet.add(`नियम ${devaNum}`);
+    expandedSet.add(`अनुसूची-${devaNum}`);
+  }
+
+  const candidates = Array.from(expandedSet)
     .filter(t => t.length >= 2)
     .sort((a, b) => b.length - a.length)
-    .slice(0, 8);
+    .slice(0, 18);
 
   if (candidates.length === 0) return [{ text: src, match: false }];
 
@@ -1352,3 +1637,27 @@ export function splitTextForHighlight(
     return [{ text: src, match: false }];
   }
 }
+
+/**
+ * Picks the clearest सारांश text to show for a search result:
+ * - Prefers dafaRec.summaryNepali if it contains the query or if no summary text matched
+ * - Otherwise extracts a snippet around the matching keyObligations / उपदफा text
+ */
+export function getMatchedSummaryDisplayText(
+  dafaRec: StoredDafaSummaryRecord | undefined | null,
+  rawQuery: string,
+  maxSnippetLen = 220
+): string {
+  const fullText = buildRowSummarySearchText(dafaRec);
+  if (!fullText) return '';
+  const mainSum = (dafaRec?.summaryNepali || '').trim();
+  if (!rawQuery.trim()) return mainSum || fullText;
+  if (mainSum && hasSummaryMatch(rawQuery, mainSum)) {
+    return mainSum;
+  }
+  if (hasSummaryMatch(rawQuery, fullText)) {
+    return extractMatchedSummarySnippet(fullText, rawQuery, maxSnippetLen);
+  }
+  return mainSum || extractMatchedSummarySnippet(fullText, rawQuery, maxSnippetLen);
+}
+

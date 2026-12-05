@@ -2489,7 +2489,11 @@ export default function App() {
             }}
             target={externalAiTarget}
             currentUser={currentUser}
+            allRows={allRows}
+            cachedDafaSummaries={cachedDafaSummaries}
+            updafaInventory={updafaInventory}
             onRowsSaved={handleExternalAiRowsSaved}
+            onDafasSaved={handleDafasSaved}
           />
         </Suspense>
       )}

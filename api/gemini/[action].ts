@@ -181,7 +181,7 @@ export default async function handler(req: any, res: any) {
       type MaleVoice = (typeof allowedVoices)[number];
       const safeVoice: MaleVoice = allowedVoices.includes(String(voiceName || '') as MaleVoice)
         ? (voiceName as MaleVoice)
-        : 'Charon';
+        : 'Sadaltager';
       const safeStyle =
         voiceStyle === 'nepali_documentary' ||
         voiceStyle === 'nepali_male' ||
@@ -243,7 +243,7 @@ export default async function handler(req: any, res: any) {
       type MaleVoice = (typeof allowedVoices)[number];
       const safeVoice: MaleVoice = allowedVoices.includes(String(body.voiceName || '') as MaleVoice)
         ? (body.voiceName as MaleVoice)
-        : 'Charon';
+        : 'Sadaltager';
       const vs = body.voiceStyle;
       const safeStyle =
         vs === 'nepali_documentary' ||
@@ -322,6 +322,7 @@ export default async function handler(req: any, res: any) {
         preferredVertexai: creds.preferredVertexai,
         allowServerKey: creds.allowServerKey,
         scopeFolderName: body.scopeFolderName ? String(body.scopeFolderName) : undefined,
+        scopePdfName: body.scopePdfName ? String(body.scopePdfName) : undefined,
       });
       return res.status(200).json({ success: true, result });
     }

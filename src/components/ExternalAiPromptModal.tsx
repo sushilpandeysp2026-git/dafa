@@ -17,14 +17,24 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   ApprovedRepoDocumentEntry,
+  DafaSummaryItem,
   ExternalAiModalTarget,
   LegalRow,
+  PdfUpdafaInventoryRecord,
   StoredDafaSummaryRecord,
 } from '../types';
 import { FontSizeScope } from '../context/FontSizeContext';
 import { FontSizeControls } from './FontSizeControls';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { toDevaDigits } from '../utils/summaryCoverage';
+import { canonicalPdfKey, isAnusuchiRow } from '../utils/urlUtils';
+import { buildCanonicalSectionKey, buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  hasCleanUpdafaSummary,
+  isDirtyOrIncompleteDafaRecord,
+  sanitizeDafaSummaryItem,
+} from '../utils/summarySanitizer';
+import { saveDafaSummariesAcrossFoldersToTurso } from '../services/tursoSummaryStore';
 
 type PromptPreset = 'ten_col' | 'amendment_diff' | 'summary_ne' | 'subclause_summary';
 
@@ -33,12 +43,16 @@ interface ExternalAiPromptModalProps {
   onClose: () => void;
   target: ExternalAiModalTarget | null;
   currentUser: User | null;
+  allRows?: LegalRow[];
+  cachedDafaSummaries?: StoredDafaSummaryRecord[];
+  updafaInventory?: PdfUpdafaInventoryRecord[];
   onRowsSaved: (
     pdfPath: string,
     rows: LegalRow[],
     updatedEntry?: ApprovedRepoDocumentEntry,
     savedDafas?: StoredDafaSummaryRecord[]
   ) => void;
+  onDafasSaved?: (records: StoredDafaSummaryRecord[]) => void;
 }
 
 function stripJsonCodeFences(raw: string): string {
@@ -55,7 +69,11 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
   onClose,
   target,
   currentUser,
+  allRows = [],
+  cachedDafaSummaries = [],
+  updafaInventory = [],
   onRowsSaved,
+  onDafasSaved,
 }) => {
   const [activeTab, setActiveTab] = useState<'prompt' | 'import_json'>('prompt');
   const [preset, setPreset] = useState<PromptPreset>('ten_col');
@@ -70,6 +88,100 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
   const [savingRows, setSavingRows] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const targetCanonicalKey = useMemo(
+    () => (target ? canonicalPdfKey(target.pdfName || target.pdfPath || '') : ''),
+    [target]
+  );
+
+  const docRows = useMemo(() => {
+    if (!target || allRows.length === 0) return [] as LegalRow[];
+    const direct = target.pdfPath ? allRows.filter(r => r.pdf_path === target.pdfPath) : [];
+    const list =
+      direct.length > 0
+        ? direct
+        : targetCanonicalKey
+        ? allRows.filter(r => canonicalPdfKey(r.pdf_name || r.pdf_path) === targetCanonicalKey)
+        : [];
+    return [...list].sort(
+      (a, b) =>
+        (a.order_index ?? Number.MAX_SAFE_INTEGER) - (b.order_index ?? Number.MAX_SAFE_INTEGER)
+    );
+  }, [target, allRows, targetCanonicalKey]);
+
+  const docInventory = useMemo(() => {
+    if (!targetCanonicalKey || updafaInventory.length === 0) return undefined;
+    return updafaInventory.find(
+      inv => (inv.docKey || canonicalPdfKey(inv.pdfName || inv.pdfPath)) === targetCanonicalKey
+    );
+  }, [targetCanonicalKey, updafaInventory]);
+
+  const dafaMapById = useMemo(() => {
+    const map = new Map<string, StoredDafaSummaryRecord>();
+    for (const d of cachedDafaSummaries) {
+      map.set(d.docId, d);
+    }
+    return map;
+  }, [cachedDafaSummaries]);
+
+  const dafaMapByCanon = useMemo(() => {
+    const map = new Map<string, StoredDafaSummaryRecord>();
+    for (const d of cachedDafaSummaries) {
+      if (isDirtyOrIncompleteDafaRecord(d) && !hasCleanUpdafaSummary(d)) continue;
+      const k = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
+      const prev = map.get(k);
+      if (!prev || (!hasCleanUpdafaSummary(prev) && hasCleanUpdafaSummary(d))) {
+        map.set(k, d);
+      }
+    }
+    return map;
+  }, [cachedDafaSummaries]);
+
+  const docSummaryStats = useMemo(() => {
+    let cleanDafas = 0;
+    let cleanUpdafas = 0;
+    const pendingUpdafaRows: LegalRow[] = [];
+    for (const row of docRows) {
+      const docId = buildDafaSummaryDocId(row);
+      const canonKey = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
+      const rec = dafaMapById.get(docId) || dafaMapByCanon.get(canonKey);
+      if (rec && !isDirtyOrIncompleteDafaRecord(rec)) cleanDafas++;
+      if (rec && hasCleanUpdafaSummary(rec)) {
+        cleanUpdafas++;
+      } else {
+        pendingUpdafaRows.push(row);
+      }
+    }
+    return {
+      totalRows: docRows.length,
+      cleanDafas,
+      cleanUpdafas,
+      pendingUpdafas: Math.max(0, docRows.length - cleanUpdafas),
+      pendingUpdafaRows,
+      detectedUpdafas: docInventory?.totalDetectedUpdafas || 0,
+    };
+  }, [docRows, dafaMapById, dafaMapByCanon, docInventory]);
+
+  const buildSectionHintBlock = (rowsToList: LegalRow[], subclauseNoun: string) => {
+    if (rowsToList.length === 0) return '';
+    const lines = rowsToList.map(r => {
+      const docId = buildDafaSummaryDocId(r);
+      const idLbl = (r.anusuchi_id || r.section_id || '-').trim();
+      const pg = (r.title_page || r.anusuchi_print_page || '-').trim();
+      const title = (r.title_name || r.anusuchi_title || '').replace(/\s+/g, ' ').trim();
+      const secKey = buildCanonicalSectionKey(r);
+      const invEntry = docInventory?.perSectionCounts?.[secKey];
+      const countTag = isAnusuchiRow(r)
+        ? 'अनुसूची विवरण'
+        : invEntry && invEntry.updafaCount > 0
+        ? `${subclauseNoun} ${toDevaDigits(invEntry.updafaCount)} वटा [${invEntry.labels.join(', ')}]`
+        : invEntry?.source === 'single-clause'
+        ? `एकल प्रावधान (० ${subclauseNoun})`
+        : `PDF बाट ${subclauseNoun} (१)(२)... यकिन गर्नुहोस्`;
+      return `${docId} | ${idLbl} | पृ.${pg} | ${countTag} | ${title}`;
+    });
+    return `\n\nलक्षित रेकर्ड सूची (${toDevaDigits(rowsToList.length)} वटा — docId | पहिचान | पृष्ठ | ${subclauseNoun} संख्या | शीर्षक):\n${lines.join('\n')}`;
+  };
+
   const buildJsonWithSubclausePrompt = (
     docLabel: string,
     folderLine: string,
@@ -77,51 +189,78 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
     extraLine: string,
     withSummaries: boolean
   ) => {
+    const isConstitution = /संविधान|संबिधान/i.test(docLabel);
+    const isRule = /नियम|नियमावली/i.test(docLabel);
+    const sectionNoun = isConstitution ? 'धारा' : isRule ? 'नियम' : 'दफा';
+    const subclauseNoun = isConstitution ? 'उपधारा' : isRule ? 'उपनियम' : 'उपदफा';
+
     const summaryFields = withSummaries
       ? `,
-    "summary_ne": "यस दफा/धाराको मूल व्यवस्था र मुख्य निष्कर्षको सरल नेपाली सारांश",
-    "updafa_summary": "यस दफामा रहेका उपदफाहरूको समग्र सार (छुट्टै उपदफा नभए एकल व्यवस्था भनी उल्लेख गर्नुहोस्)",
+    "summary_ne": "यस ${sectionNoun}को मूल व्यवस्था र मुख्य निष्कर्षको सरल नेपाली सारांश",
+    "updafa_summary": "यस ${sectionNoun}मा रहेका सबै ${subclauseNoun}हरूको बुँदागत समग्र सार (छुट्टै ${subclauseNoun} नभए 'यस ${sectionNoun}मा छुट्टै ${subclauseNoun} छैन — एकल प्रावधान।' लेख्नुहोस्)",
     "updafa_items": [
       {
-        "label": "उपदफा (१)",
-        "summaryNepali": "पहिलो उपदफाको स्पष्ट नेपाली सारांश",
-        "obligations": ["मुख्य दायित्व वा हदम्याद"]
+        "label": "(१)",
+        "title": "पहिलो ${subclauseNoun}को विषय",
+        "summaryNepali": "पहिलो ${subclauseNoun}को स्पष्ट नेपाली सारांश (र भएमा खण्ड (क), (ख)... समेत)",
+        "obligations": ["मुख्य दायित्व वा शर्त"]
+      },
+      {
+        "label": "(२)",
+        "title": "दोस्रो ${subclauseNoun} वा अपवाद",
+        "summaryNepali": "दोस्रो ${subclauseNoun}, प्रक्रिया, परन्तुक वा स्पष्टीकरणको विवरण",
+        "obligations": ["समयसीमा, शुल्क वा प्रक्रिया"]
       }
     ],
     "key_obligations": ["मुख्य दायित्व, समयसीमा वा दण्ड/सजाय"]`
       : '';
     const summaryRules = withSummaries
       ? `
-४. प्रत्येक object को "summary_ne" मा दफाको मूल व्यवस्था, "updafa_summary" मा उपदफाहरूको समग्र सार र "updafa_items" मा प्रत्येक **उपदफा (१), (२), (३)...** तथा **खण्ड (क), (ख)...** को छुट्टाछुट्टै नेपाली सारांश अनिवार्य समावेश गर्नुहोस्।
-५. "key_obligations" मा मुख्य कर्तव्य, हदम्याद वा दण्ड/सजाय बुँदागत राख्नुहोस्।
-६. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टल र Turso मा सिधै Import गर्न सकियोस्।`
+४. प्रत्येक object को "summary_ne" मा ${sectionNoun}को मूल व्यवस्था, "updafa_summary" मा ${subclauseNoun}हरूको समग्र सार र "updafa_items" मा प्रत्येक **${subclauseNoun} (१), (२), (३)...** (तथा खण्ड (क), (ख)...) को छुट्टाछुट्टै नेपाली सारांश अनिवार्य समावेश गर्नुहोस्। केवल (१) मात्र लेखेर (२), (३)... नछोड्नुहोस्!
+५. यदि कुनै ${sectionNoun}मा छुट्टै (१), (२)... ${subclauseNoun} छैन वा अनुसूची हो भने पनि खाली नराखी "updafa_summary": "यस ${sectionNoun}मा छुट्टै ${subclauseNoun} छैन — एकल प्रावधान।" र "updafa_items": [{"label": "मूल प्रावधान", "title": "एकल व्यवस्था", "summaryNepali": "यस प्रावधानको पूरा सार...", "obligations": [...]}] अनिवार्य राख्नुहोस्।
+६. "key_obligations" मा मुख्य कर्तव्य, हदम्याद वा दण्ड/सजाय बुँदागत राख्नुहोस्।
+७. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टल र Turso मा सिधै Import गर्न सकियोस्।`
       : `
 ४. Output केवल valid JSON Array (\`\`\`json ... \`\`\`) मा दिनुहोस् ताकि पोर्टलमा सिधै Import गर्न सकियोस्।`;
 
-    return `मलाई “${docLabel}” PDF दस्तावेजबाट सम्पूर्ण धारा/दफा/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
+    const inventoryLine =
+      docInventory && docInventory.totalDetectedUpdafas > 0
+        ? `\nPDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaDigits(docInventory.totalDetectedUpdafas)} वास्तविक ${subclauseNoun} (${toDevaDigits(docInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्।`
+        : '';
+    const indexedHint =
+      withSummaries && docRows.length > 0
+        ? buildSectionHintBlock(
+            docSummaryStats.pendingUpdafaRows.length > 0
+              ? docSummaryStats.pendingUpdafaRows
+              : docRows,
+            subclauseNoun
+          )
+        : '';
+
+    return `मलाई “${docLabel}” PDF दस्तावेजबाट सम्पूर्ण ${sectionNoun}/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
 
 ${folderLine}
-${sourceLine}
+${sourceLine}${inventoryLine}
 
-महत्वपूर्ण निर्देशन: कागजातको शुरुदेखि अन्त्यसम्मका **सबै** दफा, धारा र अनुसूचीहरू समावेश गर्नुहोस्। बीचमा कुनै पनि खण्ड वा दफा अधुरो नछोड्नुहोस् (यदि लामो छ भने सबै दफाहरू क्रमबद्ध रूपमा पूरा नभएसम्म लेख्नुहोस्)।
+महत्वपूर्ण निर्देशन: कागजातको शुरुदेखि अन्त्यसम्मका **सबै** ${sectionNoun}, अनुसूची र प्रत्येकका **सबै ${subclauseNoun} (१), (२), (३)...** समावेश गर्नुहोस्। बीचमा कुनै पनि खण्ड, ${sectionNoun} वा ${subclauseNoun} अधुरो नछोड्नुहोस्।${indexedHint}
 
-आवश्यक JSON कुञ्जीहरू (प्रत्येक धारा/दफा वा अनुसूचीको लागि १ object):
+आवश्यक JSON कुञ्जीहरू (प्रत्येक ${sectionNoun} वा अनुसूचीको लागि १ object):
 [
   {
-    "section_id": "दफा वा धारा नम्बर (जस्तै: १., २., अनुसूचीमा खाली राख्नुहोस्)",
-    "title_name": "दफा वा धाराको शीर्षक (नेपालीमा)",
+    ${docRows.length > 0 ? `"docId": "सूचीमा दिइएको docId (नभए खाली)",\n    ` : ''}"section_id": "${sectionNoun} नम्बर (जस्तै: १., २., अनुसूचीमा खाली राख्नुहोस्)",
+    "title_name": "${sectionNoun}को शीर्षक (नेपालीमा)",
     "title_page": "पुस्तक/PDF पृष्ठ संख्या (देवनागरी अंकमा, जस्तै: १)",
     "anusuchi_id": "अनुसूची भए मात्र जस्तै: अनुसूची-१, नत्र खाली \"\"",
     "anusuchi_title": "अनुसूचीको शीर्षक (नभए खाली \"\")",
     "anusuchi_print_page": "अनुसूची पृष्ठ संख्या (नभए खाली \"\")",
-    "type": "दफा वा धारा वा नियम वा निर्देशिका वा अनुसूची वा संशोधन"${summaryFields}
+    "type": "${sectionNoun} वा निर्देशिका वा अनुसूची वा संशोधन"${summaryFields}
   }
 ]
 
 नियमहरू:
 १. सबै शीर्षक र अंक सम्भव भएसम्म नेपाली देवनागरीमा (०-९) राख्नुहोस्।
 २. हरेक अनुसूचीलाई छुट्टै object बनाउनुहोस् र type मा "अनुसूची" लेख्नुहोस्।
-३. बीचमा कुनै पनि दफा नछोडी सम्पूर्ण सूची पूरा दिनुहोस्।${summaryRules}${extraLine}`;
+३. बीचमा कुनै पनि ${sectionNoun} वा ${subclauseNoun} नछोडी सम्पूर्ण सूची पूरा दिनुहोस्।${summaryRules}${extraLine}`;
   };
 
   const autoJsonImportPrompt = useMemo(() => {
@@ -131,7 +270,7 @@ ${sourceLine}
     const sourceLine = target.sourceUrl ? `स्रोत लिंक: ${target.sourceUrl}` : '';
     const extraLine = extraNote.trim() ? `\nविशेष निर्देशन: ${extraNote.trim()}` : '';
     return buildJsonWithSubclausePrompt(docLabel, folderLine, sourceLine, extraLine, true);
-  }, [target, extraNote]);
+  }, [target, extraNote, docRows, docInventory, docSummaryStats]);
 
   const generatedPrompt = useMemo(() => {
     if (!target) return '';
@@ -165,22 +304,54 @@ ${sourceLine}
     }
 
     if (preset === 'subclause_summary') {
-      return `मलाई “${docLabel}” कानुनी दस्तावेजको **प्रत्येक दफा/धारा/नियम र तिनका सबै उपदफा (१), (२), (३)... दुवैको** विस्तृत नेपाली सारांश (खण्ड (क), (ख), (ग)..., परन्तुक तथा हदम्याद र दण्ड/सजाय सहित) तयार पारिदिनुहोस्।
+      const isConstitution = /संविधान|संबिधान/i.test(docLabel);
+      const isRule = /नियम|नियमावली/i.test(docLabel);
+      const sectionNoun = isConstitution ? 'धारा' : isRule ? 'नियम' : 'दफा';
+      const subclauseNoun = isConstitution ? 'उपधारा' : isRule ? 'उपनियम' : 'उपदफा';
+      const targetRows =
+        docSummaryStats.pendingUpdafaRows.length > 0 ? docSummaryStats.pendingUpdafaRows : docRows;
+      const hintBlock = buildSectionHintBlock(targetRows, subclauseNoun);
+      const invLine =
+        docInventory && docInventory.totalDetectedUpdafas > 0
+          ? `\nPDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaDigits(docInventory.totalDetectedUpdafas)} वास्तविक ${subclauseNoun} (${toDevaDigits(docInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्।`
+          : '';
+
+      if (targetRows.length > 0) {
+        return `मलाई “${docLabel}” कानुनी दस्तावेजका तल सूचीबद्ध ${toDevaDigits(targetRows.length)} वटै ${sectionNoun}/अनुसूचीहरूका **प्रत्येक ${subclauseNoun} (१), (२), (३)... तथा खण्ड (क), (ख)...** को पूर्ण र शुद्ध नेपाली सारांश तयार गरी Turso मा सिधै Import गर्न मिल्ने निम्न **JSON Array** ढाँचामा मात्र दिनुहोस्:
 
 ${folderLine}
-${sourceLine}
+${sourceLine}${invLine}${hintBlock}
 
-प्रस्तुति ढाँचा (प्रत्येक दफा/धाराको लागि अनिवार्य रूपमा यो ढाँचा पालना गर्नुहोस्):
-- **दफा/धारा नं. र शीर्षक [पृष्ठ नं.]**:
-  - **दफाको मूल व्यवस्था:** (मुख्य सारांश)
-  - **उपदफा (१):** ...
-  - **उपदफा (२):** ... (दस्तावेजमा भएका सबै उपदफा र खण्ड (क), (ख)... क्रमशः नछुटाई लेख्नुहोस्)
-  - **परन्तुक / स्पष्टीकरण:** (भएमा अनिवार्य उल्लेख गर्नुहोस्)
-  - **हदम्याद / दण्ड / शुल्क र जिम्मेवार निकाय:** (भएमा स्पष्ट खुलाउनुहोस्)
+आवश्यक JSON Array ढाँचा (प्रत्येक सूचीबद्ध रेकर्डका लागि १ object — एउटा पनि नछोड्नुहोस्):
+[
+  {
+    "docId": "माथिको सूचीबाट हुबहु docId",
+    "sectionId": "${sectionNoun} वा अनुसूची नं. (जस्तै: १.)",
+    "updafaSummary": "• ${subclauseNoun} (१): ...\n• ${subclauseNoun} (२): ... (छुट्टै ${subclauseNoun} नभए 'यस ${sectionNoun}मा छुट्टै ${subclauseNoun} छैन — एकल प्रावधान।' उल्लेख गर्नुहोस्)",
+    "updafaItems": [
+      {
+        "label": "(१)",
+        "title": "पहिलो ${subclauseNoun}को शीर्षक",
+        "summaryNepali": "पहिलो ${subclauseNoun}को स्पष्ट नेपाली सारांश (र भएमा खण्ड (क), (ख)... समेत)",
+        "obligations": ["मुख्य दायित्व, शर्त वा हदम्याद"]
+      },
+      {
+        "label": "(२)",
+        "title": "दोस्रो ${subclauseNoun}को शीर्षक",
+        "summaryNepali": "दोस्रो ${subclauseNoun}, परन्तुक वा स्पष्टीकरणको विवरण",
+        "obligations": ["दण्ड, शुल्क वा प्रक्रिया"]
+      }
+    ]
+  }
+]
 
-नियम:
-१. दफा र उपदफा दुवैको स्पष्ट सारांश दिनुहोस्; कुनै पनि उपदफा वा खण्ड नछोड्नुहोस्।
-२. सबै दफा, उपदफा र पृष्ठ संख्या नेपाली देवनागरी (०-९) र सरल नेपाली कानुनी भाषामा लेख्नुहोस्।${extraLine}`;
+कडा नियमहरू:
+१. सूचीमा जति वटा ${subclauseNoun} [(१), (२), (३)...] उल्लेख छन् वा PDF मा जति वटा छन् — प्रत्येकको छुट्टाछुट्टै वस्तु "updafaItems" भित्र अनिवार्य लेख्नुहोस्; केवल (१) मात्र लेखेर (२), (३)... कहिल्यै नछोड्नुहोस्।
+२. एकल अनुच्छेद वा अनुसूची भए "updafaSummary": "यस ${sectionNoun}मा छुट्टै ${subclauseNoun} छैन — एकल प्रावधान।" र "updafaItems": [{"label": "मूल प्रावधान", "title": "एकल व्यवस्था", "summaryNepali": "पूर्ण सार...", "obligations": [...]}] राख्नुहोस्।
+३. केवल वैध JSON Array (\`\`\`json ... \`\`\`) मात्र आउटपुट दिनुहोस्।${extraLine}`;
+      }
+
+      return buildJsonWithSubclausePrompt(docLabel, folderLine, sourceLine, extraLine, true);
     }
 
     return `“${docLabel}” कानुनी दस्तावेजको दफा र उपदफा दुवै समेटिएको विस्तृत र सरल नेपाली सारांश तयार पार्नुहोस्।
@@ -194,29 +365,55 @@ ${sourceLine}
 ३. प्रत्येक महत्वपूर्ण दफा/धारा/नियम र तिनका सबै उपदफा (१), (२), (३)... सहितको व्याख्या
 ४. कार्यालय प्रमुख, कर्मचारी वा नागरिकले पालना गर्नुपर्ने समयसीमा र अनिवार्य कर्तव्यहरू
 ५. अनुसूचीहरूको संक्षिप्त विवरण${extraLine}`;
-  }, [target, preset, extraNote, includeSubclauseSummaryInJson]);
+  }, [target, preset, extraNote, includeSubclauseSummaryInJson, docRows, docInventory, docSummaryStats]);
 
   const parsedJsonPreview = useMemo(() => {
     const clean = stripJsonCodeFences(jsonInput);
     if (!clean) {
-      return { valid: false, rows: [] as Array<Partial<LegalRow>>, summaryCount: 0, updafaCount: 0, error: '' };
+      return {
+        valid: false,
+        rows: [] as Array<Partial<LegalRow>>,
+        isSummaryOnlyObject: false,
+        summaryCount: 0,
+        updafaCount: 0,
+        error: '',
+      };
     }
     try {
       const parsed = JSON.parse(clean);
+      const isHubObj =
+        parsed &&
+        !Array.isArray(parsed) &&
+        typeof parsed === 'object' &&
+        (Array.isArray(parsed.dafaSummaries) ||
+          Array.isArray(parsed.dafa_summaries) ||
+          Array.isArray(parsed.updafaSummaries) ||
+          Array.isArray(parsed.updafa_summaries));
+
       const arr = Array.isArray(parsed)
         ? parsed
-        : Array.isArray(parsed?.legalRows)
+        : Array.isArray(parsed?.legalRows) && parsed.legalRows.length > 0
         ? parsed.legalRows
-        : Array.isArray(parsed?.rows)
+        : Array.isArray(parsed?.rows) && parsed.rows.length > 0
         ? parsed.rows
+        : Array.isArray(parsed?.dafaSummaries)
+        ? parsed.dafaSummaries
+        : Array.isArray(parsed?.dafa_summaries)
+        ? parsed.dafa_summaries
+        : Array.isArray(parsed?.updafaSummaries)
+        ? parsed.updafaSummaries
+        : Array.isArray(parsed?.updafa_summaries)
+        ? parsed.updafa_summaries
         : null;
+
       if (!arr || arr.length === 0) {
         return {
           valid: false,
           rows: [],
+          isSummaryOnlyObject: false,
           summaryCount: 0,
           updafaCount: 0,
-          error: 'JSON Array भित्र कम्तीमा १ दफा वा अनुसूची रेकर्ड हुनुपर्छ।',
+          error: 'JSON Array भित्र कम्तीमा १ दफा, उपदफा वा अनुसूची रेकर्ड हुनुपर्छ।',
         };
       }
       const summaryCount = arr.filter(
@@ -226,11 +423,23 @@ ${sourceLine}
       const updafaCount = arr.filter(
         (r: any) =>
           String(r?.updafa_summary || r?.updafaSummary || '').trim().length >= 8 ||
-          (Array.isArray(r?.updafa_items || r?.updafaItems) && (r?.updafa_items || r?.updafaItems).length > 0)
+          (Array.isArray(r?.updafa_items || r?.updafaItems) &&
+            (r?.updafa_items || r?.updafaItems).length > 0)
       ).length;
+      const hasStructuralFields = arr.some(
+        (r: any) =>
+          typeof r?.title_name === 'string' &&
+          r.title_name.trim().length > 0 &&
+          (typeof r?.section_id === 'string' || typeof r?.anusuchi_id === 'string')
+      );
+      const isSummaryOnly =
+        Boolean(isHubObj && !Array.isArray(parsed?.legalRows) && !Array.isArray(parsed?.rows)) ||
+        (docRows.length > 0 && !hasStructuralFields && (summaryCount > 0 || updafaCount > 0));
+
       return {
         valid: true,
         rows: arr as Array<Partial<LegalRow>>,
+        isSummaryOnlyObject: isSummaryOnly,
         summaryCount,
         updafaCount,
         error: '',
@@ -239,12 +448,13 @@ ${sourceLine}
       return {
         valid: false,
         rows: [],
+        isSummaryOnlyObject: false,
         summaryCount: 0,
         updafaCount: 0,
         error: 'अमान्य JSON ढाँचा। बाह्य AI ले दिएको पूरा [...] JSON Array पेस्ट गर्नुहोस्।',
       };
     }
-  }, [jsonInput]);
+  }, [jsonInput, docRows.length]);
 
   if (!isOpen || !target) return null;
 
@@ -263,13 +473,6 @@ ${sourceLine}
       setSaveMessage({ type: 'err', text: 'डेटा सेभ गर्न Owner वा Admin लगइन आवश्यक छ।' });
       return;
     }
-    if (!target.pdfPath || !target.folderId || !target.folderName) {
-      setSaveMessage({
-        type: 'err',
-        text: '१०-स्तम्भ डेटा सेभ गर्न यो PDF पहिले रिपो/फोल्डरमा “रिपोमा तान्नुहोस्” वा “पोर्टलमा सिंक” गरिएको हुनुपर्छ।',
-      });
-      return;
-    }
     if (!parsedJsonPreview.valid || parsedJsonPreview.rows.length === 0) {
       setSaveMessage({
         type: 'err',
@@ -277,10 +480,119 @@ ${sourceLine}
       });
       return;
     }
+    const isSummaryOnlySave = parsedJsonPreview.isSummaryOnlyObject && docRows.length > 0;
+    const resolvedPdfPath = target.pdfPath || docRows[0]?.pdf_path || '';
+    const resolvedFolderId = target.folderId || docRows[0]?.folder_id || '';
+    if (!isSummaryOnlySave && (!resolvedPdfPath || !resolvedFolderId || !target.folderName)) {
+      setSaveMessage({
+        type: 'err',
+        text: '१०-स्तम्भ डेटा सेभ गर्न यो PDF पहिले रिपो/फोल्डरमा “रिपोमा तान्नुहोस्” वा “पोर्टलमा सिंक” गरिएको हुनुपर्छ।',
+      });
+      return;
+    }
 
     setSavingRows(true);
     setSaveMessage(null);
     try {
+      if (parsedJsonPreview.isSummaryOnlyObject && docRows.length > 0) {
+        const itemsToSave: DafaSummaryItem[] = [];
+        for (const rawItem of parsedJsonPreview.rows as any[]) {
+          const rawDocId = String(rawItem?.docId || rawItem?.doc_id || '').trim();
+          const rawSecId = String(rawItem?.sectionId || rawItem?.section_id || '').trim();
+          const rawAnuId = String(rawItem?.anusuchiId || rawItem?.anusuchi_id || '').trim();
+
+          const matchedRow =
+            (rawDocId ? docRows.find(r => buildDafaSummaryDocId(r) === rawDocId) : undefined) ||
+            docRows.find(
+              r =>
+                (rawSecId && r.section_id === rawSecId) ||
+                (rawAnuId && r.anusuchi_id === rawAnuId)
+            );
+
+          const docId = matchedRow ? buildDafaSummaryDocId(matchedRow) : rawDocId;
+          if (!docId) continue;
+
+          const canonKey = matchedRow
+            ? `${canonicalPdfKey(matchedRow.pdf_name || matchedRow.pdf_path)}||${(matchedRow.section_id || '').trim()}||${(matchedRow.anusuchi_id || '').trim()}||${(matchedRow.title_page || '').trim()}`
+            : '';
+          const existingRec = dafaMapById.get(docId) || (canonKey ? dafaMapByCanon.get(canonKey) : undefined);
+
+          const incomingSummary = String(
+            rawItem?.summaryNepali || rawItem?.summary_ne || rawItem?.summary || ''
+          ).trim();
+          const incomingObsSrc = Array.isArray(rawItem?.keyObligations)
+            ? rawItem.keyObligations
+            : Array.isArray(rawItem?.key_obligations)
+            ? rawItem.key_obligations
+            : [];
+          const incomingUpdafaSum = String(
+            rawItem?.updafaSummary || rawItem?.updafa_summary || ''
+          ).trim();
+          const incomingUpdafaItems = Array.isArray(rawItem?.updafaItems)
+            ? rawItem.updafaItems
+            : Array.isArray(rawItem?.updafa_items)
+            ? rawItem.updafa_items
+            : [];
+
+          const sanitized = sanitizeDafaSummaryItem<DafaSummaryItem>({
+            docId,
+            pdfPath: matchedRow?.pdf_path || resolvedPdfPath,
+            pdfName: matchedRow?.pdf_name || target.pdfName,
+            folderId: matchedRow?.folder_id || resolvedFolderId,
+            sectionId: matchedRow?.section_id || rawSecId,
+            titleName: matchedRow?.title_name || String(rawItem?.titleName || rawItem?.title_name || ''),
+            titlePage:
+              matchedRow?.title_page ||
+              matchedRow?.anusuchi_print_page ||
+              String(rawItem?.titlePage || rawItem?.title_page || ''),
+            recordType: matchedRow?.type || String(rawItem?.recordType || rawItem?.type || 'दफा'),
+            anusuchiId: matchedRow?.anusuchi_id || rawAnuId,
+            anusuchiTitle:
+              matchedRow?.anusuchi_title || String(rawItem?.anusuchiTitle || rawItem?.anusuchi_title || ''),
+            summaryNepali: incomingSummary || existingRec?.summaryNepali || '',
+            keyObligations:
+              incomingObsSrc.length > 0
+                ? incomingObsSrc.map((x: any) => String(x || ''))
+                : existingRec?.keyObligations || [],
+            updafaSummary: incomingUpdafaSum || existingRec?.updafaSummary || '',
+            updafaItems:
+              incomingUpdafaItems.length > 0
+                ? incomingUpdafaItems
+                : existingRec?.updafaItems || [],
+            modelUsed: 'external-ai-json',
+          });
+
+          if (!isDirtyOrIncompleteDafaRecord(sanitized) || hasCleanUpdafaSummary(sanitized)) {
+            itemsToSave.push(sanitized);
+          }
+        }
+
+        if (itemsToSave.length === 0) {
+          setSaveMessage({
+            type: 'err',
+            text: 'कुनै पनि वैध दफा वा उपदफा सारांश फेला परेन। कृपया शुद्ध नेपाली युनिकोडमा JSON पेस्ट गर्नुहोस्।',
+          });
+          return;
+        }
+
+        const savedDafas = await saveDafaSummariesAcrossFoldersToTurso({
+          items: itemsToSave,
+          allRows: allRows.length > 0 ? allRows : docRows,
+          existingMap: dafaMapById,
+        });
+        if (onDafasSaved) {
+          onDafasSaved(savedDafas);
+        } else {
+          onRowsSaved(resolvedPdfPath, docRows, undefined, savedDafas);
+        }
+        const updSavedCount = savedDafas.filter(rec => hasCleanUpdafaSummary(rec)).length;
+        setSaveMessage({
+          type: 'ok',
+          text: `सफलतापूर्वक ${toDevaDigits(savedDafas.length)} दफा र ${toDevaDigits(updSavedCount)} उपदफा सारांश Turso मा सेभ गरियो ✅`,
+        });
+        return;
+      }
+
       const idToken = await currentUser.getIdToken();
       const { ok, data } = await safeFetchJson('/api/repo-pdfs/save-rows', {
         method: 'POST',
@@ -289,9 +601,9 @@ ${sourceLine}
           Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
-          pdfPath: target.pdfPath,
+          pdfPath: resolvedPdfPath,
           pdfName: target.pdfName,
-          folderId: target.folderId,
+          folderId: resolvedFolderId,
           folderName: target.folderName,
           subfolderName: target.subfolderName || '',
           mode: importMode,
@@ -305,7 +617,7 @@ ${sourceLine}
       }
 
       onRowsSaved(
-        target.pdfPath,
+        resolvedPdfPath,
         data.pdfRows as LegalRow[],
         data.updatedEntry as ApprovedRepoDocumentEntry | undefined,
         Array.isArray(data.savedDafas) ? (data.savedDafas as StoredDafaSummaryRecord[]) : undefined
@@ -395,6 +707,35 @@ ${sourceLine}
             </p>
           </div>
 
+          {docSummaryStats.totalRows > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span
+                className={`px-2 py-0.5 rounded-md font-bold ${
+                  docSummaryStats.cleanDafas >= docSummaryStats.totalRows
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-indigo-100 text-indigo-800'
+                }`}
+              >
+                दफा: {toDevaDigits(docSummaryStats.cleanDafas)}/{toDevaDigits(docSummaryStats.totalRows)}
+                {docSummaryStats.cleanDafas >= docSummaryStats.totalRows ? ' ✅' : ''}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-md font-bold ${
+                  docSummaryStats.pendingUpdafas === 0
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-purple-100 text-purple-800'
+                }`}
+              >
+                उपदफा: भयो {toDevaDigits(docSummaryStats.cleanUpdafas)} · बाँकी{' '}
+                {toDevaDigits(docSummaryStats.pendingUpdafas)}
+                {docSummaryStats.detectedUpdafas > 0
+                  ? ` (PDF मा ${toDevaDigits(docSummaryStats.detectedUpdafas)} उपदफा)`
+                  : ''}
+                {docSummaryStats.pendingUpdafas === 0 ? ' ✅' : ''}
+              </span>
+            </div>
+          )}
+
           {activeTab === 'prompt' ? (
             <>
               {/* Prompt Type Selector */}
@@ -428,10 +769,10 @@ ${sourceLine}
                 >
                   <div className="font-bold text-xs flex items-center gap-1.5">
                     <ListTree className="w-4 h-4 text-rose-600" />
-                    <span>दफा र उपदफा दुवैको सारांश</span>
+                    <span>उपदफा सारांश मात्र (JSON)</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    प्रत्येक दफा, उपदफा (१)(२)(३), खण्ड (क)(ख) र परन्तुकको विवरण
+                    प्रत्येक (१)(२)(३) उपदफा र खण्ड (क)(ख) सिधै Turso मा Import गर्न
                   </div>
                 </button>
 
@@ -724,7 +1065,9 @@ ${sourceLine}
                           ? `${parsedJsonPreview.summaryCount > 0 ? ', ' : ' ('}${toDevaDigits(parsedJsonPreview.updafaCount)} उपदफा सारांश`
                           : ''}
                         {(parsedJsonPreview.summaryCount > 0 || parsedJsonPreview.updafaCount > 0) ? ' सहित)' : ''}
-                        ।
+                        {parsedJsonPreview.isSummaryOnlyObject
+                          ? ' — Turso मा सारांश मात्र अपडेट हुनेछ।'
+                          : '।'}
                       </span>
                     </>
                   ) : (
@@ -756,7 +1099,11 @@ ${sourceLine}
               <div className="flex justify-end">
                 <button
                   type="button"
-                  disabled={savingRows || !parsedJsonPreview.valid || !target.pdfPath}
+                  disabled={
+                    savingRows ||
+                    !parsedJsonPreview.valid ||
+                    (!target.pdfPath && !(parsedJsonPreview.isSummaryOnlyObject && docRows.length > 0))
+                  }
                   onClick={() => void handleSaveImportedRows()}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 text-white font-bold text-xs cursor-pointer"
                 >
@@ -765,7 +1112,13 @@ ${sourceLine}
                   ) : (
                     <Upload className="w-4 h-4" />
                   )}
-                  <span>{savingRows ? 'सेभ हुँदैछ...' : 'पोर्टल तालिकामा सेभ गर्नुहोस्'}</span>
+                  <span>
+                    {savingRows
+                      ? 'सेभ हुँदैछ...'
+                      : parsedJsonPreview.isSummaryOnlyObject
+                      ? 'उपदफा/दफा सारांश Turso मा सेभ गर्नुहोस्'
+                      : 'पोर्टल तालिकामा सेभ गर्नुहोस्'}
+                  </span>
                 </button>
               </div>
             </>

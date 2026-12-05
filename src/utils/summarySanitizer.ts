@@ -351,14 +351,22 @@ export function sanitizeUpdafaItemsList(
   if (!Array.isArray(items)) return [];
   const cleaned: UpdafaSummaryItem[] = [];
   const seen = new Set<string>();
-  for (const raw of items) {
-    if (!raw || typeof raw !== 'object') continue;
-    const label = sanitizeNepaliSummaryText(String(raw.label || ''))
-      .replace(/[।.\s]+$/g, '')
-      .trim() || String(raw.label || '').trim();
-    const title = raw.title ? sanitizeNepaliSummaryText(String(raw.title)) : undefined;
-    const summaryNepali = sanitizeNepaliSummaryText(String(raw.summaryNepali || ''));
-    const obligations = sanitizeObligationsList(raw.obligations);
+  for (const rawAny of items) {
+    if (!rawAny || typeof rawAny !== 'object') continue;
+    const raw = rawAny as any;
+    const rawLabel = String(raw.label || raw.subclause || raw.updafa || raw.id || '').trim();
+    const label =
+      sanitizeNepaliSummaryText(rawLabel)
+        .replace(/[।.\s]+$/g, '')
+        .trim() || rawLabel;
+    const rawTitle = raw.title || raw.heading || raw.topic;
+    const title = rawTitle ? sanitizeNepaliSummaryText(String(rawTitle)) : undefined;
+    const summaryNepali = sanitizeNepaliSummaryText(
+      String(raw.summaryNepali || raw.summary_ne || raw.summary || raw.text || '')
+    );
+    const obligations = sanitizeObligationsList(
+      raw.obligations || raw.keyObligations || raw.key_obligations
+    );
     if (!summaryNepali || summaryNepali.length < 10) continue;
     const norm = `${label}||${summaryNepali}`.replace(/[।.\s()"'“”]+/g, '');
     if (!norm || seen.has(norm)) continue;
@@ -369,7 +377,7 @@ export function sanitizeUpdafaItemsList(
       summaryNepali,
       ...(obligations.length > 0 ? { obligations } : {}),
     });
-    if (cleaned.length >= 25) break;
+    if (cleaned.length >= 40) break;
   }
   return cleaned;
 }

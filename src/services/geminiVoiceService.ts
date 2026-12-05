@@ -389,18 +389,18 @@ export async function generateSpeechTtsWithGemini(
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'cinematic_venom';
+  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'nepali_documentary';
 
   const voiceName: GeminiMaleVoiceName =
     options?.voiceName && ALLOWED_MALE_TTS_VOICES.includes(options.voiceName)
       ? options.voiceName
-      : voiceStyle === 'nepali_documentary'
-      ? 'Sadaltager'
+      : voiceStyle === 'cinematic_venom'
+      ? 'Algenib'
       : voiceStyle === 'cinematic_hero'
       ? 'Umbriel'
       : voiceStyle === 'nepali_male'
       ? 'Charon'
-      : 'Algenib';
+      : 'Sadaltager';
 
   const defaultStyle =
     voiceStyle === 'nepali_documentary'
