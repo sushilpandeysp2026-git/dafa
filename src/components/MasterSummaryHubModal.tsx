@@ -55,11 +55,17 @@ import {
   isDirtyOrIncompleteDafaRecord,
   isDirtyOrIncompletePdfRecord,
   mirrorRepeatedDocumentSummaries,
+  parseExternalAiJsonWithRecovery,
   sanitizeDafaSummaryItem,
   sanitizePdfSummaryResult,
 } from '../utils/summarySanitizer';
 import { computeSummaryCoverage } from '../utils/summaryCoverage';
 import { matchesNormalizedAllTokens } from '../utils/legalSearch';
+import {
+  computeChunkPageRange,
+  computeSectionRangeLabel,
+  downloadPdfPageRangeSlice,
+} from '../utils/pdfChunkHelper';
 import verifiedRepairsData from '../data/verified_summary_repairs.json';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
@@ -134,7 +140,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
   const [importPromptTarget, setImportPromptTarget] = useState<'both' | 'pdf' | 'dafas' | 'updafa'>('both');
   const [importIncludeSubclauses, setImportIncludeSubclauses] = useState<boolean>(true);
   const [importSkipCachedDafas, setImportSkipCachedDafas] = useState<boolean>(true);
-  const [importBatchChunkIndex, setImportBatchChunkIndex] = useState<number>(-1);
+  const [importChunkSize, setImportChunkSize] = useState<number>(50);
+  const [importBatchChunkIndex, setImportBatchChunkIndex] = useState<number>(0);
+  const [slicingPdfChunk, setSlicingPdfChunk] = useState<boolean>(false);
 
   const [scopeMode, setScopeMode] = useState<'all' | 'folder' | 'doc'>('all');
   const [selectedFolder, setSelectedFolder] = useState<string>('all');
@@ -650,29 +658,62 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     cachedUpdafaByCanonical,
   ]);
 
-  const IMPORT_CHUNK_SIZE = 30;
   const importBatchChunks = useMemo(() => {
-    if (importTargetDafasAll.length <= 35) return [];
-    const chunks: Array<{ index: number; label: string }> = [];
-    for (let i = 0; i < importTargetDafasAll.length; i += IMPORT_CHUNK_SIZE) {
-      const start = i + 1;
-      const end = Math.min(importTargetDafasAll.length, i + IMPORT_CHUNK_SIZE);
+    const size = Math.max(5, importChunkSize);
+    if (importTargetDafasAll.length <= size) return [];
+    const chunks: Array<{
+      index: number;
+      label: string;
+      sectionRange: string;
+      pageRangeLabel: string;
+      minPage: number | null;
+      maxPage: number | null;
+    }> = [];
+    for (let i = 0; i < importTargetDafasAll.length; i += size) {
+      const slice = importTargetDafasAll.slice(i, i + size);
+      const sliceRows = slice.map(s => s.row);
+      const secRange = computeSectionRangeLabel(sliceRows);
+      const pgRange = computeChunkPageRange(sliceRows);
+      const idx = Math.floor(i / size);
+      const numRange = `${toDevaNum(i + 1)}–${toDevaNum(Math.min(importTargetDafasAll.length, i + size))}`;
+      const shortRange = secRange || numRange;
+      const pgSuffix = pgRange.label ? ` · ${pgRange.label}` : '';
       chunks.push({
-        index: Math.floor(i / IMPORT_CHUNK_SIZE),
-        label: `भाग ${toDevaNum(Math.floor(i / IMPORT_CHUNK_SIZE) + 1)} (${toDevaNum(start)}–${toDevaNum(end)})`,
+        index: idx,
+        label: `भाग ${toDevaNum(idx + 1)}: ${shortRange}${pgSuffix}`,
+        sectionRange: shortRange,
+        pageRangeLabel: pgRange.label,
+        minPage: pgRange.minPage,
+        maxPage: pgRange.maxPage,
       });
     }
     return chunks;
-  }, [importTargetDafasAll.length]);
+  }, [importTargetDafasAll, importChunkSize]);
+
+  const effectiveImportChunkIndex = useMemo(() => {
+    if (importBatchChunks.length === 0) return -1;
+    if (importBatchChunkIndex < 0) return -1;
+    return Math.min(importBatchChunkIndex, importBatchChunks.length - 1);
+  }, [importBatchChunkIndex, importBatchChunks.length]);
 
   const importTargetDafas = useMemo(() => {
-    if (importBatchChunkIndex < 0 || importTargetDafasAll.length <= 35) {
+    if (effectiveImportChunkIndex < 0 || importBatchChunks.length === 0) {
       return importTargetDafasAll;
     }
-    const start = importBatchChunkIndex * IMPORT_CHUNK_SIZE;
-    if (start >= importTargetDafasAll.length) return importTargetDafasAll;
-    return importTargetDafasAll.slice(start, start + IMPORT_CHUNK_SIZE);
-  }, [importTargetDafasAll, importBatchChunkIndex]);
+    const size = Math.max(5, importChunkSize);
+    const start = effectiveImportChunkIndex * size;
+    return importTargetDafasAll.slice(start, start + size);
+  }, [importTargetDafasAll, effectiveImportChunkIndex, importBatchChunks.length, importChunkSize]);
+
+  const activeImportChunk = useMemo(() => {
+    if (effectiveImportChunkIndex < 0) return null;
+    return importBatchChunks[effectiveImportChunkIndex] || null;
+  }, [importBatchChunks, effectiveImportChunkIndex]);
+
+  const activeImportChunkPageRange = useMemo(
+    () => computeChunkPageRange(importTargetDafas.map(d => d.row)),
+    [importTargetDafas]
+  );
 
   const importTargetBreakdownLabel = useMemo(() => {
     if (importHasNoIndexedRows) {
@@ -784,8 +825,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       .trim()
       .replace(/\s+/g, '_')
       .replace(/[\\/:*?"<>|]+/g, '');
-    return `${cleanBase || 'कानुनी_कागजात'}_सारांश.json`;
-  }, [selectedImportDoc]);
+    const partSuffix =
+      activeImportChunk && effectiveImportChunkIndex >= 0
+        ? `_भाग${effectiveImportChunkIndex + 1}`
+        : '';
+    return `${cleanBase || 'कानुनी_कागजात'}${partSuffix}_सारांश.json`;
+  }, [selectedImportDoc, activeImportChunk, effectiveImportChunkIndex]);
 
   const generatedExternalPrompt = useMemo(() => {
     if (!selectedImportDoc) return '';
@@ -980,35 +1025,38 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             .map(item => {
               const idLabel = item.anusuchiId || item.sectionId || '-';
               const pageLabel = item.titlePage || '-';
-              const cleanTitle = (item.titleName || item.anusuchiTitle || '')
+              const rawTitle = (item.titleName || item.anusuchiTitle || '')
                 .replace(/\s+/g, ' ')
                 .trim();
+              const cleanTitle = rawTitle.length > 50 ? `${rawTitle.slice(0, 47)}...` : rawTitle;
               const dafaStateTag = item.dafaDone ? 'दफा✓' : 'दफा+उपदफा बाँकी';
               let updafaHint = '';
               if (item.isAnu) {
-                updafaHint = 'अनुसूची विवरण (१ एकल/तालिका)';
+                updafaHint = 'अनुसूची (१)';
               } else if (item.invEntry && item.invEntry.updafaCount > 0) {
-                updafaHint = `${subclauseNoun} ${toDevaNum(item.invEntry.updafaCount)} वटा [${item.invEntry.labels.join(', ')}]`;
+                updafaHint = `${subclauseNoun} ${toDevaNum(item.invEntry.updafaCount)} [${item.invEntry.labels.join(',')}]`;
               } else if (item.invEntry?.source === 'single-clause') {
-                updafaHint = `एकल प्रावधान (० ${subclauseNoun})`;
+                updafaHint = `एकल (० ${subclauseNoun})`;
               } else {
-                updafaHint = `PDF पृष्ठबाट ${subclauseNoun} (१)(२)... यकिन गर्नुहोस्`;
+                updafaHint = `PDF बाट ${subclauseNoun} (१)(२)... यकिन`;
               }
-              return `${item.docId} | ${idLabel} (${item.recordType}) | पृ.${pageLabel} | ${dafaStateTag} | ${updafaHint} | ${cleanTitle}`;
+              return `${item.docId} | ${idLabel} | पृ.${pageLabel} | ${dafaStateTag} | ${updafaHint} | ${cleanTitle}`;
             })
             .join('\n')
         : '(कुनै बाँकी रेकर्ड छैन)';
 
     const inventoryOverviewLine = selectedImportInventory
       ? selectedImportInventory.scanStatus === 'extracted'
-        ? `PDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaNum(totalDetectedInPdf)} वास्तविक ${subclauseNoun} (${toDevaNum(selectedImportInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्${targetDetectedCount > 0 ? ` — यस प्रम्प्टमा ${toDevaNum(targetDetectedCount)} ${subclauseNoun} पूरा गर्नुपर्नेछ` : ''}।`
+        ? `PDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaNum(totalDetectedInPdf)} वास्तविक ${subclauseNoun} (${toDevaNum(selectedImportInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्${targetDetectedCount > 0 ? ` — यस भागमा ${toDevaNum(targetDetectedCount)} ${subclauseNoun} पूरा गर्नुपर्नेछ` : ''}।`
         : `PDF स्क्यान स्थिति: ${selectedImportInventory.scanStatus === 'ocr-needed' ? 'स्क्यान/छवि PDF — प्रत्येक पृष्ठको छवि पढेर वास्तविक (१), (२), (३)... निकाल्नुहोस्' : 'आंशिक स्क्यान — PDF बाट प्रत्येक ' + subclauseNoun + ' जाँची निकाल्नुहोस्'}।`
       : `नोट: PDF पृष्ठ हेरी प्रत्येक ${sectionNoun} भित्रका सबै ${subclauseNoun} (१), (२), (३)... अनिवार्य निकाल्नुहोस्।`;
 
-    const chunkNoteLine =
-      importBatchChunks.length > 0 && importBatchChunkIndex >= 0
-        ? `चयनित खण्ड: ${importBatchChunks[importBatchChunkIndex]?.label || ''} (बाँकी ${toDevaNum(importTargetDafasAll.length)} मध्ये ${totalDafaCountDeva} रेकर्ड)`
-        : '';
+    const chunkNoteLine = activeImportChunk
+      ? `चयनित खण्ड: ${activeImportChunk.label} (बाँकी ${toDevaNum(importTargetDafasAll.length)} मध्ये यही ${totalDafaCountDeva} रेकर्ड मात्र — अघिल्ला/पछिल्ला खण्ड नछुनुहोस्)`
+      : '';
+    const pageRangeGuidance = activeImportChunkPageRange.label
+      ? `लक्षित PDF पृष्ठ दायरा: मुख्य रूपमा ${activeImportChunkPageRange.label} (यदि संलग्न सानो PDF यही खण्डको हो भने सम्पूर्ण संलग्न पृष्ठ पढ्नुहोस्; ठूलो PDF मा पृष्ठ ४४+ नदेखिएमा मात्र स्पष्ट सूचना दिनुहोस्)।`
+      : '';
 
     const lines: string[] = [
       'तपाईं नेपाल कानुन आयोग, मुद्रण विभाग (नेपाल राजपत्र), भूमि व्यवस्थापन तथा अभिलेख विभाग र नापी विभागका आधिकारिक कानुनी दस्तावेजहरूको विशेषज्ञ नेपाली कानुनी विश्लेषक हुनुहुन्छ।',
@@ -1021,6 +1069,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       `PDF Doc ID: ${importDocPdfId}`,
       inventoryOverviewLine,
       ...(chunkNoteLine ? [chunkNoteLine] : []),
+      ...(pageRangeGuidance ? [pageRangeGuidance] : []),
       `आउटपुट फाइल नाम (Downloadable JSON File): ${suggestedImportJsonFilename}`,
       '',
       '=== अनिवार्य नियमहरू (STRICT RULES — पुरै र डाउनलोडयोग्य .json फाइल) ===',
@@ -1029,7 +1078,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       isNewPdfExtraction
         ? `३. नयाँ थपिएको PDF — सम्पूर्ण ${sectionNoun} र ${subclauseNoun} सुरुदेखि अन्त्यसम्म क्रमबद्ध निकाल्नुहोस्: यस संलग्न PDF कागजातलाई सुरुदेखि अन्त्यसम्म पूरै अध्ययन गरी कुनै पनि परिच्छेद, ${sectionNoun}, ${subclauseNoun} वा अनुसूची नछोडी एउटै पूर्ण JSON भित्र निकाल्नुहोस्। बीचमा काटछाँट वा "..." नगर्नुहोस् वा "बाँकी अर्को भागमा" नभनी पुरै एकैपटकमा तयार गर्नुहोस्।`
         : includeDafas
-        ? `३. एउटा पनि रेकर्ड वा ${subclauseNoun} नछोडी पुरै तयार गर्नुहोस्: तल सूचीबद्ध ${importTargetBreakdownLabel} भित्रको एउटा पनि रेकर्ड नछोडी र बीचमा "बाँकी अर्को भागमा" वा "Continue?" नसोधी ${includePdf ? 'PDF सारांश सहित ' : ''}सबै ${totalDafaCountDeva} वटै रेकर्ड एउटै पूर्ण JSON भित्र समेट्नुहोस्।`
+        ? `३. यस भागका सबै ${totalDafaCountDeva}/${totalDafaCountDeva} वटै रेकर्ड नछोडी एकैपटक पूरा गर्नुहोस्: तल सूचीबद्ध ${importTargetBreakdownLabel} भित्रको एउटा पनि रेकर्ड वा ${subclauseNoun} नछोड्नुहोस्। कृपया बीचैमा "अर्को खण्ड पठाऊँ कि?", "Continue?" वा आंशिक उत्तर नदिई ${includePdf ? 'PDF सारांश सहित ' : ''}सबै ${totalDafaCountDeva} वटै रेकर्ड एउटै पूर्ण JSON भित्र समेट्नुहोस्।`
         : '३. भाग-भाग वा संक्षिप्त नगरी सम्पूर्ण PDF कागजातको पूर्ण सारांश एउटै पूर्ण JSON भित्र तयार गर्नुहोस्।',
       isNewPdfExtraction
         ? `४. १०-स्तम्भ तालिका र सारांश दुवै समावेश गर्नुहोस्: JSON मा "pdfSummaries", "dafaSummaries" (प्रत्येक ${sectionNoun} को सारांश र ${subclauseNoun} सहित) र "legalRows" एकैसाथ दिनुहोस् ताकि पोर्टलमा सबै ${sectionNoun} तुरुन्तै इन्डेक्स भई शतप्रतिशत हरियो टिक (✅) लागोस्।`
@@ -1093,8 +1142,8 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     suggestedImportJsonFilename,
     importHasNoIndexedRows,
     selectedImportInventory,
-    importBatchChunks,
-    importBatchChunkIndex,
+    activeImportChunk,
+    activeImportChunkPageRange,
   ]);
 
   const handleBatchImportJson = async () => {
@@ -1110,21 +1159,11 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     setImportingJson(true);
     setImportMessage('JSON जाँच तथा सेनिटाइज गरी Turso मास्टर स्टोरमा सेभ हुँदैछ...');
     try {
-      let cleanedText = externalJsonInput.trim();
-      const fenceMatch = cleanedText.match(/```(?:json)?\s*([\s\S]*?)```/i);
-      if (fenceMatch && fenceMatch[1]) {
-        cleanedText = fenceMatch[1].trim();
-      } else {
-        const firstBrace = cleanedText.search(/[\[{]/);
-        const lastObj = cleanedText.lastIndexOf('}');
-        const lastArr = cleanedText.lastIndexOf(']');
-        const lastEnd = Math.max(lastObj, lastArr);
-        if (firstBrace >= 0 && lastEnd > firstBrace) {
-          cleanedText = cleanedText.slice(firstBrace, lastEnd + 1);
-        }
-      }
-
-      const parsedRaw = JSON.parse(cleanedText);
+      const recovery = parseExternalAiJsonWithRecovery(externalJsonInput);
+      const parsedRaw = recovery.data;
+      const truncationNotice = recovery.recoveredFromTruncation
+        ? ` ⚠️ नोट: JSON बीचमै${recovery.cutoffSectionHint ? ` (${recovery.cutoffSectionHint} नजिक)` : ''} काटिएको थियो, तर पूरा भएका ${toDevaNum(recovery.recoveredCount)} रेकर्ड सुरक्षित निकालियो!`
+        : '';
       let rawPdfs: any[] = [];
       let rawDafas: any[] = [];
 
@@ -1481,7 +1520,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             skippedAlreadySaved > 0
               ? ` • ${toDevaNum(skippedAlreadySaved)} पहिले नै तयार भएकाले छोडियो`
               : ''
-          }${skippedInvalid > 0 ? ` • ${toDevaNum(skippedInvalid)} अमान्य रेकर्ड छाडियो` : ''}`
+          }${skippedInvalid > 0 ? ` • ${toDevaNum(skippedInvalid)} अमान्य रेकर्ड छाडियो` : ''}${truncationNotice}`
         );
         setExternalJsonInput('');
       }
@@ -2973,7 +3012,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               </div>
 
               <p className="text-slate-600 leading-relaxed">
-                अब प्रम्प्टले भाग-भाग नगरी छानिएको <strong>पुरै PDF र सबै बाँकी दफाहरू</strong> को एउटै पूर्ण मास्टर प्रम्प्ट तयार गर्छ र बाह्य AI लाई सिधै <strong>डाउनलोड गर्न मिल्ने <code>.json</code> फाइल</strong> दिन निर्देशन गर्छ। तलबाट फोल्डर र PDF छान्नुहोस्, प्रम्प्ट बाह्य AI मा दिनुहोस्, अनि प्राप्त <code>.json</code> फाइल चरण २ मा अपलोड गरी Turso मा सेभ गर्नुहोस्।
+                लामो PDF (जस्तै संविधान वा मुलुकी संहिता) मा बाह्य AI ले सन्देश वा पृष्ठ सीमा नकाटोस् भनेर प्रम्प्टलाई <strong>५०–५० दफा/रेकर्डका भाग</strong> मा बाँडिएको छ, र प्रत्येक भागको PDF पृष्ठ मात्र अलग <code>.pdf</code> डाउनलोड गर्ने सुविधा पनि छ। चरण २ मा प्रत्येक भागको <code>.json</code> सेभ गर्दा पहिलेका भागहरू सुरक्षित रही क्रमशः Turso मा थपिन्छन्।
               </p>
 
               {/* Folder, PDF & Mode Selectors */}
@@ -2988,7 +3027,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       onChange={e => {
                         const nextFolder = e.target.value;
                         setImportFolder(nextFolder);
-                        setImportBatchChunkIndex(-1);
+                        setImportBatchChunkIndex(0);
                         const folderDocs = uniqueDocs.filter(d => d.folderName === nextFolder);
                         const nextDoc =
                           (importSkipCachedDafas
@@ -3024,7 +3063,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         value={selectedImportDoc?.path || ''}
                         onChange={e => {
                           setImportDocPath(e.target.value);
-                          setImportBatchChunkIndex(-1);
+                          setImportBatchChunkIndex(0);
                         }}
                         className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800"
                       >
@@ -3056,7 +3095,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setImportBatchChunkIndex(-1);
+                          setImportBatchChunkIndex(0);
                           handleJumpToNextPendingImportDoc();
                         }}
                         className="px-2.5 py-2 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-bold whitespace-nowrap cursor-pointer"
@@ -3088,7 +3127,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         type="button"
                         onClick={() => {
                           setImportPromptTarget(opt.id);
-                          setImportBatchChunkIndex(-1);
+                          setImportBatchChunkIndex(0);
                           if (opt.id === 'updafa') setImportIncludeSubclauses(true);
                         }}
                         className={`px-2.5 py-1 rounded-lg font-bold border cursor-pointer ${
@@ -3121,7 +3160,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                         checked={importSkipCachedDafas}
                         onChange={e => {
                           setImportSkipCachedDafas(e.target.checked);
-                          setImportBatchChunkIndex(-1);
+                          setImportBatchChunkIndex(0);
                         }}
                         className="rounded border-slate-300 text-purple-600 focus:ring-purple-500"
                       />
@@ -3130,36 +3169,69 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                   </div>
                 </div>
 
-                {importBatchChunks.length > 0 && importIncludeDafasInPrompt && !importHasNoIndexedRows && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-purple-200/70">
-                    <span className="font-bold text-slate-700 text-[11px]">
-                      लामो PDF खण्ड छनोट (AI टोकन नकाटिन ३०–३० रेकर्ड):
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setImportBatchChunkIndex(-1)}
-                      className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
-                        importBatchChunkIndex === -1
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      सबै बाँकी ({toDevaNum(importTargetDafasAll.length)})
-                    </button>
-                    {importBatchChunks.map(ch => (
-                      <button
-                        key={ch.index}
-                        type="button"
-                        onClick={() => setImportBatchChunkIndex(ch.index)}
-                        className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
-                          importBatchChunkIndex === ch.index
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                        }`}
-                      >
-                        {ch.label}
-                      </button>
-                    ))}
+                {importIncludeDafasInPrompt && !importHasNoIndexedRows && importTargetDafasAll.length > 25 && (
+                  <div className="space-y-2 pt-2 border-t border-purple-200/70">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-700 text-[11px]">
+                        भागको आकार (५०–५० दफा/रेकर्ड सिफारिस गरिन्छ):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[25, 50, 75, 100].map(sz => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => {
+                              setImportChunkSize(sz);
+                              setImportBatchChunkIndex(0);
+                            }}
+                            className={`px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer ${
+                              importChunkSize === sz && effectiveImportChunkIndex >= 0
+                                ? 'bg-purple-700 text-white border-purple-700'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            {toDevaNum(sz)} वटा{sz === 50 ? ' (सिफारिस)' : ''}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setImportBatchChunkIndex(-1)}
+                          className={`px-2 py-0.5 rounded border text-[11px] font-bold cursor-pointer ${
+                            effectiveImportChunkIndex === -1
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                          title="धेरै ठूलो सूची भए बाह्य AI को सन्देश सीमा काटिन सक्छ"
+                        >
+                          सबै ({toDevaNum(importTargetDafasAll.length)})
+                        </button>
+                      </div>
+                    </div>
+
+                    {effectiveImportChunkIndex === -1 && importTargetDafasAll.length > 60 && (
+                      <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 font-semibold">
+                        चेतावनी: एकैपटक {toDevaNum(importTargetDafasAll.length)} वटा रेकर्ड पठाउँदा बाह्य AI को सन्देश सीमा काटिन सक्छ — कृपया माथिबाट ५०–५० वटाको भाग छान्नुहोस्।
+                      </div>
+                    )}
+
+                    {importBatchChunks.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 max-h-28 overflow-y-auto pr-1">
+                        {importBatchChunks.map(ch => (
+                          <button
+                            key={ch.index}
+                            type="button"
+                            onClick={() => setImportBatchChunkIndex(ch.index)}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                              effectiveImportChunkIndex === ch.index
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            {ch.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3206,6 +3278,64 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                     चरण १: तयार गरिएको पूर्ण मास्टर प्रम्प्ट प्रतिलिपि वा डाउनलोड गर्नुहोस्
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
+                    {selectedImportDoc?.path && activeImportChunkPageRange.minPage !== null && (
+                      <button
+                        type="button"
+                        disabled={slicingPdfChunk}
+                        onClick={async () => {
+                          if (!selectedImportDoc?.path) return;
+                          setSlicingPdfChunk(true);
+                          setImportMessage('यो भागका PDF पृष्ठहरू अलग फाइलमा तयार पारिँदैछ...');
+                          try {
+                            const res = await downloadPdfPageRangeSlice({
+                              pdfPath: selectedImportDoc.path,
+                              pdfName: selectedImportDoc.filename,
+                              minPage: activeImportChunkPageRange.minPage,
+                              maxPage: activeImportChunkPageRange.maxPage,
+                              paddingBefore: 2,
+                              paddingAfter: 10,
+                              partLabel:
+                                effectiveImportChunkIndex >= 0
+                                  ? `भाग${effectiveImportChunkIndex + 1}`
+                                  : 'slice',
+                            });
+                            setImportMessage(
+                              `सानो PDF डाउनलोड भयो: ${res.filename} (पृ. ${toDevaNum(res.startPage)}–${toDevaNum(res.endPage)} / कुल ${toDevaNum(res.totalPages)}) — अब यही सानो PDF बाह्य AI मा पठाउनुहोस्!`
+                            );
+                          } catch (err: any) {
+                            setImportMessage(
+                              err?.message || 'PDF पृष्ठ अलग गर्न सकिएन।'
+                            );
+                          } finally {
+                            setSlicingPdfChunk(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 disabled:opacity-50 text-amber-950 border border-amber-300 font-bold cursor-pointer"
+                        title="बाह्य AI ले ठूलो PDF को पछिल्ला पृष्ठ (४४+) नपढ्ने समस्या समाधान गर्न यही भागका पृष्ठ मात्र अलग PDF डाउनलोड गर्नुहोस्"
+                      >
+                        {slicingPdfChunk ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          यो भागको PDF ({activeImportChunkPageRange.label}) डाउनलोड
+                        </span>
+                      </button>
+                    )}
+                    {importBatchChunks.length > 0 && effectiveImportChunkIndex >= 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImportBatchChunkIndex(
+                            (effectiveImportChunkIndex + 1) % importBatchChunks.length
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-bold cursor-pointer"
+                      >
+                        <span>अर्को भाग →</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={!generatedExternalPrompt}

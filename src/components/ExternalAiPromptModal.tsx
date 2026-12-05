@@ -32,9 +32,15 @@ import { buildCanonicalSectionKey, buildDafaSummaryDocId } from '../utils/summar
 import {
   hasCleanUpdafaSummary,
   isDirtyOrIncompleteDafaRecord,
+  parseExternalAiJsonWithRecovery,
   sanitizeDafaSummaryItem,
 } from '../utils/summarySanitizer';
 import { saveDafaSummariesAcrossFoldersToTurso } from '../services/tursoSummaryStore';
+import {
+  computeChunkPageRange,
+  computeSectionRangeLabel,
+  downloadPdfPageRangeSlice,
+} from '../utils/pdfChunkHelper';
 
 type PromptPreset = 'ten_col' | 'amendment_diff' | 'summary_ne' | 'subclause_summary';
 
@@ -87,6 +93,10 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
   const [savingRows, setSavingRows] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [chunkSize, setChunkSize] = useState<number>(50);
+  const [chunkIndex, setChunkIndex] = useState<number>(0);
+  const [slicingPdf, setSlicingPdf] = useState<boolean>(false);
+  const [sliceFeedback, setSliceFeedback] = useState<string>('');
 
   const targetCanonicalKey = useMemo(
     () => (target ? canonicalPdfKey(target.pdfName || target.pdfPath || '') : ''),
@@ -161,22 +171,81 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
     };
   }, [docRows, dafaMapById, dafaMapByCanon, docInventory]);
 
+  const activePoolRows = useMemo(() => {
+    if (docRows.length === 0) return [] as LegalRow[];
+    return docSummaryStats.pendingUpdafaRows.length > 0
+      ? docSummaryStats.pendingUpdafaRows
+      : docRows;
+  }, [docRows, docSummaryStats.pendingUpdafaRows]);
+
+  const promptChunks = useMemo(() => {
+    const size = Math.max(5, chunkSize);
+    if (activePoolRows.length <= size) return [];
+    const list: Array<{
+      index: number;
+      label: string;
+      pageRangeLabel: string;
+      minPage: number | null;
+      maxPage: number | null;
+    }> = [];
+    for (let i = 0; i < activePoolRows.length; i += size) {
+      const slice = activePoolRows.slice(i, i + size);
+      const secRange = computeSectionRangeLabel(slice);
+      const pgRange = computeChunkPageRange(slice);
+      const idx = Math.floor(i / size);
+      const numRange = `${toDevaDigits(i + 1)}–${toDevaDigits(Math.min(activePoolRows.length, i + size))}`;
+      const shortRange = secRange || numRange;
+      const pgSuffix = pgRange.label ? ` · ${pgRange.label}` : '';
+      list.push({
+        index: idx,
+        label: `भाग ${toDevaDigits(idx + 1)}: ${shortRange}${pgSuffix}`,
+        pageRangeLabel: pgRange.label,
+        minPage: pgRange.minPage,
+        maxPage: pgRange.maxPage,
+      });
+    }
+    return list;
+  }, [activePoolRows, chunkSize]);
+
+  const effectiveChunkIndex = useMemo(() => {
+    if (promptChunks.length === 0 || chunkIndex < 0) return -1;
+    return Math.min(chunkIndex, promptChunks.length - 1);
+  }, [promptChunks.length, chunkIndex]);
+
+  const chunkedTargetRows = useMemo(() => {
+    if (effectiveChunkIndex < 0 || promptChunks.length === 0) return activePoolRows;
+    const size = Math.max(5, chunkSize);
+    const start = effectiveChunkIndex * size;
+    return activePoolRows.slice(start, start + size);
+  }, [activePoolRows, effectiveChunkIndex, promptChunks.length, chunkSize]);
+
+  const activeChunkMeta = useMemo(() => {
+    if (effectiveChunkIndex < 0) return null;
+    return promptChunks[effectiveChunkIndex] || null;
+  }, [promptChunks, effectiveChunkIndex]);
+
+  const activeChunkPageRange = useMemo(
+    () => computeChunkPageRange(chunkedTargetRows),
+    [chunkedTargetRows]
+  );
+
   const buildSectionHintBlock = (rowsToList: LegalRow[], subclauseNoun: string) => {
     if (rowsToList.length === 0) return '';
     const lines = rowsToList.map(r => {
       const docId = buildDafaSummaryDocId(r);
       const idLbl = (r.anusuchi_id || r.section_id || '-').trim();
       const pg = (r.title_page || r.anusuchi_print_page || '-').trim();
-      const title = (r.title_name || r.anusuchi_title || '').replace(/\s+/g, ' ').trim();
+      const rawTitle = (r.title_name || r.anusuchi_title || '').replace(/\s+/g, ' ').trim();
+      const title = rawTitle.length > 50 ? `${rawTitle.slice(0, 47)}...` : rawTitle;
       const secKey = buildCanonicalSectionKey(r);
       const invEntry = docInventory?.perSectionCounts?.[secKey];
       const countTag = isAnusuchiRow(r)
-        ? 'अनुसूची विवरण'
+        ? 'अनुसूची (१)'
         : invEntry && invEntry.updafaCount > 0
-        ? `${subclauseNoun} ${toDevaDigits(invEntry.updafaCount)} वटा [${invEntry.labels.join(', ')}]`
+        ? `${subclauseNoun} ${toDevaDigits(invEntry.updafaCount)} [${invEntry.labels.join(',')}]`
         : invEntry?.source === 'single-clause'
-        ? `एकल प्रावधान (० ${subclauseNoun})`
-        : `PDF बाट ${subclauseNoun} (१)(२)... यकिन गर्नुहोस्`;
+        ? `एकल (० ${subclauseNoun})`
+        : `PDF बाट ${subclauseNoun} (१)(२)... यकिन`;
       return `${docId} | ${idLbl} | पृ.${pg} | ${countTag} | ${title}`;
     });
     return `\n\nलक्षित रेकर्ड सूची (${toDevaDigits(rowsToList.length)} वटा — docId | पहिचान | पृष्ठ | ${subclauseNoun} संख्या | शीर्षक):\n${lines.join('\n')}`;
@@ -228,21 +297,21 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
         ? `\nPDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaDigits(docInventory.totalDetectedUpdafas)} वास्तविक ${subclauseNoun} (${toDevaDigits(docInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्।`
         : '';
     const indexedHint =
-      withSummaries && docRows.length > 0
-        ? buildSectionHintBlock(
-            docSummaryStats.pendingUpdafaRows.length > 0
-              ? docSummaryStats.pendingUpdafaRows
-              : docRows,
-            subclauseNoun
-          )
+      withSummaries && chunkedTargetRows.length > 0
+        ? buildSectionHintBlock(chunkedTargetRows, subclauseNoun)
         : '';
+    const chunkInfoLine = activeChunkMeta
+      ? `\nचयनित खण्ड: ${activeChunkMeta.label} (बाँकी ${toDevaDigits(activePoolRows.length)} मध्ये यही ${toDevaDigits(chunkedTargetRows.length)} रेकर्ड मात्र)`
+      : activeChunkPageRange.label
+      ? `\nलक्षित PDF पृष्ठ दायरा: ${activeChunkPageRange.label}`
+      : '';
 
-    return `मलाई “${docLabel}” PDF दस्तावेजबाट सम्पूर्ण ${sectionNoun}/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
+    return `मलाई “${docLabel}” PDF दस्तावेजबाट ${chunkedTargetRows.length > 0 ? `निम्न ${toDevaDigits(chunkedTargetRows.length)} वटा` : 'सम्पूर्ण'} ${sectionNoun}/नियम र अनुसूचीहरूको विवरण शुद्ध नेपाली देवनागरी (Devanagari) मा निकाली निम्न JSON Array ढाँचामा मात्र उत्तर दिनुहोस् (कुनै अतिरिक्त व्याख्या नलेख्नुहोस्):
 
 ${folderLine}
-${sourceLine}${inventoryLine}
+${sourceLine}${inventoryLine}${chunkInfoLine}
 
-महत्वपूर्ण निर्देशन: कागजातको शुरुदेखि अन्त्यसम्मका **सबै** ${sectionNoun}, अनुसूची र प्रत्येकका **सबै ${subclauseNoun} (१), (२), (३)...** समावेश गर्नुहोस्। बीचमा कुनै पनि खण्ड, ${sectionNoun} वा ${subclauseNoun} अधुरो नछोड्नुहोस्।${indexedHint}
+महत्वपूर्ण निर्देशन: सूचीबद्ध **सबै** ${sectionNoun}/अनुसूची र प्रत्येकका **सबै ${subclauseNoun} (१), (२), (३)...** समावेश गर्नुहोस्। बीचमा "अर्को भाग बनाऊँ कि?" नभनी एउटै पूर्ण JSON दिनुहोस्।${indexedHint}
 
 आवश्यक JSON कुञ्जीहरू (प्रत्येक ${sectionNoun} वा अनुसूचीको लागि १ object):
 [
@@ -270,7 +339,16 @@ ${sourceLine}${inventoryLine}
     const sourceLine = target.sourceUrl ? `स्रोत लिंक: ${target.sourceUrl}` : '';
     const extraLine = extraNote.trim() ? `\nविशेष निर्देशन: ${extraNote.trim()}` : '';
     return buildJsonWithSubclausePrompt(docLabel, folderLine, sourceLine, extraLine, true);
-  }, [target, extraNote, docRows, docInventory, docSummaryStats]);
+  }, [
+    target,
+    extraNote,
+    docRows,
+    docInventory,
+    chunkedTargetRows,
+    activePoolRows.length,
+    activeChunkMeta,
+    activeChunkPageRange,
+  ]);
 
   const generatedPrompt = useMemo(() => {
     if (!target) return '';
@@ -308,19 +386,23 @@ ${sourceLine}
       const isRule = /नियम|नियमावली/i.test(docLabel);
       const sectionNoun = isConstitution ? 'धारा' : isRule ? 'नियम' : 'दफा';
       const subclauseNoun = isConstitution ? 'उपधारा' : isRule ? 'उपनियम' : 'उपदफा';
-      const targetRows =
-        docSummaryStats.pendingUpdafaRows.length > 0 ? docSummaryStats.pendingUpdafaRows : docRows;
+      const targetRows = chunkedTargetRows;
       const hintBlock = buildSectionHintBlock(targetRows, subclauseNoun);
       const invLine =
         docInventory && docInventory.totalDetectedUpdafas > 0
           ? `\nPDF स्क्यान (${subclauseNoun} गणना): कुल ${toDevaDigits(docInventory.totalDetectedUpdafas)} वास्तविक ${subclauseNoun} (${toDevaDigits(docInventory.sectionsWithUpdafas)} ${sectionNoun}मा) पत्ता लागेका छन्।`
           : '';
+      const chunkHeaderLine = activeChunkMeta
+        ? `\nचयनित खण्ड: ${activeChunkMeta.label} (बाँकी ${toDevaDigits(activePoolRows.length)} मध्ये यही ${toDevaDigits(targetRows.length)} रेकर्ड मात्र — अघिल्ला/पछिल्ला नछुनुहोस्)`
+        : activeChunkPageRange.label
+        ? `\nलक्षित PDF पृष्ठ दायरा: ${activeChunkPageRange.label}`
+        : '';
 
       if (targetRows.length > 0) {
         return `मलाई “${docLabel}” कानुनी दस्तावेजका तल सूचीबद्ध ${toDevaDigits(targetRows.length)} वटै ${sectionNoun}/अनुसूचीहरूका **प्रत्येक ${subclauseNoun} (१), (२), (३)... तथा खण्ड (क), (ख)...** को पूर्ण र शुद्ध नेपाली सारांश तयार गरी Turso मा सिधै Import गर्न मिल्ने निम्न **JSON Array** ढाँचामा मात्र दिनुहोस्:
 
 ${folderLine}
-${sourceLine}${invLine}${hintBlock}
+${sourceLine}${invLine}${chunkHeaderLine}${hintBlock}
 
 आवश्यक JSON Array ढाँचा (प्रत्येक सूचीबद्ध रेकर्डका लागि १ object — एउटा पनि नछोड्नुहोस्):
 [
@@ -348,7 +430,7 @@ ${sourceLine}${invLine}${hintBlock}
 कडा नियमहरू:
 १. सूचीमा जति वटा ${subclauseNoun} [(१), (२), (३)...] उल्लेख छन् वा PDF मा जति वटा छन् — प्रत्येकको छुट्टाछुट्टै वस्तु "updafaItems" भित्र अनिवार्य लेख्नुहोस्; केवल (१) मात्र लेखेर (२), (३)... कहिल्यै नछोड्नुहोस्।
 २. एकल अनुच्छेद वा अनुसूची भए "updafaSummary": "यस ${sectionNoun}मा छुट्टै ${subclauseNoun} छैन — एकल प्रावधान।" र "updafaItems": [{"label": "मूल प्रावधान", "title": "एकल व्यवस्था", "summaryNepali": "पूर्ण सार...", "obligations": [...]}] राख्नुहोस्।
-३. केवल वैध JSON Array (\`\`\`json ... \`\`\`) मात्र आउटपुट दिनुहोस्।${extraLine}`;
+३. यस भागका सबै ${toDevaDigits(targetRows.length)}/${toDevaDigits(targetRows.length)} वटै वस्तु एउटै पूरा JSON Array (\`\`\`json ... \`\`\`) वा डाउनलोड गर्न मिल्ने \`.json\` फाइलमा दिनुहोस् — बीचमा "अर्को भाग पठाऊँ कि?" भनी नरोक्नुहोस्।${extraLine}`;
       }
 
       return buildJsonWithSubclausePrompt(docLabel, folderLine, sourceLine, extraLine, true);
@@ -365,7 +447,18 @@ ${sourceLine}
 ३. प्रत्येक महत्वपूर्ण दफा/धारा/नियम र तिनका सबै उपदफा (१), (२), (३)... सहितको व्याख्या
 ४. कार्यालय प्रमुख, कर्मचारी वा नागरिकले पालना गर्नुपर्ने समयसीमा र अनिवार्य कर्तव्यहरू
 ५. अनुसूचीहरूको संक्षिप्त विवरण${extraLine}`;
-  }, [target, preset, extraNote, includeSubclauseSummaryInJson, docRows, docInventory, docSummaryStats]);
+  }, [
+    target,
+    preset,
+    extraNote,
+    includeSubclauseSummaryInJson,
+    docRows,
+    docInventory,
+    chunkedTargetRows,
+    activePoolRows.length,
+    activeChunkMeta,
+    activeChunkPageRange,
+  ]);
 
   const parsedJsonPreview = useMemo(() => {
     const clean = stripJsonCodeFences(jsonInput);
@@ -376,11 +469,14 @@ ${sourceLine}
         isSummaryOnlyObject: false,
         summaryCount: 0,
         updafaCount: 0,
+        recoveredFromTruncation: false,
+        cutoffSectionHint: '',
         error: '',
       };
     }
     try {
-      const parsed = JSON.parse(clean);
+      const recovery = parseExternalAiJsonWithRecovery(jsonInput);
+      const parsed = recovery.data;
       const isHubObj =
         parsed &&
         !Array.isArray(parsed) &&
@@ -413,6 +509,8 @@ ${sourceLine}
           isSummaryOnlyObject: false,
           summaryCount: 0,
           updafaCount: 0,
+          recoveredFromTruncation: false,
+          cutoffSectionHint: '',
           error: 'JSON Array भित्र कम्तीमा १ दफा, उपदफा वा अनुसूची रेकर्ड हुनुपर्छ।',
         };
       }
@@ -442,6 +540,8 @@ ${sourceLine}
         isSummaryOnlyObject: isSummaryOnly,
         summaryCount,
         updafaCount,
+        recoveredFromTruncation: recovery.recoveredFromTruncation,
+        cutoffSectionHint: recovery.cutoffSectionHint || '',
         error: '',
       };
     } catch {
@@ -451,7 +551,9 @@ ${sourceLine}
         isSummaryOnlyObject: false,
         summaryCount: 0,
         updafaCount: 0,
-        error: 'अमान्य JSON ढाँचा। बाह्य AI ले दिएको पूरा [...] JSON Array पेस्ट गर्नुहोस्।',
+        recoveredFromTruncation: false,
+        cutoffSectionHint: '',
+        error: 'अमान्य JSON ढाँचा। बाह्य AI ले दिएको पूरा [...] JSON Array वा { dafaSummaries: [...] } पेस्ट गर्नुहोस्।',
       };
     }
   }, [jsonInput, docRows.length]);
@@ -827,6 +929,72 @@ ${sourceLine}
                 </label>
               )}
 
+              {/* Chunking & PDF Page Slice Controls for Large PDFs */}
+              {(preset === 'subclause_summary' || preset === 'ten_col') && activePoolRows.length > 25 && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-indigo-950">
+                      लामो PDF खण्ड (५०–५० दफा/रेकर्ड सिफारिस):
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[25, 50, 75, 100].map(sz => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => {
+                            setChunkSize(sz);
+                            setChunkIndex(0);
+                          }}
+                          className={`px-2 py-0.5 rounded border font-bold cursor-pointer ${
+                            chunkSize === sz && effectiveChunkIndex >= 0
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {toDevaDigits(sz)} वटा{sz === 50 ? ' (सिफारिस)' : ''}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setChunkIndex(-1)}
+                        className={`px-2 py-0.5 rounded border font-bold cursor-pointer ${
+                          effectiveChunkIndex === -1
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        सबै ({toDevaDigits(activePoolRows.length)})
+                      </button>
+                    </div>
+                  </div>
+
+                  {promptChunks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 max-h-24 overflow-y-auto pr-1">
+                      {promptChunks.map(ch => (
+                        <button
+                          key={ch.index}
+                          type="button"
+                          onClick={() => setChunkIndex(ch.index)}
+                          className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                            effectiveChunkIndex === ch.index
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {ch.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {sliceFeedback && (
+                    <div className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      {sliceFeedback}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Custom Admin Instruction */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -843,22 +1011,75 @@ ${sourceLine}
 
               {/* Generated Prompt Box */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-800">
                     तयार Prompt (कपी गरी बाह्य AI मा PDF सहित पेस्ट गर्नुहोस्):
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPrompt()}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                      copied
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-900 hover:bg-slate-800 text-white'
-                    }`}
-                  >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copied ? 'Prompt कपी भयो ✓' : 'Prompt कपी गर्नुहोस्'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(target.pdfPath || docRows[0]?.pdf_path) && activeChunkPageRange.minPage !== null && (
+                      <button
+                        type="button"
+                        disabled={slicingPdf}
+                        onClick={async () => {
+                          const pPath = target.pdfPath || docRows[0]?.pdf_path || '';
+                          if (!pPath) return;
+                          setSlicingPdf(true);
+                          setSliceFeedback('यो भागको सानो PDF तयार पारिँदैछ...');
+                          try {
+                            const res = await downloadPdfPageRangeSlice({
+                              pdfPath: pPath,
+                              pdfName: target.pdfName,
+                              sourceUrl: target.sourceUrl,
+                              minPage: activeChunkPageRange.minPage,
+                              maxPage: activeChunkPageRange.maxPage,
+                              paddingBefore: 2,
+                              paddingAfter: 10,
+                              partLabel:
+                                effectiveChunkIndex >= 0
+                                  ? `भाग${effectiveChunkIndex + 1}`
+                                  : 'slice',
+                            });
+                            setSliceFeedback(
+                              `डाउनलोड भयो: ${res.filename} (पृ. ${toDevaDigits(res.startPage)}–${toDevaDigits(res.endPage)} / कुल ${toDevaDigits(res.totalPages)}) — ठूलो PDF मा पृ. ४४+ नदेखिए यही सानो PDF पठाउनुहोस्।`
+                            );
+                          } catch (err: any) {
+                            setSliceFeedback(err?.message || 'PDF पृष्ठ अलग गर्न सकिएन।');
+                          } finally {
+                            setSlicingPdf(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-bold cursor-pointer"
+                      >
+                        {slicingPdf ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5" />
+                        )}
+                        <span>यो भागको PDF ({activeChunkPageRange.label}) डाउनलोड</span>
+                      </button>
+                    )}
+                    {promptChunks.length > 0 && effectiveChunkIndex >= 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setChunkIndex((effectiveChunkIndex + 1) % promptChunks.length)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold cursor-pointer"
+                      >
+                        <span>अर्को भाग →</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPrompt()}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                        copied
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-900 hover:bg-slate-800 text-white'
+                      }`}
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copied ? 'Prompt कपी भयो ✓' : 'Prompt कपी गर्नुहोस्'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <textarea
@@ -1048,16 +1269,25 @@ ${sourceLine}
                 <div
                   className={`rounded-lg border px-3 py-2 text-xs flex items-center gap-2 ${
                     parsedJsonPreview.valid
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      ? parsedJsonPreview.recoveredFromTruncation
+                        ? 'bg-amber-50 border-amber-300 text-amber-950'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-950'
                       : 'bg-rose-50 border-rose-200 text-rose-900'
                   }`}
                 >
                   {parsedJsonPreview.valid ? (
                     <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          parsedJsonPreview.recoveredFromTruncation
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                        }`}
+                      />
                       <span>
-                        मान्य JSON! कुल{' '}
-                        <strong>{toDevaDigits(parsedJsonPreview.rows.length)}</strong> दफा/अनुसूची पङ्क्ति पहिचान गरियो
+                        {parsedJsonPreview.recoveredFromTruncation ? 'अधुरो JSON बाट सुरक्षित निकालियो! ' : 'मान्य JSON! '}
+                        कुल{' '}
+                        <strong>{toDevaDigits(parsedJsonPreview.rows.length)}</strong> पूरा दफा/अनुसूची पङ्क्ति पहिचान गरियो
                         {parsedJsonPreview.summaryCount > 0
                           ? ` (${toDevaDigits(parsedJsonPreview.summaryCount)} दफा सारांश`
                           : ''}
@@ -1065,7 +1295,9 @@ ${sourceLine}
                           ? `${parsedJsonPreview.summaryCount > 0 ? ', ' : ' ('}${toDevaDigits(parsedJsonPreview.updafaCount)} उपदफा सारांश`
                           : ''}
                         {(parsedJsonPreview.summaryCount > 0 || parsedJsonPreview.updafaCount > 0) ? ' सहित)' : ''}
-                        {parsedJsonPreview.isSummaryOnlyObject
+                        {parsedJsonPreview.recoveredFromTruncation && parsedJsonPreview.cutoffSectionHint
+                          ? ` — ${parsedJsonPreview.cutoffSectionHint} नजिक काटिएको हुनाले अधुरो भाग मात्र छाडियो।`
+                          : parsedJsonPreview.isSummaryOnlyObject
                           ? ' — Turso मा सारांश मात्र अपडेट हुनेछ।'
                           : '।'}
                       </span>

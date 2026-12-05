@@ -717,3 +717,171 @@ export function mirrorRepeatedDocumentSummaries(
   };
 }
 
+export interface ExternalAiJsonRecoveryResult {
+  data: any;
+  recoveredFromTruncation: boolean;
+  recoveredCount: number;
+  cutoffSectionHint?: string;
+}
+
+function stripJsonCodeFencesAndLeadingProse(raw: string): string {
+  const trimmed = raw.trim();
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    return fenceMatch[1].trim();
+  }
+  const openFenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]+)$/i);
+  if (openFenceMatch && openFenceMatch[1]) {
+    return openFenceMatch[1].trim();
+  }
+  const firstBrace = trimmed.search(/[\[{]/);
+  if (firstBrace > 0) {
+    return trimmed.slice(firstBrace).trim();
+  }
+  return trimmed;
+}
+
+function extractBalancedObjectsFromArraySlice(slice: string): {
+  items: any[];
+  lastParsedEnd: number;
+} {
+  const items: any[] = [];
+  let inString = false;
+  let escaped = false;
+  let depth = 0;
+  let objStart = -1;
+  let lastParsedEnd = 0;
+
+  for (let i = 0; i < slice.length; i++) {
+    const ch = slice[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart >= 0) {
+          const objText = slice.slice(objStart, i + 1);
+          try {
+            const parsedObj = JSON.parse(objText.replace(/,\s*([\]}])/g, '$1'));
+            if (parsedObj && typeof parsedObj === 'object') {
+              items.push(parsedObj);
+              lastParsedEnd = i + 1;
+            }
+          } catch {
+            // Skip malformed object
+          }
+          objStart = -1;
+        }
+      }
+    } else if (ch === ']' && depth === 0) {
+      break;
+    }
+  }
+  return { items, lastParsedEnd };
+}
+
+/**
+ * Parses JSON output from external AI models, automatically cleaning markdown fences
+ * and trailing commas, and safely recovering all 100%-complete items if the AI's response
+ * was truncated mid-stream (e.g. cut off partway through an article).
+ */
+export function parseExternalAiJsonWithRecovery(rawText: string): ExternalAiJsonRecoveryResult {
+  const cleaned = stripJsonCodeFencesAndLeadingProse(rawText);
+  if (!cleaned) {
+    throw new Error('खाली JSON डाटा।');
+  }
+
+  // 1. Standard parse
+  try {
+    return {
+      data: JSON.parse(cleaned),
+      recoveredFromTruncation: false,
+      recoveredCount: 0,
+    };
+  } catch {
+    // 2. Retry after removing common trailing commas before ] or }
+    const noTrailingComma = cleaned.replace(/,\s*([\]}])/g, '$1');
+    try {
+      return {
+        data: JSON.parse(noTrailingComma),
+        recoveredFromTruncation: false,
+        recoveredCount: 0,
+      };
+    } catch (origErr: any) {
+      // 3. Recovery from truncated array/object stream
+      const arrayKeyMatch = cleaned.match(
+        /"(dafaSummaries|dafa_summaries|updafaSummaries|updafa_summaries|legalRows|rows)"\s*:\s*\[/
+      );
+      const isTopArray = !arrayKeyMatch && cleaned.startsWith('[');
+      if (!arrayKeyMatch && !isTopArray) {
+        throw origErr;
+      }
+
+      const arrStartIdx = isTopArray
+        ? 0
+        : (arrayKeyMatch!.index || 0) + arrayKeyMatch![0].length - 1;
+      const arrSlice = cleaned.slice(arrStartIdx + 1);
+      const { items, lastParsedEnd } = extractBalancedObjectsFromArraySlice(arrSlice);
+      if (items.length === 0) {
+        throw origErr;
+      }
+
+      const tail = arrSlice.slice(lastParsedEnd);
+      const cutoffSecMatch = tail.match(/"(?:sectionId|section_id|anusuchiId|anusuchi_id)"\s*:\s*"([^"]+)"/);
+      const cutoffSectionHint = cutoffSecMatch?.[1]?.trim();
+
+      if (isTopArray) {
+        return {
+          data: items,
+          recoveredFromTruncation: true,
+          recoveredCount: items.length,
+          cutoffSectionHint,
+        };
+      }
+
+      const headerPart = cleaned.slice(0, arrStartIdx);
+      const pdfName = headerPart.match(/"pdfName"\s*:\s*"([^"]+)"/)?.[1] || '';
+      const pdfPath = headerPart.match(/"pdfPath"\s*:\s*"([^"]+)"/)?.[1] || '';
+      const folderId = headerPart.match(/"folderId"\s*:\s*"([^"]+)"/)?.[1] || '';
+      const folderName = headerPart.match(/"folderName"\s*:\s*"([^"]+)"/)?.[1] || '';
+
+      let pdfSummaries: any[] = [];
+      const pdfKeyMatch = headerPart.match(/"(pdfSummaries|pdf_summaries)"\s*:\s*\[/);
+      if (pdfKeyMatch && pdfKeyMatch.index !== undefined) {
+        const pdfArrSlice = headerPart.slice(pdfKeyMatch.index + pdfKeyMatch[0].length);
+        pdfSummaries = extractBalancedObjectsFromArraySlice(pdfArrSlice).items;
+      }
+
+      const keyName = arrayKeyMatch![1];
+      return {
+        data: {
+          ...(pdfName ? { pdfName } : {}),
+          ...(pdfPath ? { pdfPath } : {}),
+          ...(folderId ? { folderId } : {}),
+          ...(folderName ? { folderName } : {}),
+          ...(pdfSummaries.length > 0 ? { pdfSummaries } : {}),
+          [keyName]: items,
+        },
+        recoveredFromTruncation: true,
+        recoveredCount: items.length,
+        cutoffSectionHint,
+      };
+    }
+  }
+}
