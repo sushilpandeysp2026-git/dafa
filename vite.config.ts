@@ -23,12 +23,12 @@ export default defineConfig(() => {
             if (id.includes('node_modules/pdfjs-dist')) return 'vendor-pdfjs';
             if (id.includes('node_modules/xlsx')) return 'vendor-xlsx';
             if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
-            if (
-              id.includes('src/data/all_rows.json') ||
-              id.includes('src/data/documents_summary.json') ||
-              id.includes('src/data/verified_summary_repairs.json')
-            ) {
-              return 'legal-datasets';
+            if (id.includes('src/data/all_rows.json')) return 'legal-rows-data';
+            if (id.includes('src/data/verified_summary_repairs.json')) {
+              return 'verified-repairs-data';
+            }
+            if (id.includes('src/data/documents_summary.json')) {
+              return 'documents-summary';
             }
             return undefined;
           },

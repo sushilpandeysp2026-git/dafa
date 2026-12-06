@@ -45,7 +45,7 @@ import {
   isDirtyOrIncompletePdfRecord,
   sanitizePdfSummaryResult,
 } from '../utils/summarySanitizer';
-import verifiedRepairsData from '../data/verified_summary_repairs.json';
+import { loadVerifiedRepairsData } from '../utils/lazyLegalDatasets';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
 import {
@@ -174,6 +174,21 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
   const [result, setResult] = useState<PdfSummaryResult | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
+  const [repairedPdfList, setRepairedPdfList] = useState<StoredPdfSummaryRecord[]>([]);
+
+  useEffect(() => {
+    if (!isOpen || repairedPdfList.length > 0) return;
+    let cancelled = false;
+    void loadVerifiedRepairsData()
+      .then(data => {
+        if (!cancelled) setRepairedPdfList(data.pdfSummaries);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, repairedPdfList.length]);
+
   useEffect(() => {
     if (!isOpen) return;
     if (defaultDocPath) {
@@ -204,7 +219,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
     const map = new Map<string, StoredPdfSummaryRecord>();
     const canonMap = new Map<string, StoredPdfSummaryRecord>();
     const combined = [
-      ...((verifiedRepairsData?.pdfSummaries || []) as StoredPdfSummaryRecord[]),
+      ...repairedPdfList,
       ...(cachedPdfSummaries || []),
     ];
     for (const r of combined) {
@@ -219,7 +234,7 @@ export const PdfSummaryModal: React.FC<PdfSummaryModalProps> = ({
       }
     }
     return { repairedPdfMap: map, repairedPdfByCanonical: canonMap };
-  }, [cachedPdfSummaries]);
+  }, [repairedPdfList, cachedPdfSummaries]);
 
   const findMirroredOrRepairedFallback = (): StoredPdfSummaryRecord | undefined => {
     const direct = repairedPdfMap.get(currentDocId);

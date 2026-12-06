@@ -444,21 +444,23 @@ export async function ensureTursoSchema(): Promise<Client> {
         updated_at TEXT NOT NULL
       )`,
     ];
-    for (const stmt of statements) {
-      await client.execute(stmt);
-    }
+    await client.batch(statements, 'write');
     try {
       const colRes = await client.execute(`PRAGMA table_info(dafa_summaries)`);
       const existingCols = new Set(colRes.rows.map(r => String((r as any).name || '')));
+      const alterStmts: InStatement[] = [];
       if (!existingCols.has('updafa_summary')) {
-        await client.execute(
+        alterStmts.push(
           `ALTER TABLE dafa_summaries ADD COLUMN updafa_summary TEXT NOT NULL DEFAULT ''`
         );
       }
       if (!existingCols.has('updafa_items_json')) {
-        await client.execute(
+        alterStmts.push(
           `ALTER TABLE dafa_summaries ADD COLUMN updafa_items_json TEXT NOT NULL DEFAULT '[]'`
         );
+      }
+      if (alterStmts.length > 0) {
+        await client.batch(alterStmts, 'write');
       }
     } catch {
       // Ignore if column already exists concurrently
@@ -471,6 +473,23 @@ export async function ensureTursoSchema(): Promise<Client> {
 
   await schemaInitPromise;
   return client;
+}
+
+async function runTursoRead<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+  const client = schemaInitialized ? getTursoClient() : getTursoClient();
+  try {
+    return await fn(client);
+  } catch (err: any) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (
+      !schemaInitialized &&
+      (msg.includes('no such table') || msg.includes('no such column'))
+    ) {
+      const initializedClient = await ensureTursoSchema();
+      return await fn(initializedClient);
+    }
+    throw err;
+  }
 }
 
 function clampStr(val: unknown, maxLen: number): string {
@@ -1060,7 +1079,7 @@ function rowToPdfMetadata(row: Record<string, any>): TursoPdfMetadataRecord {
 }
 
 async function readSummariesFallbackFromGitHub(options: {
-  type: 'all' | 'pdf' | 'dafa' | 'metadata';
+  type: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata';
   docId?: string;
   pdfPath?: string;
   tursoConfigured: boolean;
@@ -1073,13 +1092,17 @@ async function readSummariesFallbackFromGitHub(options: {
   pdfMetadata: TursoPdfMetadataRecord[];
 }> {
   const { type, docId, pdfPath, tursoConfigured } = options;
+  const needSummariesJson = type !== 'metadata';
+  const needPdfsJson = type === 'all' || type === 'core' || type === 'metadata';
   const [summariesFallback, pdfsFallback] = await Promise.all([
-    readFallbackJsonFromGitHubOrLocal<{
-      pdfSummaries?: StoredPdfSummaryRecord[];
-      dafaSummaries?: StoredDafaSummaryRecord[];
-      pdfMetadata?: TursoPdfMetadataRecord[];
-    }>('data/summaries.json'),
-    type === 'all' || type === 'metadata'
+    needSummariesJson
+      ? readFallbackJsonFromGitHubOrLocal<{
+          pdfSummaries?: StoredPdfSummaryRecord[];
+          dafaSummaries?: StoredDafaSummaryRecord[];
+          pdfMetadata?: TursoPdfMetadataRecord[];
+        }>('data/summaries.json')
+      : Promise.resolve(null),
+    needPdfsJson
       ? readFallbackJsonFromGitHubOrLocal<{
           pdfs?: TursoPdfMetadataRecord[];
         }>('data/pdfs.json')
@@ -1105,18 +1128,22 @@ async function readSummariesFallbackFromGitHub(options: {
     metas = metas.filter(m => m.path === pdfPath);
   }
 
+  const includePdf = type === 'all' || type === 'core' || type === 'pdf';
+  const includeDafa = type === 'all' || type === 'dafa';
+  const includeMetadata = type === 'all' || type === 'core' || type === 'metadata';
+
   return {
     tursoConfigured,
     source: 'github',
     fallbackUsed: true,
-    pdfSummaries: type === 'dafa' || type === 'metadata' ? [] : pdfs,
-    dafaSummaries: type === 'pdf' || type === 'metadata' ? [] : dafas,
-    pdfMetadata: type === 'pdf' || type === 'dafa' ? [] : metas,
+    pdfSummaries: includePdf ? pdfs : [],
+    dafaSummaries: includeDafa ? dafas : [],
+    pdfMetadata: includeMetadata ? metas : [],
   };
 }
 
 export async function readAllSummariesFromTurso(options?: {
-  type?: 'all' | 'pdf' | 'dafa' | 'metadata';
+  type?: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata';
   docId?: string;
   pdfPath?: string;
 }): Promise<{
@@ -1141,50 +1168,60 @@ export async function readAllSummariesFromTurso(options?: {
   }
 
   try {
-    const client = await ensureTursoSchema();
-    let pdfSummaries: StoredPdfSummaryRecord[] = [];
-    let dafaSummaries: StoredDafaSummaryRecord[] = [];
-    let pdfMetadata: TursoPdfMetadataRecord[] = [];
+    const needPdf = type === 'all' || type === 'core' || type === 'pdf';
+    const needDafa = type === 'all' || type === 'dafa';
+    const needMetadata = type === 'all' || type === 'core' || type === 'metadata';
 
-    if (type === 'all' || type === 'pdf') {
-      const rs = docId
-        ? await client.execute({
-            sql: `SELECT * FROM pdf_summaries WHERE doc_id = ? LIMIT 1`,
-            args: [docId],
-          })
-        : pdfPath
-          ? await client.execute({
-              sql: `SELECT * FROM pdf_summaries WHERE pdf_path = ?`,
-              args: [pdfPath],
-            })
-          : await client.execute(`SELECT * FROM pdf_summaries WHERE is_public = 1`);
-      pdfSummaries = rs.rows.map(r => rowToStoredPdfSummary(r as Record<string, any>));
-    }
+    const { pdfSummaries, dafaSummaries, pdfMetadata } = await runTursoRead(async client => {
+      const [pdfRowsRes, dafaRowsRes, metaRowsRes] = await Promise.all([
+        needPdf
+          ? docId
+            ? client.execute({
+                sql: `SELECT * FROM pdf_summaries WHERE doc_id = ? LIMIT 1`,
+                args: [docId],
+              })
+            : pdfPath
+              ? client.execute({
+                  sql: `SELECT * FROM pdf_summaries WHERE pdf_path = ?`,
+                  args: [pdfPath],
+                })
+              : client.execute(`SELECT * FROM pdf_summaries WHERE is_public = 1`)
+          : Promise.resolve(null),
+        needDafa
+          ? docId
+            ? client.execute({
+                sql: `SELECT * FROM dafa_summaries WHERE doc_id = ? LIMIT 1`,
+                args: [docId],
+              })
+            : pdfPath
+              ? client.execute({
+                  sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ?`,
+                  args: [pdfPath],
+                })
+              : client.execute(`SELECT * FROM dafa_summaries WHERE is_public = 1`)
+          : Promise.resolve(null),
+        needMetadata
+          ? pdfPath
+            ? client.execute({
+                sql: `SELECT * FROM pdf_metadata WHERE path = ? LIMIT 1`,
+                args: [pdfPath],
+              })
+            : client.execute(`SELECT * FROM pdf_metadata`)
+          : Promise.resolve(null),
+      ]);
 
-    if (type === 'all' || type === 'dafa') {
-      const rs = docId
-        ? await client.execute({
-            sql: `SELECT * FROM dafa_summaries WHERE doc_id = ? LIMIT 1`,
-            args: [docId],
-          })
-        : pdfPath
-          ? await client.execute({
-              sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ?`,
-              args: [pdfPath],
-            })
-          : await client.execute(`SELECT * FROM dafa_summaries WHERE is_public = 1`);
-      dafaSummaries = rs.rows.map(r => rowToStoredDafaSummary(r as Record<string, any>));
-    }
-
-    if (type === 'all' || type === 'metadata') {
-      const rs = pdfPath
-        ? await client.execute({
-            sql: `SELECT * FROM pdf_metadata WHERE path = ? LIMIT 1`,
-            args: [pdfPath],
-          })
-        : await client.execute(`SELECT * FROM pdf_metadata`);
-      pdfMetadata = rs.rows.map(r => rowToPdfMetadata(r as Record<string, any>));
-    }
+      return {
+        pdfSummaries: pdfRowsRes
+          ? pdfRowsRes.rows.map(r => rowToStoredPdfSummary(r as Record<string, any>))
+          : [],
+        dafaSummaries: dafaRowsRes
+          ? dafaRowsRes.rows.map(r => rowToStoredDafaSummary(r as Record<string, any>))
+          : [],
+        pdfMetadata: metaRowsRes
+          ? metaRowsRes.rows.map(r => rowToPdfMetadata(r as Record<string, any>))
+          : [],
+      };
+    });
 
     return {
       tursoConfigured: true,
@@ -2108,8 +2145,7 @@ export async function readUpdafaInventoryFromTurso(): Promise<{
 }> {
   if (isTursoConfigured()) {
     try {
-      const client = await ensureTursoSchema();
-      const rs = await client.execute(`SELECT * FROM updafa_inventory`);
+      const rs = await runTursoRead(client => client.execute(`SELECT * FROM updafa_inventory`));
       const records = rs.rows.map(r => rowToUpdafaInventoryRecord(r as Record<string, any>));
       if (records.length > 0) {
         return { tursoConfigured: true, source: 'turso', records };

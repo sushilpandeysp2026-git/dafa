@@ -8,8 +8,10 @@ export default async function handler(req: any, res: any) {
 
   try {
     const rawType = String(req?.query?.type || 'all').trim();
-    const type: 'all' | 'pdf' | 'dafa' | 'metadata' =
-      rawType === 'pdf' || rawType === 'dafa' || rawType === 'metadata' ? rawType : 'all';
+    const type: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata' =
+      rawType === 'core' || rawType === 'pdf' || rawType === 'dafa' || rawType === 'metadata'
+        ? rawType
+        : 'all';
     const docId = req?.query?.docId ? String(req.query.docId) : undefined;
     const pdfPath = req?.query?.pdfPath ? String(req.query.pdfPath) : undefined;
     const fresh = String(req?.query?.fresh || '') === '1';
@@ -19,7 +21,7 @@ export default async function handler(req: any, res: any) {
     } else {
       res.setHeader(
         'Cache-Control',
-        'public, max-age=60, s-maxage=120, stale-while-revalidate=300'
+        'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400'
       );
     }
 

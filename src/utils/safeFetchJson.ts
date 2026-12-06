@@ -33,10 +33,20 @@ export async function safeFetchJson<T = any>(
     const rawText = await res.text();
     const trimmed = rawText.trim();
 
+    const isPermanentClientError =
+      res.status === 400 ||
+      res.status === 401 ||
+      res.status === 403 ||
+      res.status === 404 ||
+      res.status === 405;
+
     if (!trimmed) {
-      if (attempt < maxAttempts) {
+      if (attempt < maxAttempts && !isPermanentClientError) {
         await new Promise(r => setTimeout(r, attempt * 1000));
         continue;
+      }
+      if (isPermanentClientError) {
+        return { ok: false, status: res.status, data: {} as T };
       }
       throw new Error(
         `सर्भरबाट खाली जवाफ आयो (HTTP ${res.status})। कृपया केही क्षणपछि पुनः प्रयास गर्नुहोस्।`
@@ -44,9 +54,12 @@ export async function safeFetchJson<T = any>(
     }
 
     if (trimmed.startsWith('<') || trimmed.toLowerCase().startsWith('<!doctype')) {
-      if (attempt < maxAttempts && (res.status === 200 || res.status >= 500)) {
+      if (attempt < maxAttempts && !isPermanentClientError && (res.status === 200 || res.status >= 500)) {
         await new Promise(r => setTimeout(r, attempt * 1200));
         continue;
+      }
+      if (res.status === 404 || res.status === 405) {
+        return { ok: false, status: res.status, data: {} as T };
       }
       if (res.status === 504 || res.status === 502 || res.status === 503) {
         throw new Error(
@@ -62,6 +75,9 @@ export async function safeFetchJson<T = any>(
       const data = JSON.parse(trimmed) as T;
       return { ok: res.ok, status: res.status, data };
     } catch {
+      if (res.status === 404 || res.status === 405) {
+        return { ok: false, status: res.status, data: {} as T };
+      }
       throw new Error(
         `सर्भरबाट अमान्य JSON प्राप्त भयो (HTTP ${res.status}): ${trimmed.slice(0, 140)}`
       );

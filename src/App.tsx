@@ -124,10 +124,11 @@ import {
   canonicalFilenameKey,
 } from './utils/githubSyncStorage';
 
-// Pre-compiled verified datasets for sushilpandeysp2026-git/Dafa
-import allRowsData from './data/all_rows.json';
+// Lightweight 72 KB document index for instant first paint; large datasets hydrate asynchronously
 import documentsSummaryData from './data/documents_summary.json';
-import verifiedRepairsData from './data/verified_summary_repairs.json';
+import { loadAllRowsData, loadVerifiedRepairsData } from './utils/lazyLegalDatasets';
+
+let repoSubmissionsEndpointsMissing = false;
 
 import {
   BookOpen,
@@ -234,7 +235,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
 ];
 
 export default function App() {
-  const baseRows: LegalRow[] = allRowsData as LegalRow[];
+  const [baseRows, setBaseRows] = useState<LegalRow[]>([]);
   const baseDocuments: DocumentSummary[] = documentsSummaryData as DocumentSummary[];
   const [approvedUploads, setApprovedUploads] = useState<ApprovedRepoDocumentEntry[]>([]);
   const [removedPaths, setRemovedPaths] = useState<string[]>([]);
@@ -310,14 +311,19 @@ export default function App() {
     [githubDiffs, approvedUploads, documents]
   );
 
-  const totalSectionCount = useMemo(
-    () => allRows.filter(r => !isAnusuchiRow(r) && !!r.section_id).length,
-    [allRows]
-  );
-  const totalScheduleCount = useMemo(
-    () => allRows.filter(r => isAnusuchiRow(r)).length,
-    [allRows]
-  );
+  const totalSectionCount = useMemo(() => {
+    if (allRows.length > 0) {
+      return allRows.filter(r => !isAnusuchiRow(r) && !!r.section_id).length;
+    }
+    return documents.reduce((sum, d) => sum + (Number(d.totalSections) || 0), 0);
+  }, [allRows, documents]);
+
+  const totalScheduleCount = useMemo(() => {
+    if (allRows.length > 0) {
+      return allRows.filter(r => isAnusuchiRow(r)).length;
+    }
+    return documents.reduce((sum, d) => sum + (Number(d.totalSchedules) || 0), 0);
+  }, [allRows, documents]);
 
   // Navigation tab state - serial order default 'folder-1'
   const [activeTab, setActiveTab] = useState<string>('folder-1');
@@ -403,14 +409,31 @@ export default function App() {
     activeModalRow,
     onCloseModalRow: () => setActiveModalRow(null),
   });
-  const repairedPdfs = useMemo(
-    () => (verifiedRepairsData?.pdfSummaries || []) as StoredPdfSummaryRecord[],
-    []
-  );
-  const repairedDafas = useMemo(
-    () => (verifiedRepairsData?.dafaSummaries || []) as StoredDafaSummaryRecord[],
-    []
-  );
+  const [repairedPdfs, setRepairedPdfs] = useState<StoredPdfSummaryRecord[]>([]);
+  const [repairedDafas, setRepairedDafas] = useState<StoredDafaSummaryRecord[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void loadAllRowsData()
+        .then(rows => {
+          if (!cancelled) setBaseRows(rows);
+        })
+        .catch(() => null);
+      void loadVerifiedRepairsData()
+        .then(repairs => {
+          if (!cancelled) {
+            setRepairedPdfs(repairs.pdfSummaries);
+            setRepairedDafas(repairs.dafaSummaries);
+          }
+        })
+        .catch(() => null);
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const [rawFirestorePdfSummaries, setRawFirestorePdfSummaries] = useState<StoredPdfSummaryRecord[]>([]);
   const [rawFirestoreDafaSummaries, setRawFirestoreDafaSummaries] = useState<StoredDafaSummaryRecord[]>([]);
@@ -466,20 +489,26 @@ export default function App() {
 
   const refreshMasterStore = useCallback(async (forceRefresh: boolean = false) => {
     try {
-      const [pdfs, dafas, inventory] = await Promise.all([
-        listAllCachedPdfSummaries({
-          forceRefresh,
-          onBackgroundUpdate: updatedPdfs => setRawFirestorePdfSummaries(updatedPdfs),
-        }),
-        listAllCachedDafaSummaries({
-          forceRefresh,
-          onBackgroundUpdate: updatedDafas => setRawFirestoreDafaSummaries(updatedDafas),
-        }),
-        listCachedUpdafaInventory({ forceRefresh }),
-      ]);
-      setRawFirestorePdfSummaries(pdfs);
-      setRawFirestoreDafaSummaries(dafas);
-      setUpdafaInventory(inventory);
+      const pdfPromise = listAllCachedPdfSummaries({
+        forceRefresh,
+        onBackgroundUpdate: updatedPdfs => setRawFirestorePdfSummaries(updatedPdfs),
+      }).then(pdfs => {
+        setRawFirestorePdfSummaries(pdfs);
+        return pdfs;
+      });
+      const dafaPromise = listAllCachedDafaSummaries({
+        forceRefresh,
+        onBackgroundUpdate: updatedDafas => setRawFirestoreDafaSummaries(updatedDafas),
+      }).then(dafas => {
+        setRawFirestoreDafaSummaries(dafas);
+        return dafas;
+      });
+      const invPromise = listCachedUpdafaInventory({ forceRefresh }).then(inventory => {
+        setUpdafaInventory(inventory);
+        return inventory;
+      });
+
+      const [pdfs, dafas] = await Promise.all([pdfPromise, dafaPromise, invPromise]);
       return { pdfsCount: pdfs.length, dafasCount: dafas.length };
     } catch {
       // Gracefully ignore offline/initial transient read failures
@@ -533,6 +562,7 @@ export default function App() {
 
   const refreshSubmissionsAndApproved = useCallback(
     async (userOverride?: User | null, _adminOverride?: boolean) => {
+      if (repoSubmissionsEndpointsMissing) return;
       const targetUser = userOverride !== undefined ? userOverride : currentUser;
       try {
         const [repoStateSettled, approvedSettled] = await Promise.allSettled([
@@ -548,6 +578,11 @@ export default function App() {
           approvedSettled.status === 'fulfilled'
             ? approvedSettled.value
             : { ok: false, status: 0, data: null };
+
+        if (repoStateResp.status === 404 && approvedResp.status === 404) {
+          repoSubmissionsEndpointsMissing = true;
+          return;
+        }
 
         if (repoStateResp.ok && repoStateResp.data?.success) {
           if (Array.isArray(repoStateResp.data.approvedUploads)) {

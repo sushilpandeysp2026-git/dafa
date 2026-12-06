@@ -12,7 +12,7 @@ export default async function handler(req: any, res: any) {
       const fresh = String(req?.query?.fresh || '') === '1';
       res.setHeader(
         'Cache-Control',
-        fresh ? 'no-store' : 'public, max-age=60, s-maxage=120, stale-while-revalidate=300'
+        fresh ? 'no-store' : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400'
       );
       const data = await readUpdafaInventoryFromTurso();
       const totalDetectedUpdafas = data.records.reduce(

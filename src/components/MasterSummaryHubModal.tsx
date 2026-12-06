@@ -66,7 +66,7 @@ import {
   computeSectionRangeLabel,
   downloadPdfPageRangeSlice,
 } from '../utils/pdfChunkHelper';
-import verifiedRepairsData from '../data/verified_summary_repairs.json';
+import { loadVerifiedRepairsData } from '../utils/lazyLegalDatasets';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
 
@@ -1532,9 +1532,32 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     }
   };
 
+  const [repairedSeedData, setRepairedSeedData] = useState<{
+    pdfSummaries: StoredPdfSummaryRecord[];
+    dafaSummaries: StoredDafaSummaryRecord[];
+  }>({ pdfSummaries: [], dafaSummaries: [] });
+
+  useEffect(() => {
+    if (
+      !isOpen ||
+      (repairedSeedData.pdfSummaries.length > 0 && repairedSeedData.dafaSummaries.length > 0)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void loadVerifiedRepairsData()
+      .then(data => {
+        if (!cancelled) setRepairedSeedData(data);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, repairedSeedData.pdfSummaries.length, repairedSeedData.dafaSummaries.length]);
+
   const pendingFirestoreSync = useMemo(() => {
-    const repairedPdfs = (verifiedRepairsData?.pdfSummaries || []) as StoredPdfSummaryRecord[];
-    const repairedDafas = (verifiedRepairsData?.dafaSummaries || []) as StoredDafaSummaryRecord[];
+    const repairedPdfs = repairedSeedData.pdfSummaries;
+    const repairedDafas = repairedSeedData.dafaSummaries;
     const mirroredWithFirestore = mirrorRepeatedDocumentSummaries(
       documents,
       allRows,
@@ -1554,6 +1577,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     rawFirestoreDafaSummaries,
     cachedPdfSummaries,
     cachedDafaSummaries,
+    repairedSeedData,
   ]);
 
   const uniqueCachedPdfDocsCount = useMemo(() => {
