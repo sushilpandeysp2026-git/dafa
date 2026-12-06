@@ -3,6 +3,7 @@ import type {
   PdfSummaryLanguage,
   PdfSummaryMode,
 } from '../types.js';
+import { canonicalPdfKey } from './urlUtils.js';
 
 function stableHash64(input: string): string {
   let h1 = 0x811c9dc5;
@@ -71,15 +72,8 @@ export function normalizeSectionLookupKey(raw: string | undefined | null): strin
   return isAnusuchi ? `anu_${stripped}` : stripped;
 }
 
-function canonicalPdfSlugForLookup(nameOrPath: string | undefined | null): string {
-  return String(nameOrPath || '')
-    .split('/')
-    .pop()!
-    .replace(/\.pdf$/i, '')
-    .normalize('NFC')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+export function canonicalPdfSlugForLookup(nameOrPath: string | undefined | null): string {
+  return canonicalPdfKey(nameOrPath || '');
 }
 
 function hasRecordUpdafaQuick(rec: { updafaSummary?: string; updafaItems?: unknown[] } | undefined | null): boolean {
@@ -100,6 +94,7 @@ export interface CanonicalDafaLookupIndex<T extends {
   updafaItems?: unknown[];
 }> {
   exactMap: Map<string, T>;
+  secOnlyMap: Map<string, T>;
   normMap: Map<string, T>;
 }
 
@@ -115,16 +110,27 @@ export function buildCanonicalDafaLookupIndex<T extends {
   updafaItems?: unknown[];
 }>(records: Iterable<T>): CanonicalDafaLookupIndex<T> {
   const exactMap = new Map<string, T>();
+  const secOnlyMap = new Map<string, T>();
   const normMap = new Map<string, T>();
   for (const rec of records) {
     if (!rec) continue;
     const pdfKey = canonicalPdfSlugForLookup(rec.pdfName || rec.pdfPath);
     if (!pdfKey) continue;
 
-    const exactKey = `${pdfKey}||${(rec.sectionId || '').trim()}||${(rec.anusuchiId || '').trim()}||${(rec.titlePage || '').trim()}`;
+    const secStr = (rec.sectionId || '').trim();
+    const anuStr = (rec.anusuchiId || '').trim();
+    const pageStr = (rec.titlePage || '').trim();
+
+    const exactKey = `${pdfKey}||${secStr}||${anuStr}||${pageStr}`;
     const prevExact = exactMap.get(exactKey);
     if (!prevExact || (!hasRecordUpdafaQuick(prevExact) && hasRecordUpdafaQuick(rec))) {
       exactMap.set(exactKey, rec);
+    }
+
+    const secOnlyKey = `${pdfKey}||${secStr}||${anuStr}`;
+    const prevSecOnly = secOnlyMap.get(secOnlyKey);
+    if (!prevSecOnly || (!hasRecordUpdafaQuick(prevSecOnly) && hasRecordUpdafaQuick(rec))) {
+      secOnlyMap.set(secOnlyKey, rec);
     }
 
     const secNorm = normalizeSectionLookupKey(rec.sectionId || rec.titleName);
@@ -135,7 +141,7 @@ export function buildCanonicalDafaLookupIndex<T extends {
       normMap.set(normKey, rec);
     }
   }
-  return { exactMap, normMap };
+  return { exactMap, secOnlyMap, normMap };
 }
 
 export function findBestDafaRecordForRow<T extends {
@@ -165,8 +171,15 @@ export function findBestDafaRecordForRow<T extends {
   const pdfKey = canonicalPdfSlugForLookup(row.pdf_name || row.pdf_path);
   if (!pdfKey) return direct;
 
-  const exactKey = `${pdfKey}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
+  const secStr = (row.section_id || '').trim();
+  const anuStr = (row.anusuchi_id || '').trim();
+  const pageStr = (row.title_page || row.anusuchi_print_page || '').trim();
+
+  const exactKey = `${pdfKey}||${secStr}||${anuStr}||${pageStr}`;
   const exactMatch = canonicalIndex.exactMap.get(exactKey);
+
+  const secOnlyKey = `${pdfKey}||${secStr}||${anuStr}`;
+  const secMatch = canonicalIndex.secOnlyMap.get(secOnlyKey);
 
   const normKey = `${pdfKey}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${normalizeSectionLookupKey(row.anusuchi_id)}`;
   const normMatch = canonicalIndex.normMap.get(normKey);
@@ -174,9 +187,11 @@ export function findBestDafaRecordForRow<T extends {
   const fallback =
     exactMatch && hasRecordUpdafaQuick(exactMatch)
       ? exactMatch
-      : normMatch && hasRecordUpdafaQuick(normMatch)
-        ? normMatch
-        : exactMatch || normMatch;
+      : secMatch && hasRecordUpdafaQuick(secMatch)
+        ? secMatch
+        : normMatch && hasRecordUpdafaQuick(normMatch)
+          ? normMatch
+          : exactMatch || secMatch || normMatch;
 
   if (!direct) return fallback;
   if (fallback && !hasRecordUpdafaQuick(direct) && hasRecordUpdafaQuick(fallback)) {

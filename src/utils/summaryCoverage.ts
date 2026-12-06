@@ -10,6 +10,7 @@ import {
   buildCanonicalSectionKey,
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
+  normalizeSectionLookupKey,
 } from './summaryDocIds';
 import {
   hasCleanUpdafaSummary,
@@ -141,6 +142,8 @@ export function computeSummaryCoverage(
 
   const dafaById = new Map<string, StoredDafaSummaryRecord>();
   const dafaByCanonicalRow = new Map<string, StoredDafaSummaryRecord>();
+  const dafaByCanonicalSecOnly = new Map<string, StoredDafaSummaryRecord>();
+  const dafaByCanonicalNormSec = new Map<string, StoredDafaSummaryRecord>();
   for (const d of cachedDafaSummaries) {
     const prevById = dafaById.get(d.docId);
     if (
@@ -151,7 +154,8 @@ export function computeSummaryCoverage(
       dafaById.set(d.docId, d);
     }
     if (!isDirtyOrIncompleteDafaRecord(d) || hasCleanUpdafaSummary(d)) {
-      const cRowKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
+      const cPdf = canonicalPdfKey(d.pdfName || d.pdfPath);
+      const cRowKey = `${cPdf}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
       const prevCanon = dafaByCanonicalRow.get(cRowKey);
       if (
         !prevCanon ||
@@ -159,6 +163,26 @@ export function computeSummaryCoverage(
         (!hasCleanUpdafaSummary(prevCanon) && hasCleanUpdafaSummary(d))
       ) {
         dafaByCanonicalRow.set(cRowKey, d);
+      }
+
+      const secOnlyKey = `${cPdf}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}`;
+      const prevSecOnly = dafaByCanonicalSecOnly.get(secOnlyKey);
+      if (
+        !prevSecOnly ||
+        (isDirtyOrIncompleteDafaRecord(prevSecOnly) && !isDirtyOrIncompleteDafaRecord(d)) ||
+        (!hasCleanUpdafaSummary(prevSecOnly) && hasCleanUpdafaSummary(d))
+      ) {
+        dafaByCanonicalSecOnly.set(secOnlyKey, d);
+      }
+
+      const normKey = `${cPdf}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${normalizeSectionLookupKey(d.anusuchiId)}`;
+      const prevNorm = dafaByCanonicalNormSec.get(normKey);
+      if (
+        !prevNorm ||
+        (isDirtyOrIncompleteDafaRecord(prevNorm) && !isDirtyOrIncompleteDafaRecord(d)) ||
+        (!hasCleanUpdafaSummary(prevNorm) && hasCleanUpdafaSummary(d))
+      ) {
+        dafaByCanonicalNormSec.set(normKey, d);
       }
     }
   }
@@ -241,7 +265,14 @@ export function computeSummaryCoverage(
 
     for (const r of docRows) {
       const secKey = buildCanonicalSectionKey(r);
-      const canonRec = dafaByCanonicalRow.get(`${cDocKey}||${secKey}`);
+      const canonRec =
+        dafaByCanonicalRow.get(`${cDocKey}||${secKey}`) ||
+        dafaByCanonicalSecOnly.get(
+          `${cDocKey}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}`
+        ) ||
+        dafaByCanonicalNormSec.get(
+          `${cDocKey}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${normalizeSectionLookupKey(r.anusuchi_id)}`
+        );
       const idRec = dafaById.get(buildDafaSummaryDocId(r));
       const idRecCleanDafa = Boolean(idRec && !isDirtyOrIncompleteDafaRecord(idRec));
       const idRecCleanUp = Boolean(idRec && hasCleanUpdafaSummary(idRec));

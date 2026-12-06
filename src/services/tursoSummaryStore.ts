@@ -1568,7 +1568,7 @@ export async function saveDafaSummariesAcrossFoldersToTurso(params: {
 
       const matchesSection =
         itemSec || itemAnu
-          ? rSec === itemSec && rAnu === itemAnu && (!itemPage || !rPage || rPage === itemPage)
+          ? rSec === itemSec && rAnu === itemAnu
           : rTitle === itemTitle && (!itemPage || !rPage || rPage === itemPage);
 
       if (!matchesSection) continue;

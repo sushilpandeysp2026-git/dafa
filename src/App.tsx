@@ -83,9 +83,9 @@ import {
   ApprovedRepoDocumentEntry,
   ExternalAiModalTarget,
 } from './types';
-import { isAnusuchiRow } from './utils/urlUtils';
+import { canonicalPdfKey, isAnusuchiRow } from './utils/urlUtils';
 import { toDeva } from './utils/markdownUtils';
-import { buildDafaSummaryDocId } from './utils/summaryDocIds';
+import { buildDafaSummaryDocId, findBestDafaRecordForRow } from './utils/summaryDocIds';
 import {
   clearClientAuthRole,
   fetchAuthRoleFromServer,
@@ -279,18 +279,6 @@ export default function App() {
 
   const removedPathsSet = useMemo(() => new Set(removedPaths), [removedPaths]);
 
-  const allRows: LegalRow[] = useMemo(() => {
-    const activeCustomRows = customRows.filter(r => !removedPathsSet.has(r.pdf_path));
-    if (removedPathsSet.size === 0 && activeCustomRows.length === 0) {
-      return baseRows;
-    }
-    const customPdfPathsSet = new Set(activeCustomRows.map(r => r.pdf_path));
-    const keptBase = baseRows.filter(
-      r => !removedPathsSet.has(r.pdf_path) && !customPdfPathsSet.has(r.pdf_path)
-    );
-    return [...keptBase, ...activeCustomRows];
-  }, [baseRows, customRows, removedPathsSet]);
-
   const documents: DocumentSummary[] = useMemo(() => {
     const byPath = new Map<string, DocumentSummary>();
     for (const d of baseDocuments) {
@@ -305,6 +293,59 @@ export default function App() {
     }
     return Array.from(byPath.values());
   }, [baseDocuments, approvedUploads, removedPathsSet]);
+
+  const allRows: LegalRow[] = useMemo(() => {
+    const activeCustomRows = customRows.filter(r => !removedPathsSet.has(r.pdf_path));
+    const customPdfPathsSet = new Set(activeCustomRows.map(r => r.pdf_path));
+    const keptBase =
+      removedPathsSet.size === 0 && activeCustomRows.length === 0
+        ? baseRows
+        : baseRows.filter(
+            r => !removedPathsSet.has(r.pdf_path) && !customPdfPathsSet.has(r.pdf_path)
+          );
+    const combined = [...keptBase, ...activeCustomRows];
+    if (combined.length === 0 || documents.length === 0) return combined;
+
+    const rowsByPath = new Map<string, LegalRow[]>();
+    const rowsByCanon = new Map<string, LegalRow[]>();
+    for (const r of combined) {
+      if (r.pdf_path) {
+        if (!rowsByPath.has(r.pdf_path)) rowsByPath.set(r.pdf_path, []);
+        rowsByPath.get(r.pdf_path)!.push(r);
+      }
+      const cKey = canonicalPdfKey(r.pdf_name || r.pdf_path);
+      if (cKey) {
+        if (!rowsByCanon.has(cKey)) rowsByCanon.set(cKey, []);
+        rowsByCanon.get(cKey)!.push(r);
+      }
+    }
+
+    const synthesizedRows: LegalRow[] = [];
+    for (const doc of documents) {
+      const direct = rowsByPath.get(doc.path);
+      if (!direct || direct.length === 0) {
+        const cKey = canonicalPdfKey(doc.filename || doc.path);
+        const siblings = rowsByCanon.get(cKey);
+        if (siblings && siblings.length > 0) {
+          const seenSec = new Set<string>();
+          for (const s of siblings) {
+            const secKey = `${(s.section_id || '').trim()}||${(s.anusuchi_id || '').trim()}||${(s.title_page || '').trim()}`;
+            if (seenSec.has(secKey)) continue;
+            seenSec.add(secKey);
+            synthesizedRows.push({
+              ...s,
+              pdf_path: doc.path,
+              pdf_name: doc.filename,
+              folder_id: doc.folderId,
+              folder_name: doc.folderName,
+            });
+          }
+        }
+      }
+    }
+
+    return synthesizedRows.length > 0 ? [...combined, ...synthesizedRows] : combined;
+  }, [baseRows, customRows, removedPathsSet, documents]);
 
   const effectiveGithubDiffs = useMemo(
     () => filterUnsyncedGithubDiffs(githubDiffs, approvedUploads, documents),
@@ -1696,7 +1737,8 @@ export default function App() {
   const getVoiceActiveContext = useCallback((transcript?: string) => {
     const mdDocObj = documents.find(d => d.filename === mdSyncDoc);
     const activeModalRec = activeModalRow
-      ? cachedDafaMap.get(buildDafaSummaryDocId(activeModalRow))
+      ? findBestDafaRecordForRow(activeModalRow, cachedDafaMap) ||
+        cachedDafaMap.get(buildDafaSummaryDocId(activeModalRow))
       : undefined;
     const activeRowSummary = activeModalRow && activeModalRec
       ? [
@@ -1721,7 +1763,9 @@ export default function App() {
       const prepared = prepareLegalQuery(cleanTranscript);
       const scored: { row: LegalRow; score: number; rec?: StoredDafaSummaryRecord }[] = [];
       for (const r of allRows) {
-        const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+        const rec =
+          findBestDafaRecordForRow(r, cachedDafaMap) ||
+          cachedDafaMap.get(buildDafaSummaryDocId(r));
         if (!matchesPreparedLegalRow(r, prepared, rec)) continue;
         const score = scorePreparedLegalRowMatch(r, prepared, rec);
         scored.push({ row: r, score, rec });

@@ -349,8 +349,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const map = new Map<string, StoredDafaSummaryRecord>();
     for (const d of cachedDafaSummaries) {
       if (isDirtyOrIncompleteDafaRecord(d)) continue;
-      const k = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
+      const cPdf = canonicalPdfKey(d.pdfName || d.pdfPath);
+      const secStr = (d.sectionId || '').trim();
+      const anuStr = (d.anusuchiId || '').trim();
+      const pageStr = (d.titlePage || '').trim();
+      const k = `${cPdf}||${secStr}||${anuStr}||${pageStr}`;
       if (!map.has(k)) map.set(k, d);
+      const secOnly = `${cPdf}||${secStr}||${anuStr}`;
+      if (!map.has(secOnly)) map.set(secOnly, d);
+      const normKey = `${cPdf}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${normalizeSectionLookupKey(d.anusuchiId)}`;
+      if (!map.has(normKey)) map.set(normKey, d);
     }
     return map;
   }, [cachedDafaSummaries]);
@@ -359,8 +367,16 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const map = new Map<string, StoredDafaSummaryRecord>();
     for (const d of cachedDafaSummaries) {
       if (!hasCleanUpdafaSummary(d)) continue;
-      const k = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
+      const cPdf = canonicalPdfKey(d.pdfName || d.pdfPath);
+      const secStr = (d.sectionId || '').trim();
+      const anuStr = (d.anusuchiId || '').trim();
+      const pageStr = (d.titlePage || '').trim();
+      const k = `${cPdf}||${secStr}||${anuStr}||${pageStr}`;
       if (!map.has(k)) map.set(k, d);
+      const secOnly = `${cPdf}||${secStr}||${anuStr}`;
+      if (!map.has(secOnly)) map.set(secOnly, d);
+      const normKey = `${cPdf}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${normalizeSectionLookupKey(d.anusuchiId)}`;
+      if (!map.has(normKey)) map.set(normKey, d);
     }
     return map;
   }, [cachedDafaSummaries]);
@@ -380,8 +396,17 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const direct = cachedDafaMap.get(docId);
     if (direct && !isDirtyOrIncompleteDafaRecord(direct)) return true;
     if (row) {
-      const k = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
-      const canon = cachedDafaByCanonical.get(k);
+      const cPdf = canonicalPdfKey(row.pdf_name || row.pdf_path);
+      const secStr = (row.section_id || '').trim();
+      const anuStr = (row.anusuchi_id || '').trim();
+      const pageStr = (row.title_page || row.anusuchi_print_page || '').trim();
+      const k = `${cPdf}||${secStr}||${anuStr}||${pageStr}`;
+      const secOnly = `${cPdf}||${secStr}||${anuStr}`;
+      const normKey = `${cPdf}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${normalizeSectionLookupKey(row.anusuchi_id)}`;
+      const canon =
+        cachedDafaByCanonical.get(k) ||
+        cachedDafaByCanonical.get(secOnly) ||
+        cachedDafaByCanonical.get(normKey);
       if (canon && !isDirtyOrIncompleteDafaRecord(canon)) return true;
     }
     return false;
@@ -391,8 +416,17 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
     const direct = cachedDafaMap.get(docId);
     if (direct && hasCleanUpdafaSummary(direct)) return true;
     if (row) {
-      const k = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
-      const canon = cachedUpdafaByCanonical.get(k);
+      const cPdf = canonicalPdfKey(row.pdf_name || row.pdf_path);
+      const secStr = (row.section_id || '').trim();
+      const anuStr = (row.anusuchi_id || '').trim();
+      const pageStr = (row.title_page || row.anusuchi_print_page || '').trim();
+      const k = `${cPdf}||${secStr}||${anuStr}||${pageStr}`;
+      const secOnly = `${cPdf}||${secStr}||${anuStr}`;
+      const normKey = `${cPdf}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${normalizeSectionLookupKey(row.anusuchi_id)}`;
+      const canon =
+        cachedUpdafaByCanonical.get(k) ||
+        cachedUpdafaByCanonical.get(secOnly) ||
+        cachedUpdafaByCanonical.get(normKey);
       if (canon && hasCleanUpdafaSummary(canon)) return true;
     }
     return false;

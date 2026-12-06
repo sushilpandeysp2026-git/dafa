@@ -631,15 +631,20 @@ export function mirrorRepeatedDocumentSummaries(
 } {
   const pdfMap = new Map<string, StoredPdfSummaryRecord>(pdfs.map(p => [p.docId, p]));
   const cleanPdfByCanonical = new Map<string, StoredPdfSummaryRecord>();
+  const cleanPdfByModeLangCanon = new Map<string, StoredPdfSummaryRecord>();
 
   for (const p of pdfs) {
+    if (isDirtyOrIncompletePdfRecord(p)) continue;
     const mode = p.mode || 'executive';
     const lang = p.language || 'ne';
-    if (mode !== 'executive' || lang !== 'ne') continue;
-    if (isDirtyOrIncompletePdfRecord(p)) continue;
     const cKey = canonicalPdfKey(p.pdfName || p.pdfPath);
-    if (cKey && !cleanPdfByCanonical.has(cKey)) {
+    if (!cKey) continue;
+    if (mode === 'executive' && lang === 'ne' && !cleanPdfByCanonical.has(cKey)) {
       cleanPdfByCanonical.set(cKey, p);
+    }
+    const modeLangKey = `${cKey}||${mode}||${lang}`;
+    if (!cleanPdfByModeLangCanon.has(modeLangKey)) {
+      cleanPdfByModeLangCanon.set(modeLangKey, p);
     }
   }
 
@@ -650,31 +655,57 @@ export function mirrorRepeatedDocumentSummaries(
   }
 
   for (const docItem of uniqueDocsByPath.values()) {
+    const cKey = canonicalPdfKey(docItem.filename || docItem.path);
+    if (!cKey) continue;
+
     const targetDocId = buildPdfSummaryDocId(docItem.path, 'executive', 'ne');
     const existing = pdfMap.get(targetDocId);
-    if (existing && !isDirtyOrIncompletePdfRecord(existing)) continue;
+    if (!existing || isDirtyOrIncompletePdfRecord(existing)) {
+      const source = cleanPdfByCanonical.get(cKey);
+      if (source) {
+        const mirrored: StoredPdfSummaryRecord = {
+          ...source,
+          docId: targetDocId,
+          pdfPath: docItem.path,
+          pdfName: docItem.filename,
+          folderId: docItem.folderId,
+          folderName: docItem.folderName,
+          fileSizeBytes: docItem.size || source.fileSizeBytes || 0,
+          isPublic: true,
+          updatedByUid: source.updatedByUid || '',
+        };
+        pdfMap.set(targetDocId, mirrored);
+        mirroredPdfCount++;
+      }
+    }
 
-    const cKey = canonicalPdfKey(docItem.filename || docItem.path);
-    const source = cleanPdfByCanonical.get(cKey);
-    if (!source) continue;
-
-    const mirrored: StoredPdfSummaryRecord = {
-      ...source,
-      docId: targetDocId,
-      pdfPath: docItem.path,
-      pdfName: docItem.filename,
-      folderId: docItem.folderId,
-      folderName: docItem.folderName,
-      fileSizeBytes: docItem.size || source.fileSizeBytes || 0,
-      isPublic: true,
-      updatedByUid: source.updatedByUid || '',
-    };
-    pdfMap.set(targetDocId, mirrored);
-    mirroredPdfCount++;
+    for (const [mlKey, source] of cleanPdfByModeLangCanon.entries()) {
+      if (mlKey.startsWith(`${cKey}||`)) {
+        const parts = mlKey.split('||');
+        const m = (parts[1] || 'executive') as any;
+        const l = (parts[2] || 'ne') as any;
+        const subDocId = buildPdfSummaryDocId(docItem.path, m, l);
+        const subExist = pdfMap.get(subDocId);
+        if (!subExist || isDirtyOrIncompletePdfRecord(subExist)) {
+          pdfMap.set(subDocId, {
+            ...source,
+            docId: subDocId,
+            pdfPath: docItem.path,
+            pdfName: docItem.filename,
+            folderId: docItem.folderId,
+            folderName: docItem.folderName,
+            fileSizeBytes: docItem.size || source.fileSizeBytes || 0,
+            isPublic: true,
+            updatedByUid: source.updatedByUid || '',
+          });
+        }
+      }
+    }
   }
 
   const dafaMap = new Map<string, StoredDafaSummaryRecord>(dafas.map(d => [d.docId, d]));
   const cleanDafaByCanonical = new Map<string, StoredDafaSummaryRecord>();
+  const cleanDafaBySecOnly = new Map<string, StoredDafaSummaryRecord>();
   const cleanDafaByFallbackSec = new Map<string, StoredDafaSummaryRecord>();
   const cleanDafaByNormSec = new Map<string, StoredDafaSummaryRecord>();
 
@@ -694,6 +725,13 @@ export function mirrorRepeatedDocumentSummaries(
     if (!existingCanon || (!hasCleanUpdafaSummary(existingCanon) && cleanUp)) {
       cleanDafaByCanonical.set(cKey, d);
     }
+
+    const secOnlyKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}`;
+    const existingSec = cleanDafaBySecOnly.get(secOnlyKey);
+    if (!existingSec || (!hasCleanUpdafaSummary(existingSec) && cleanUp)) {
+      cleanDafaBySecOnly.set(secOnlyKey, d);
+    }
+
     const fallbackKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titleName || '').trim()}`;
     const existingFb = cleanDafaByFallbackSec.get(fallbackKey);
     if (!existingFb || (!hasCleanUpdafaSummary(existingFb) && cleanUp)) {
@@ -707,8 +745,46 @@ export function mirrorRepeatedDocumentSummaries(
     }
   }
 
-  let mirroredDafaCount = 0;
+  const rowsByCanon = new Map<string, LegalRow[]>();
+  const rowsByPath = new Map<string, LegalRow[]>();
   for (const r of allRows) {
+    if (r.pdf_path) {
+      if (!rowsByPath.has(r.pdf_path)) rowsByPath.set(r.pdf_path, []);
+      rowsByPath.get(r.pdf_path)!.push(r);
+    }
+    const cKey = canonicalPdfKey(r.pdf_name || r.pdf_path);
+    if (cKey) {
+      if (!rowsByCanon.has(cKey)) rowsByCanon.set(cKey, []);
+      rowsByCanon.get(cKey)!.push(r);
+    }
+  }
+
+  const fullTargetRows: LegalRow[] = [...allRows];
+  for (const docItem of uniqueDocsByPath.values()) {
+    const direct = rowsByPath.get(docItem.path);
+    if (!direct || direct.length === 0) {
+      const cKey = canonicalPdfKey(docItem.filename || docItem.path);
+      const siblings = rowsByCanon.get(cKey);
+      if (siblings && siblings.length > 0) {
+        const seenSec = new Set<string>();
+        for (const s of siblings) {
+          const secKey = `${(s.section_id || '').trim()}||${(s.anusuchi_id || '').trim()}||${(s.title_page || '').trim()}`;
+          if (seenSec.has(secKey)) continue;
+          seenSec.add(secKey);
+          fullTargetRows.push({
+            ...s,
+            pdf_path: docItem.path,
+            pdf_name: docItem.filename,
+            folder_id: docItem.folderId,
+            folder_name: docItem.folderName,
+          });
+        }
+      }
+    }
+  }
+
+  let mirroredDafaCount = 0;
+  for (const r of fullTargetRows) {
     const targetDocId = buildDafaSummaryDocId(r);
     const existing = dafaMap.get(targetDocId);
     const existingDafaOk = Boolean(existing && !isDirtyOrIncompleteDafaRecord(existing));
@@ -720,6 +796,9 @@ export function mirrorRepeatedDocumentSummaries(
     );
     const match2 =
       (match1 && (!existingDafaOk || hasCleanUpdafaSummary(match1)) ? match1 : undefined) ||
+      cleanDafaBySecOnly.get(
+        `${canonicalPdfKey(r.pdf_name)}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}`
+      ) ||
       cleanDafaByFallbackSec.get(
         `${canonicalPdfKey(r.pdf_name)}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}||${(r.title_name || '').trim()}`
       ) ||
@@ -729,11 +808,23 @@ export function mirrorRepeatedDocumentSummaries(
     if (!match2) continue;
     if (existingDafaOk && !hasCleanUpdafaSummary(match2)) continue;
 
+    const mergedSummaryNepali =
+      (existingDafaOk && existing ? existing.summaryNepali : '') ||
+      match2.summaryNepali ||
+      match2.updafaSummary ||
+      (existing ? existing.updafaSummary : '') ||
+      '';
+
+    const mergedUpdafaSummary = hasCleanUpdafaSummary(match2)
+      ? match2.updafaSummary
+      : existing?.updafaSummary || '';
+
+    const mergedUpdafaItems = hasCleanUpdafaSummary(match2)
+      ? match2.updafaItems
+      : existing?.updafaItems || [];
+
     dafaMap.set(targetDocId, {
       ...match2,
-      ...(existingDafaOk && existing
-        ? { summaryNepali: existing.summaryNepali, keyObligations: existing.keyObligations }
-        : {}),
       docId: targetDocId,
       pdfPath: r.pdf_path,
       pdfName: r.pdf_name,
@@ -743,12 +834,13 @@ export function mirrorRepeatedDocumentSummaries(
       titlePage: r.title_page || match2.titlePage,
       anusuchiId: r.anusuchi_id || match2.anusuchiId,
       anusuchiTitle: r.anusuchi_title || match2.anusuchiTitle,
-      updafaSummary: hasCleanUpdafaSummary(match2)
-        ? match2.updafaSummary
-        : existing?.updafaSummary || '',
-      updafaItems: hasCleanUpdafaSummary(match2)
-        ? match2.updafaItems
-        : existing?.updafaItems || [],
+      summaryNepali: mergedSummaryNepali,
+      keyObligations:
+        existingDafaOk && existing && existing.keyObligations && existing.keyObligations.length > 0
+          ? existing.keyObligations
+          : match2.keyObligations || [],
+      updafaSummary: mergedUpdafaSummary,
+      updafaItems: mergedUpdafaItems,
       isPublic: true,
       updatedByUid: match2.updatedByUid || '',
     });
