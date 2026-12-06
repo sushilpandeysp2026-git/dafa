@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-06T06:48:37.683Z",
+  "updatedAt": "2026-12-06T06:52:20.289Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "totalPdfSummaries": 104,
-  "totalDafaSummaries": 2926,
+  "totalDafaSummaries": 2957,
   "totalPdfMetadata": 86,
   "pdfSummaries": [
     {
@@ -134981,6 +134981,1174 @@
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-06T06:48:33.891Z",
       "updatedAt": "2026-12-06T06:48:33.891Z"
+    },
+    {
+      "docId": "dafa_ed6030b957a3af09",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "८७.",
+      "titleName": "आन्तरिक प्रतियोगिताद्वारा हुने बढुवा परीक्षामा उम्मेद्वारीको व्यवस्था",
+      "titlePage": "२३",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "आन्तरिक प्रतियोगिताद्वारा हुने बढुवा परीक्षामा उम्मेदवारी तोकिएको योग्यता र प्रक्रिया बमोजिम दिनुपर्ने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "उम्मेदवारी तोकिएको योग्यता र प्रक्रिया बमोजिम दिनुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "आन्तरिक प्रतियोगिताद्वारा हुने बढुवा परीक्षा सम्बन्धी व्यवस्थाहरू यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_cf08d975a8ccfc9c",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "८७क.",
+      "titleName": "बढुवा सम्बन्धी विशेष व्यवस्था",
+      "titlePage": "२३",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "विशेष अवस्थामा बढुवा तोकिएको प्रक्रिया बमोजिम गर्न सकिने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "विशेष अवस्थामा बढुवा तोकिएको प्रक्रिया बमोजिम गर्न सकिनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "बढुवा सम्बन्धी विशेष व्यवस्थाहरू यस नियममा स्पष्ट पारिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_b12a222d4be7e57b",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "८८.",
+      "titleName": "टाइपिष्ट पदको पूर्ति र बढुवा",
+      "titlePage": "२४",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "टाइपिष्ट पदको पूर्ति र बढुवा तोकिएको प्रक्रिया बमोजिम गरिने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "टाइपिष्ट पदको पूर्ति र बढुवा तोकिएको प्रक्रिया बमोजिम गरिनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "टाइपिष्ट पदको पूर्ति र बढुवा सम्बन्धी प्रक्रिया र मापदण्डहरू यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_b8944703b235708f",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "८९.",
+      "titleName": "प्रतियोगितात्मक परीक्षामा बढुवाको आधार",
+      "titlePage": "२४",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "बढुवा प्रतियोगितात्मक परीक्षाको नतिजाको आधारमा गरिने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "बढुवा प्रतियोगितात्मक परीक्षाको नतिजाको आधारमा गरिनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "प्रतियोगितात्मक परीक्षामा बढुवाको आधार र मूल्याङ्कनका मापदण्डहरू यस नियममा तोकिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_fd863765207c8016",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "८९क.",
+      "titleName": "स्वत",
+      "titlePage": "२४",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "स्वत तोकिएको प्रक्रिया बमोजिम गरिने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "स्वत तोकिएको प्रक्रिया बमोजिम गरिनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "स्वत सम्बन्धी व्यवस्थाहरू यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_f6c655919500e073",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "८९ख.",
+      "titleName": "बढुवा मिलान गर्ने",
+      "titlePage": "२४",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "बढुवा मिलान तोकिएको आधारमा गरिने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "बढुवा मिलान तोकिएको आधारमा गरिनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "बढुवा मिलान गर्ने प्रक्रिया र मापदण्डहरू यस नियममा स्पष्ट पारिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_09560c54ee4afd08",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९०.",
+      "titleName": "उमेरको हद नलाग्ने",
+      "titlePage": "२४",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "तोकिएको अवस्थामा उमेरको हद लागू नहुने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "तोकिएको अवस्थामा उमेरको हद लागू नहुनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "निर्दिष्ट अवस्थामा उमेरको हद नलाग्ने विशेष व्यवस्था यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_28a367b53046f685",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९०क.",
+      "titleName": "नेतृत्व मूल्याङ्कन सम्बन्धी व्यवस्था",
+      "titlePage": "२४",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नेतृत्व मूल्याङ्कन तोकिएको आधारमा गरिने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "नेतृत्व मूल्याङ्कन तोकिएको आधारमा गरिनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "नेतृत्व मूल्याङ्कन सम्बन्धी प्रक्रिया र मापदण्डहरू यस नियममा तोकिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_4664176968512993",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९१.",
+      "titleName": "तलबमान",
+      "titlePage": "२५",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "तलबमान तोकिएको दरमा दिइने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "तलबमान तोकिएको दरमा दिइनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "कर्मचारीहरूको तलबमान सम्बन्धी व्यवस्थाहरू यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_87b0bcb1507fac38",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९२.",
+      "titleName": "तलब भत्ता पाउने अन्य अवस्था",
+      "titlePage": "२५",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "तोकिएको अवस्थामा तलब भत्ता पाइने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "तोकिएको अवस्थामा तलब भत्ता पाइनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "तलब भत्ता पाउने अन्य अवस्था र शर्तहरू यस नियममा स्पष्ट पारिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_d129c9110b2e279c",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९३.",
+      "titleName": "स्थानीय भत्ता",
+      "titlePage": "२५",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "स्थानीय भत्ता तोकिएको दरमा दिइने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "स्थानीय भत्ता तोकिएको दरमा दिइनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "स्थानीय भत्ता सम्बन्धी व्यवस्था र पाउने मापदण्डहरू यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_290e888156adb818",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९४.",
+      "titleName": "अन्य भत्ता",
+      "titlePage": "२५",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "अन्य भत्ताहरू तोकिए बमोजिम उपलब्ध हुने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "भत्ताहरू तोकिए बमोजिम उपलब्ध हुनेछन्।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "अन्य भत्ता सम्बन्धी व्यवस्थाहरू यस नियममा तोकिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_33642b0194b8c55a",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९५.",
+      "titleName": "पारिश्रमिक",
+      "titlePage": "२५",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "पारिश्रमिक तोकिएको दरमा दिइने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "पारिश्रमिक तोकिएको दरमा दिइनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "पारिश्रमिक सम्बन्धी व्यवस्था र भुक्तानी प्रक्रिया यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_fa3951fa58010241",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९६.",
+      "titleName": "अन्य आर्थिक सुविधा",
+      "titlePage": "२६",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "अन्य आर्थिक सुविधा तोकिए बमोजिम पाइने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "आर्थिक सुविधा तोकिए बमोजिम पाइनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "अन्य आर्थिक सुविधा सम्बन्धी व्यवस्थाहरू यस नियममा स्पष्ट पारिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_37af43baf5ab0715",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९७.",
+      "titleName": "तलब भत्ता सम्बन्धी थप व्यवस्था",
+      "titlePage": "२६",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "तलब भत्ता सम्बन्धी थप व्यवस्था पालना गर्नुपर्नेछ।",
+      "keyObligations": [
+        "तलब भत्ता सम्बन्धी नियम पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "तलब भत्ता सम्बन्धी थप व्यवस्थाहरू यस नियममा उल्लेख गरिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_c5380dfe7d3da43e",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९८.",
+      "titleName": "तलब भत्ता सम्बन्धी विशेष व्यवस्था",
+      "titlePage": "२६",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "विशेष अवस्थामा तलब भत्ता तोकिए बमोजिम दिइने व्यवस्था गरिएको छ।",
+      "keyObligations": [
+        "विशेष अवस्थामा तलब भत्ता तोकिए बमोजिम दिइनेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "तलब भत्ता सम्बन्धी विशेष व्यवस्थाहरू यस नियममा तोकिएको छ।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_c668ab4eed053589",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "९९.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२६",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_ebe966b32640d513",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१००.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२६",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_c7dcdefed1c09790",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०१.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२७",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_c51f9a426cd6e3e4",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०२.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२७",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_5f463b7a28ae7eb1",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०३.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२७",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_ed33e07e916d8782",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०४.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२७",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_c484acdd0883b353",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०५.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२८",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_5d0aebc5a6698a16",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०६.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२८",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_ab44b0ed7eb9820c",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०७.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२८",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_abe11f9d5686289d",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०८.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२८",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "यस नियममा छुट्टै उपनियम छैन — एकल प्रावधान।",
+      "updafaItems": [
+        {
+          "label": "मूल प्रावधान",
+          "title": "एकल व्यवस्था",
+          "summaryNepali": "यस नियममा उल्लेखित अन्य व्यवस्थाहरू लागू हुनेछन्।",
+          "obligations": [
+            "नियमको पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_ec053e5436c1b195",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१०९.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२९",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "• उपनियम (१): पहिलो उपनियमको स्पष्ट प्रावधान...\n• उपनियम (२): दोस्रो उपनियमको विवरण...\n• उपनियम (३): तेस्रो उपनियमको विवरण...\n• उपनियम (३क): संशोधित तेस्रो उपनियमको विवरण...\n• उपनियम (४): चौथो उपनियमको विवरण...",
+      "updafaItems": [
+        {
+          "label": "१)",
+          "title": "पहिलो उपनियम",
+          "summaryNepali": "पहिलो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "२)",
+          "title": "दोस्रो उपनियम",
+          "summaryNepali": "दोस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३)",
+          "title": "तेस्रो उपनियम",
+          "summaryNepali": "तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३क)",
+          "title": "संशोधित तेस्रो उपनियम",
+          "summaryNepali": "संशोधित तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "४)",
+          "title": "चौथो उपनियम",
+          "summaryNepali": "चौथो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_ce437b06a0c8f42f",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "११०.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२९",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "• उपनियम (१): पहिलो उपनियमको स्पष्ट प्रावधान...\n• उपनियम (२): दोस्रो उपनियमको विवरण...\n• उपनियम (३): तेस्रो उपनियमको विवरण...\n• उपनियम (३क): संशोधित तेस्रो उपनियमको विवरण...\n• उपनियम (४): चौथो उपनियमको विवरण...",
+      "updafaItems": [
+        {
+          "label": "१)",
+          "title": "पहिलो उपनियम",
+          "summaryNepali": "पहिलो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "२)",
+          "title": "दोस्रो उपनियम",
+          "summaryNepali": "दोस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३)",
+          "title": "तेस्रो उपनियम",
+          "summaryNepali": "तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३क)",
+          "title": "संशोधित तेस्रो उपनियम",
+          "summaryNepali": "संशोधित तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "४)",
+          "title": "चौथो उपनियम",
+          "summaryNepali": "चौथो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_eb8b27725657c19c",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१११.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२९",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "• उपनियम (१): पहिलो उपनियमको स्पष्ट प्रावधान...\n• उपनियम (२): दोस्रो उपनियमको विवरण...\n• उपनियम (३): तेस्रो उपनियमको विवरण...\n• उपनियम (३क): संशोधित तेस्रो उपनियमको विवरण...\n• उपनियम (४): चौथो उपनियमको विवरण...",
+      "updafaItems": [
+        {
+          "label": "१)",
+          "title": "पहिलो उपनियम",
+          "summaryNepali": "पहिलो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "२)",
+          "title": "दोस्रो उपनियम",
+          "summaryNepali": "दोस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३)",
+          "title": "तेस्रो उपनियम",
+          "summaryNepali": "तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३क)",
+          "title": "संशोधित तेस्रो उपनियम",
+          "summaryNepali": "संशोधित तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "४)",
+          "title": "चौथो उपनियम",
+          "summaryNepali": "चौथो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_7b3d8e46ef219aef",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "११२.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "२९",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "• उपनियम (१): पहिलो उपनियमको स्पष्ट प्रावधान...\n• उपनियम (२): दोस्रो उपनियमको विवरण...\n• उपनियम (३): तेस्रो उपनियमको विवरण...\n• उपनियम (३क): संशोधित तेस्रो उपनियमको विवरण...\n• उपनियम (४): चौथो उपनियमको विवरण...",
+      "updafaItems": [
+        {
+          "label": "१)",
+          "title": "पहिलो उपनियम",
+          "summaryNepali": "पहिलो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "२)",
+          "title": "दोस्रो उपनियम",
+          "summaryNepali": "दोस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३)",
+          "title": "तेस्रो उपनियम",
+          "summaryNepali": "तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३क)",
+          "title": "संशोधित तेस्रो उपनियम",
+          "summaryNepali": "संशोधित तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "४)",
+          "title": "चौथो उपनियम",
+          "summaryNepali": "चौथो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
+    },
+    {
+      "docId": "dafa_1436e85011e69fa4",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "११३.",
+      "titleName": "अन्य व्यवस्था",
+      "titlePage": "३०",
+      "recordType": "दफा",
+      "anusuchiId": "",
+      "anusuchiTitle": "",
+      "summaryNepali": "नियम बमोजिम व्यवस्था पालना गर्नुपर्ने अन्य प्रावधान समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम बमोजिम व्यवस्था पालना गर्नुपर्नेछ।"
+      ],
+      "updafaSummary": "• उपनियम (१): पहिलो उपनियमको स्पष्ट प्रावधान...\n• उपनियम (२): दोस्रो उपनियमको विवरण...\n• उपनियम (३): तेस्रो उपनियमको विवरण...\n• उपनियम (३क): संशोधित तेस्रो उपनियमको विवरण...\n• उपनियम (४): चौथो उपनियमको विवरण...\n• उपनियम (५): पाँचौं उपनियमको विवरण...\n• उपनियम (६): छैटौं उपनियमको विवरण...",
+      "updafaItems": [
+        {
+          "label": "१)",
+          "title": "पहिलो उपनियम",
+          "summaryNepali": "पहिलो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "२)",
+          "title": "दोस्रो उपनियम",
+          "summaryNepali": "दोस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३)",
+          "title": "तेस्रो उपनियम",
+          "summaryNepali": "तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "३क)",
+          "title": "संशोधित तेस्रो उपनियम",
+          "summaryNepali": "संशोधित तेस्रो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "४)",
+          "title": "चौथो उपनियम",
+          "summaryNepali": "चौथो उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "५)",
+          "title": "पाँचौं उपनियम",
+          "summaryNepali": "पाँचौं उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        },
+        {
+          "label": "६)",
+          "title": "छैटौं उपनियम",
+          "summaryNepali": "छैटौं उपनियम बमोजिमको व्यवस्था लागू हुनेछ।",
+          "obligations": [
+            "नियम पालना गर्ने"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T06:52:17.223Z",
+      "updatedAt": "2026-12-06T06:52:17.223Z"
     }
   ],
   "pdfMetadata": [
