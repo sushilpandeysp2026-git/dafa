@@ -56,12 +56,21 @@ export interface TursoPdfMetadataRecord extends ApprovedRepoDocumentEntry {
   updatedAt?: string;
 }
 
-const PDF_CACHE_TTL_MS = 60 * 60 * 1000;
-const DAFA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const PDF_CACHE_TTL_MS = 15 * 60 * 1000;
+const DAFA_CACHE_TTL_MS = 60 * 60 * 1000;
+const DELTA_CHECK_MIN_INTERVAL_MS = 2 * 60 * 1000;
 const IDB_PDF_CACHE_KEY = 'turso_pdf_summaries_v1';
 const IDB_DAFA_CACHE_KEY = 'turso_dafa_summaries_v1';
 const IDB_META_CACHE_KEY = 'turso_pdf_metadata_v1';
 const IDB_UPDAFA_INV_CACHE_KEY = 'turso_updafa_inventory_v1';
+const IDB_SNAPSHOT_META_KEY = 'turso_repo_snapshot_meta_v1';
+
+interface RepoSnapshotMeta {
+  watermarkIso: string;
+  lastDeltaCheckAt: number;
+  snapshotSignature?: string;
+  lastStaticCheckAt?: number;
+}
 
 let currentRoleState: ClientAuthRoleState | null = null;
 let lastAuthRoleError = '';
@@ -293,16 +302,187 @@ export async function migrateAdminsViaServer(
 // Summaries & PDF Metadata Reads (Turso API + IndexedDB SWR Cache)
 // ============================================================================
 
-function mergeByDocId<T extends { docId: string }>(...lists: T[][]): T[] {
+function hasValidUpdafaPayload(
+  rec: Pick<StoredDafaSummaryRecord, 'updafaSummary' | 'updafaItems'> | undefined | null
+): boolean {
+  if (!rec) return false;
+  if (Array.isArray(rec.updafaItems)) {
+    for (const it of rec.updafaItems) {
+      if (String(it?.summaryNepali || '').trim().length >= 6) return true;
+    }
+  }
+  return String(rec.updafaSummary || '').trim().length >= 15;
+}
+
+function hasValidMainDafaSummary(
+  rec: Pick<StoredDafaSummaryRecord, 'summaryNepali'> | undefined | null
+): boolean {
+  if (!rec) return false;
+  const s = String(rec.summaryNepali || '').trim();
+  if (s.length < 15) return false;
+  if (/^सारांश उपलब्ध छ[।.]?$/.test(s)) return false;
+  return true;
+}
+
+function parseIsoTimestampMs(iso?: string): number {
+  if (!iso || typeof iso !== 'string') return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function smartMergeSingleDafaRecord(
+  existing: StoredDafaSummaryRecord,
+  incoming: StoredDafaSummaryRecord
+): StoredDafaSummaryRecord {
+  const existingTs = parseIsoTimestampMs(existing.updatedAt);
+  const incomingTs = parseIsoTimestampMs(incoming.updatedAt);
+  const preferIncomingBase = incomingTs >= existingTs;
+  const primary = preferIncomingBase ? incoming : existing;
+  const secondary = preferIncomingBase ? existing : incoming;
+
+  const summaryNepali = hasValidMainDafaSummary(primary)
+    ? primary.summaryNepali
+    : hasValidMainDafaSummary(secondary)
+      ? secondary.summaryNepali
+      : primary.summaryNepali || secondary.summaryNepali || '';
+
+  const keyObligations =
+    Array.isArray(primary.keyObligations) && primary.keyObligations.length > 0 && hasValidMainDafaSummary(primary)
+      ? primary.keyObligations
+      : Array.isArray(secondary.keyObligations) && secondary.keyObligations.length > 0
+        ? secondary.keyObligations
+        : primary.keyObligations || [];
+
+  const primaryHasUpdafa = hasValidUpdafaPayload(primary);
+  const secondaryHasUpdafa = hasValidUpdafaPayload(secondary);
+
+  let updafaSummary = '';
+  let updafaItems = primary.updafaItems || [];
+
+  if (primaryHasUpdafa && secondaryHasUpdafa) {
+    // Both have updafa: keep the primary (newer timestamp), or richer item list if same timestamp
+    const primaryItemCount = Array.isArray(primary.updafaItems) ? primary.updafaItems.length : 0;
+    const secondaryItemCount = Array.isArray(secondary.updafaItems) ? secondary.updafaItems.length : 0;
+    if (incomingTs === existingTs && secondaryItemCount > primaryItemCount) {
+      updafaSummary = secondary.updafaSummary || primary.updafaSummary || '';
+      updafaItems = secondary.updafaItems || primary.updafaItems || [];
+    } else {
+      updafaSummary = primary.updafaSummary || secondary.updafaSummary || '';
+      updafaItems =
+        primaryItemCount > 0 ? primary.updafaItems || [] : secondary.updafaItems || [];
+    }
+  } else if (primaryHasUpdafa) {
+    updafaSummary = primary.updafaSummary || secondary.updafaSummary || '';
+    updafaItems =
+      Array.isArray(primary.updafaItems) && primary.updafaItems.length > 0
+        ? primary.updafaItems
+        : secondary.updafaItems || [];
+  } else if (secondaryHasUpdafa) {
+    // Critical: never let a newer record without updafa erase existing clean updafa
+    updafaSummary = secondary.updafaSummary || '';
+    updafaItems = secondary.updafaItems || [];
+  } else {
+    updafaSummary = primary.updafaSummary || secondary.updafaSummary || '';
+    updafaItems =
+      Array.isArray(primary.updafaItems) && primary.updafaItems.length > 0
+        ? primary.updafaItems
+        : secondary.updafaItems || [];
+  }
+
+  return {
+    ...secondary,
+    ...primary,
+    summaryNepali,
+    keyObligations,
+    updafaSummary,
+    updafaItems,
+    updatedAt:
+      incomingTs >= existingTs
+        ? incoming.updatedAt || existing.updatedAt
+        : existing.updatedAt || incoming.updatedAt,
+  };
+}
+
+export function smartMergeDafaRecords(
+  ...lists: StoredDafaSummaryRecord[][]
+): StoredDafaSummaryRecord[] {
+  const map = new Map<string, StoredDafaSummaryRecord>();
+  for (const list of lists) {
+    for (const item of list) {
+      if (!item || !item.docId) continue;
+      const existing = map.get(item.docId);
+      map.set(item.docId, existing ? smartMergeSingleDafaRecord(existing, item) : item);
+    }
+  }
+  return Array.from(map.values());
+}
+
+export function smartMergePdfRecords(
+  ...lists: StoredPdfSummaryRecord[][]
+): StoredPdfSummaryRecord[] {
+  const map = new Map<string, StoredPdfSummaryRecord>();
+  for (const list of lists) {
+    for (const item of list) {
+      if (!item || !item.docId) continue;
+      const existing = map.get(item.docId);
+      if (!existing) {
+        map.set(item.docId, item);
+        continue;
+      }
+      const existingReady = Boolean(existing.overview && existing.overview.trim().length >= 80);
+      const incomingReady = Boolean(item.overview && item.overview.trim().length >= 80);
+      if (existingReady && !incomingReady) continue;
+      if (!existingReady && incomingReady) {
+        map.set(item.docId, item);
+        continue;
+      }
+      const existingTs = parseIsoTimestampMs(existing.updatedAt);
+      const incomingTs = parseIsoTimestampMs(item.updatedAt);
+      map.set(item.docId, incomingTs >= existingTs ? item : existing);
+    }
+  }
+  return Array.from(map.values());
+}
+
+function mergeByPath<T extends { path: string }>(...lists: T[][]): T[] {
   const map = new Map<string, T>();
   for (const list of lists) {
     for (const item of list) {
-      if (item && item.docId) {
-        map.set(item.docId, item);
+      if (item && item.path) {
+        map.set(item.path, item);
       }
     }
   }
   return Array.from(map.values());
+}
+
+function countUpdafaRecords(list: StoredDafaSummaryRecord[]): number {
+  let count = 0;
+  for (const r of list) {
+    if (hasValidUpdafaPayload(r)) count++;
+  }
+  return count;
+}
+
+function didDafaCollectionImprove(
+  prev: StoredDafaSummaryRecord[],
+  next: StoredDafaSummaryRecord[]
+): boolean {
+  if (next.length !== prev.length) return true;
+  if (countUpdafaRecords(next) !== countUpdafaRecords(prev)) return true;
+  const prevMax = computeMaxUpdatedIso([], prev, []);
+  const nextMax = computeMaxUpdatedIso([], next, []);
+  return nextMax > prevMax;
+}
+
+function didPdfCollectionImprove(
+  prev: StoredPdfSummaryRecord[],
+  next: StoredPdfSummaryRecord[]
+): boolean {
+  if (next.length !== prev.length) return true;
+  const prevMax = computeMaxUpdatedIso(prev, [], []);
+  const nextMax = computeMaxUpdatedIso(next, [], []);
+  return nextMax > prevMax;
 }
 
 async function upsertCachedCollectionRecords<T extends { docId: string }>(
@@ -312,7 +492,16 @@ async function upsertCachedCollectionRecords<T extends { docId: string }>(
   if (newRecords.length === 0) return;
   try {
     const existing = await idbGet<CachedCollectionPayload<T>>(cacheKey);
-    const merged = mergeByDocId(existing?.records || [], newRecords);
+    const merged =
+      cacheKey === IDB_DAFA_CACHE_KEY
+        ? (smartMergeDafaRecords(
+            (existing?.records || []) as unknown as StoredDafaSummaryRecord[],
+            newRecords as unknown as StoredDafaSummaryRecord[]
+          ) as unknown as T[])
+        : (smartMergePdfRecords(
+            (existing?.records || []) as unknown as StoredPdfSummaryRecord[],
+            newRecords as unknown as StoredPdfSummaryRecord[]
+          ) as unknown as T[]);
     await idbSet<CachedCollectionPayload<T>>(cacheKey, {
       records: merged,
       fetchedAt: existing?.fetchedAt || Date.now(),
@@ -349,6 +538,417 @@ let coreSyncInFlight: Promise<{
 
 let dafaSyncInFlight: Promise<StoredDafaSummaryRecord[]> | null = null;
 
+let staticSnapshotInFlight: Promise<{
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfMetadata: TursoPdfMetadataRecord[];
+  watermarkIso: string;
+} | null> | null = null;
+
+let deltaSyncInFlight: Promise<{
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfMetadata: TursoPdfMetadataRecord[];
+  changed: boolean;
+}> | null = null;
+
+const pendingPdfDeltaListeners = new Set<(records: StoredPdfSummaryRecord[]) => void>();
+const pendingDafaDeltaListeners = new Set<(records: StoredDafaSummaryRecord[]) => void>();
+
+function computeMaxUpdatedIso(
+  pdfs: Array<{ updatedAt?: string }>,
+  dafas: Array<{ updatedAt?: string }>,
+  metas: Array<{ updatedAt?: string }>,
+  fallbackIso = ''
+): string {
+  let maxIso = fallbackIso && /^\d{4}-\d{2}-\d{2}T/.test(fallbackIso) ? fallbackIso : '';
+  const check = (val?: string) => {
+    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val) && val > maxIso) {
+      maxIso = val;
+    }
+  };
+  for (const p of pdfs) check(p.updatedAt);
+  for (const d of dafas) check(d.updatedAt);
+  for (const m of metas) check(m.updatedAt);
+  return maxIso;
+}
+
+async function persistBundleToIdb(params: {
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfMetadata: TursoPdfMetadataRecord[];
+  watermarkIso?: string;
+  lastDeltaCheckAt?: number;
+  snapshotSignature?: string;
+  lastStaticCheckAt?: number;
+}): Promise<void> {
+  const now = Date.now();
+  const prevMeta = await idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null);
+  const watermark =
+    params.watermarkIso ||
+    computeMaxUpdatedIso(
+      params.pdfSummaries,
+      params.dafaSummaries,
+      params.pdfMetadata,
+      prevMeta?.watermarkIso || ''
+    );
+  await Promise.all([
+    idbSet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY, {
+      records: params.pdfSummaries,
+      fetchedAt: now,
+    }),
+    idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
+      records: params.dafaSummaries,
+      fetchedAt: now,
+    }),
+    idbSet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY, {
+      records: params.pdfMetadata,
+      fetchedAt: now,
+    }),
+    idbSet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY, {
+      watermarkIso: watermark,
+      lastDeltaCheckAt:
+        params.lastDeltaCheckAt !== undefined ? params.lastDeltaCheckAt : now,
+      snapshotSignature:
+        params.snapshotSignature !== undefined
+          ? params.snapshotSignature
+          : prevMeta?.snapshotSignature,
+      lastStaticCheckAt:
+        params.lastStaticCheckAt !== undefined
+          ? params.lastStaticCheckAt
+          : prevMeta?.lastStaticCheckAt,
+    }),
+  ]).catch(() => null);
+}
+
+async function probeStaticSnapshotSignature(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch('/data/summaries.json', {
+      method: 'HEAD',
+      cache: 'no-cache',
+    });
+    if (!res.ok) return null;
+    const etag = res.headers.get('etag') || '';
+    const lastMod = res.headers.get('last-modified') || '';
+    const len = res.headers.get('content-length') || '';
+    if (etag || lastMod || len) {
+      return `${etag}|${lastMod}|${len}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchStaticRepoSummariesSnapshot(): Promise<{
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfMetadata: TursoPdfMetadataRecord[];
+  watermarkIso: string;
+} | null> {
+  if (typeof window === 'undefined') return null;
+  if (staticSnapshotInFlight) return staticSnapshotInFlight;
+
+  const run = (async () => {
+    try {
+      const res = await fetch('/data/summaries.json', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json') && !ct.includes('text/plain')) {
+        return null;
+      }
+      const etag = res.headers.get('etag') || '';
+      const lastMod = res.headers.get('last-modified') || '';
+      const len = res.headers.get('content-length') || '';
+      const json = (await res.json()) as any;
+      const pdfSummaries = Array.isArray(json?.pdfSummaries)
+        ? (json.pdfSummaries as StoredPdfSummaryRecord[])
+        : [];
+      const dafaSummaries = Array.isArray(json?.dafaSummaries)
+        ? (json.dafaSummaries as StoredDafaSummaryRecord[])
+        : [];
+      const pdfMetadata = Array.isArray(json?.pdfMetadata)
+        ? (json.pdfMetadata as TursoPdfMetadataRecord[])
+        : [];
+
+      if (pdfSummaries.length === 0 && dafaSummaries.length === 0) {
+        return null;
+      }
+
+      const [existingPdfIdb, existingDafaIdb, existingMetaIdb] = await Promise.all([
+        idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY).catch(() => null),
+        idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
+        idbGet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY).catch(() => null),
+      ]);
+
+      // Non-destructive smart merge: preserves clean updafaSummary/updafaItems & newer records
+      const mergedPdfs = smartMergePdfRecords(existingPdfIdb?.records || [], pdfSummaries);
+      const mergedDafas = smartMergeDafaRecords(existingDafaIdb?.records || [], dafaSummaries);
+      const mergedMetas = mergeByPath(existingMetaIdb?.records || [], pdfMetadata);
+
+      const snapshotIso =
+        typeof json?.updatedAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(json.updatedAt)
+          ? json.updatedAt
+          : computeMaxUpdatedIso(pdfSummaries, dafaSummaries, pdfMetadata);
+      const signature =
+        etag || lastMod || len
+          ? `${etag}|${lastMod}|${len}`
+          : `v:${snapshotIso}|d:${dafaSummaries.length}|u:${countUpdafaRecords(dafaSummaries)}`;
+
+      await persistBundleToIdb({
+        pdfSummaries: mergedPdfs,
+        dafaSummaries: mergedDafas,
+        pdfMetadata: mergedMetas,
+        watermarkIso: snapshotIso,
+        lastDeltaCheckAt: 0,
+        snapshotSignature: signature,
+        lastStaticCheckAt: Date.now(),
+      });
+
+      return {
+        pdfSummaries: mergedPdfs,
+        dafaSummaries: mergedDafas,
+        pdfMetadata: mergedMetas,
+        watermarkIso: snapshotIso,
+      };
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    staticSnapshotInFlight = null;
+  });
+
+  staticSnapshotInFlight = run;
+  return run;
+}
+
+async function fetchPaginatedDafaChunksFromServer(forceFresh = false): Promise<StoredDafaSummaryRecord[]> {
+  const PAGE_SIZE = 600;
+  const collected: StoredDafaSummaryRecord[] = [];
+  let offset = 0;
+
+  while (true) {
+    const url = `/api/get-summaries?type=dafa&offset=${offset}&limit=${PAGE_SIZE}${
+      forceFresh ? '&fresh=1' : ''
+    }`;
+    const { ok, data } = await safeFetchJson(url);
+    if (!ok || !data?.success) {
+      if (offset === 0) {
+        throw new Error(data?.error || 'Turso दफा सारांश लोड गर्न सकिएन।');
+      }
+      break;
+    }
+    const chunk = Array.isArray(data.dafaSummaries)
+      ? (data.dafaSummaries as StoredDafaSummaryRecord[])
+      : [];
+    collected.push(...chunk);
+
+    if (!data.hasMore || chunk.length === 0) {
+      break;
+    }
+    offset =
+      typeof data.nextOffset === 'number' && data.nextOffset > offset
+        ? data.nextOffset
+        : offset + chunk.length;
+    if (offset > 50000) break;
+  }
+
+  return collected;
+}
+
+async function syncTursoDeltaSince(sinceIso?: string): Promise<{
+  pdfSummaries: StoredPdfSummaryRecord[];
+  dafaSummaries: StoredDafaSummaryRecord[];
+  pdfMetadata: TursoPdfMetadataRecord[];
+  changed: boolean;
+}> {
+  if (deltaSyncInFlight) return deltaSyncInFlight;
+
+  const run = (async () => {
+    const [snapMeta, existingPdfIdb, existingDafaIdb, existingMetaIdb] = await Promise.all([
+      idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
+      idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY).catch(() => null),
+      idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
+      idbGet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY).catch(() => null),
+    ]);
+
+    const prevPdfs = existingPdfIdb?.records || [];
+    const prevDafas = existingDafaIdb?.records || [];
+    const prevMetas = existingMetaIdb?.records || [];
+
+    // 1. Check if static /data/summaries.json was updated or never merged into this browser's IDB
+    const now = Date.now();
+    const shouldCheckStatic =
+      !snapMeta?.snapshotSignature ||
+      prevDafas.length === 0 ||
+      !snapMeta?.lastStaticCheckAt ||
+      now - snapMeta.lastStaticCheckAt >= DELTA_CHECK_MIN_INTERVAL_MS;
+
+    let currentPdfs = prevPdfs;
+    let currentDafas = prevDafas;
+    let currentMetas = prevMetas;
+    let effectiveSince = sinceIso || snapMeta?.watermarkIso || '';
+    let staticUpdated = false;
+
+    if (shouldCheckStatic) {
+      const headSig = await probeStaticSnapshotSignature();
+      const needsStaticDownload =
+        !snapMeta?.snapshotSignature ||
+        prevDafas.length === 0 ||
+        (headSig !== null && headSig !== snapMeta.snapshotSignature);
+
+      if (needsStaticDownload) {
+        const snap = await fetchStaticRepoSummariesSnapshot().catch(() => null);
+        if (snap) {
+          staticUpdated =
+            didPdfCollectionImprove(currentPdfs, snap.pdfSummaries) ||
+            didDafaCollectionImprove(currentDafas, snap.dafaSummaries);
+          currentPdfs = snap.pdfSummaries;
+          currentDafas = snap.dafaSummaries;
+          currentMetas = snap.pdfMetadata;
+          if (!effectiveSince || snap.watermarkIso > effectiveSince) {
+            effectiveSince = snap.watermarkIso;
+          }
+        }
+      } else {
+        await idbSet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY, {
+          watermarkIso: snapMeta?.watermarkIso || '',
+          lastDeltaCheckAt: snapMeta?.lastDeltaCheckAt || 0,
+          snapshotSignature: snapMeta?.snapshotSignature,
+          lastStaticCheckAt: now,
+        }).catch(() => null);
+      }
+    }
+
+    // 2. If still no valid watermark, hydrate safely via paginated endpoints
+    if (!effectiveSince || !/^\d{4}-\d{2}-\d{2}T/.test(effectiveSince)) {
+      const bundle = await fetchSummariesBundleFromServer(false);
+      const pdfChanged = didPdfCollectionImprove(prevPdfs, bundle.pdfSummaries);
+      const dafaChanged = didDafaCollectionImprove(prevDafas, bundle.dafaSummaries);
+      if (pdfChanged) {
+        for (const cb of pendingPdfDeltaListeners) cb(bundle.pdfSummaries);
+      }
+      if (dafaChanged) {
+        for (const cb of pendingDafaDeltaListeners) cb(bundle.dafaSummaries);
+      }
+      return { ...bundle, changed: pdfChanged || dafaChanged };
+    }
+
+    // 3. Respect delta cooldown if we checked Turso very recently
+    if (
+      !staticUpdated &&
+      snapMeta?.lastDeltaCheckAt &&
+      Date.now() - snapMeta.lastDeltaCheckAt < DELTA_CHECK_MIN_INTERVAL_MS
+    ) {
+      return {
+        pdfSummaries: currentPdfs,
+        dafaSummaries: currentDafas,
+        pdfMetadata: currentMetas,
+        changed: false,
+      };
+    }
+
+    // 4. Check lightweight Turso delta since watermark (fallback to static if API fails)
+    let deltaPdfs: StoredPdfSummaryRecord[] = [];
+    let deltaDafas: StoredDafaSummaryRecord[] = [];
+    let deltaMetas: TursoPdfMetadataRecord[] = [];
+    try {
+      const { ok, data } = await safeFetchJson(
+        `/api/get-summaries?type=all&since=${encodeURIComponent(effectiveSince)}&limit=600`
+      );
+      if (ok && data?.success) {
+        deltaPdfs = Array.isArray(data.pdfSummaries)
+          ? (data.pdfSummaries as StoredPdfSummaryRecord[])
+          : [];
+        deltaDafas = Array.isArray(data.dafaSummaries)
+          ? (data.dafaSummaries as StoredDafaSummaryRecord[])
+          : [];
+        deltaMetas = Array.isArray(data.pdfMetadata)
+          ? (data.pdfMetadata as TursoPdfMetadataRecord[])
+          : [];
+
+        let nextOffset =
+          data.hasMore && typeof data.nextOffset === 'number' ? data.nextOffset : null;
+        while (nextOffset !== null && nextOffset > 0 && nextOffset < 50000) {
+          const pageResp = await safeFetchJson(
+            `/api/get-summaries?type=dafa&since=${encodeURIComponent(effectiveSince)}&offset=${nextOffset}&limit=600`
+          );
+          if (!pageResp.ok || !pageResp.data?.success) break;
+          const more = Array.isArray(pageResp.data.dafaSummaries)
+            ? (pageResp.data.dafaSummaries as StoredDafaSummaryRecord[])
+            : [];
+          if (more.length === 0) break;
+          deltaDafas.push(...more);
+          nextOffset =
+            pageResp.data.hasMore && typeof pageResp.data.nextOffset === 'number'
+              ? pageResp.data.nextOffset
+              : null;
+        }
+      }
+    } catch {
+      // ignore transient delta error when static snapshot already loaded
+    }
+
+    const mergedPdfs = smartMergePdfRecords(currentPdfs, deltaPdfs);
+    const mergedDafas = smartMergeDafaRecords(currentDafas, deltaDafas);
+    const mergedMetas = mergeByPath(currentMetas, deltaMetas);
+
+    const nextWatermark = computeMaxUpdatedIso(
+      deltaPdfs,
+      deltaDafas,
+      deltaMetas,
+      effectiveSince
+    );
+
+    const pdfChanged = didPdfCollectionImprove(prevPdfs, mergedPdfs);
+    const dafaChanged = didDafaCollectionImprove(prevDafas, mergedDafas);
+    const changed = staticUpdated || pdfChanged || dafaChanged || deltaMetas.length > 0;
+
+    await persistBundleToIdb({
+      pdfSummaries: mergedPdfs,
+      dafaSummaries: mergedDafas,
+      pdfMetadata: mergedMetas,
+      watermarkIso: nextWatermark,
+      lastDeltaCheckAt: Date.now(),
+      lastStaticCheckAt: Date.now(),
+    });
+
+    if (pdfChanged) {
+      for (const cb of pendingPdfDeltaListeners) cb(mergedPdfs);
+    }
+    if (dafaChanged) {
+      for (const cb of pendingDafaDeltaListeners) cb(mergedDafas);
+    }
+
+    return {
+      pdfSummaries: mergedPdfs,
+      dafaSummaries: mergedDafas,
+      pdfMetadata: mergedMetas,
+      changed,
+    };
+  })().finally(() => {
+    deltaSyncInFlight = null;
+    pendingPdfDeltaListeners.clear();
+    pendingDafaDeltaListeners.clear();
+  });
+
+  deltaSyncInFlight = run;
+  return run;
+}
+
+function scheduleBackgroundDeltaSync(options?: {
+  watermarkIso?: string;
+  onPdfUpdate?: (records: StoredPdfSummaryRecord[]) => void;
+  onDafaUpdate?: (records: StoredDafaSummaryRecord[]) => void;
+}): void {
+  if (options?.onPdfUpdate) pendingPdfDeltaListeners.add(options.onPdfUpdate);
+  if (options?.onDafaUpdate) pendingDafaDeltaListeners.add(options.onDafaUpdate);
+  void syncTursoDeltaSince(options?.watermarkIso).catch(() => null);
+}
+
 async function fetchCoreSummariesFromServer(forceFresh = false): Promise<{
   pdfSummaries: StoredPdfSummaryRecord[];
   pdfMetadata: TursoPdfMetadataRecord[];
@@ -360,9 +960,13 @@ async function fetchCoreSummariesFromServer(forceFresh = false): Promise<{
     if (!ok || !data?.success) {
       throw new Error(data?.error || 'Turso PDF सारांश लोड गर्न सकिएन।');
     }
-    const pdfSummaries = Array.isArray(data.pdfSummaries)
-      ? (data.pdfSummaries as StoredPdfSummaryRecord[])
-      : [];
+    const existingPdfIdb = await idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(
+      IDB_PDF_CACHE_KEY
+    ).catch(() => null);
+    const pdfSummaries = smartMergePdfRecords(
+      existingPdfIdb?.records || [],
+      Array.isArray(data.pdfSummaries) ? (data.pdfSummaries as StoredPdfSummaryRecord[]) : []
+    );
     const pdfMetadata = Array.isArray(data.pdfMetadata)
       ? (data.pdfMetadata as TursoPdfMetadataRecord[])
       : [];
@@ -388,19 +992,16 @@ async function fetchCoreSummariesFromServer(forceFresh = false): Promise<{
 async function fetchDafaSummariesFromServer(forceFresh = false): Promise<StoredDafaSummaryRecord[]> {
   if (dafaSyncInFlight && !forceFresh) return dafaSyncInFlight;
   const run = (async () => {
-    const url = forceFresh ? '/api/get-summaries?type=dafa&fresh=1' : '/api/get-summaries?type=dafa';
-    const { ok, data } = await safeFetchJson(url);
-    if (!ok || !data?.success) {
-      throw new Error(data?.error || 'Turso दफा सारांश लोड गर्न सकिएन।');
-    }
-    const dafaSummaries = Array.isArray(data.dafaSummaries)
-      ? (data.dafaSummaries as StoredDafaSummaryRecord[])
-      : [];
+    const [existingIdb, fetched] = await Promise.all([
+      idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
+      fetchPaginatedDafaChunksFromServer(forceFresh),
+    ]);
+    const merged = smartMergeDafaRecords(existingIdb?.records || [], fetched);
     await idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
-      records: dafaSummaries,
+      records: merged,
       fetchedAt: Date.now(),
     }).catch(() => null);
-    return dafaSummaries;
+    return merged;
   })().finally(() => {
     dafaSyncInFlight = null;
   });
@@ -415,36 +1016,24 @@ async function fetchSummariesBundleFromServer(forceFresh = false): Promise<{
 }> {
   if (allSyncInFlight && !forceFresh) return allSyncInFlight;
   const run = (async () => {
-    const url = forceFresh ? '/api/get-summaries?type=all&fresh=1' : '/api/get-summaries?type=all';
-    const { ok, data } = await safeFetchJson(url);
-    if (!ok || !data?.success) {
-      throw new Error(data?.error || 'Turso सारांश लोड गर्न सकिएन।');
-    }
-    const pdfSummaries = Array.isArray(data.pdfSummaries)
-      ? (data.pdfSummaries as StoredPdfSummaryRecord[])
-      : [];
-    const dafaSummaries = Array.isArray(data.dafaSummaries)
-      ? (data.dafaSummaries as StoredDafaSummaryRecord[])
-      : [];
-    const pdfMetadata = Array.isArray(data.pdfMetadata)
-      ? (data.pdfMetadata as TursoPdfMetadataRecord[])
-      : [];
+    const [core, dafas, existingPdfIdb, existingDafaIdb, existingMetaIdb] = await Promise.all([
+      fetchCoreSummariesFromServer(forceFresh),
+      fetchPaginatedDafaChunksFromServer(forceFresh),
+      idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY).catch(() => null),
+      idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
+      idbGet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY).catch(() => null),
+    ]);
 
-    const now = Date.now();
-    await Promise.all([
-      idbSet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY, {
-        records: pdfSummaries,
-        fetchedAt: now,
-      }),
-      idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
-        records: dafaSummaries,
-        fetchedAt: now,
-      }),
-      idbSet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY, {
-        records: pdfMetadata,
-        fetchedAt: now,
-      }),
-    ]).catch(() => null);
+    const pdfSummaries = smartMergePdfRecords(existingPdfIdb?.records || [], core.pdfSummaries);
+    const dafaSummaries = smartMergeDafaRecords(existingDafaIdb?.records || [], dafas);
+    const pdfMetadata = mergeByPath(existingMetaIdb?.records || [], core.pdfMetadata);
+
+    await persistBundleToIdb({
+      pdfSummaries,
+      dafaSummaries,
+      pdfMetadata,
+      lastDeltaCheckAt: Date.now(),
+    });
 
     return { pdfSummaries, dafaSummaries, pdfMetadata };
   })().finally(() => {
@@ -486,18 +1075,19 @@ export async function getCachedDafaSummary(
   try {
     const cachedIdb = await idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY);
     const localHit = cachedIdb?.records?.find(r => r.docId === dafaId);
-    if (localHit) return localHit;
-  } catch {
-    // ignore
-  }
-  try {
+    if (localHit && hasValidUpdafaPayload(localHit)) return localHit;
+
+    // Fetch single item cleanly from Turso if missing locally or missing updafa
     const { ok, data } = await safeFetchJson(
       `/api/get-summaries?type=dafa&docId=${encodeURIComponent(dafaId)}`
     );
     if (ok && data?.success && Array.isArray(data.dafaSummaries) && data.dafaSummaries[0]) {
-      return data.dafaSummaries[0] as StoredDafaSummaryRecord;
+      const serverRec = data.dafaSummaries[0] as StoredDafaSummaryRecord;
+      const merged = localHit ? smartMergeSingleDafaRecord(localHit, serverRec) : serverRec;
+      await upsertCachedCollectionRecords(IDB_DAFA_CACHE_KEY, [merged]).catch(() => null);
+      return merged;
     }
-    return null;
+    return localHit || null;
   } catch {
     return null;
   }
@@ -507,30 +1097,40 @@ export async function listAllCachedPdfSummaries(options?: {
   forceRefresh?: boolean;
   onBackgroundUpdate?: (records: StoredPdfSummaryRecord[]) => void;
 }): Promise<StoredPdfSummaryRecord[]> {
-  const cachedIdb = await idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY);
-  const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records));
+  const [cachedIdb, snapMeta] = await Promise.all([
+    idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY).catch(() => null),
+    idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
+  ]);
+  const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records) && cachedIdb.records.length > 0);
   const isFresh = Boolean(
-    hasCached && cachedIdb && Date.now() - cachedIdb.fetchedAt < PDF_CACHE_TTL_MS
+    hasCached &&
+      cachedIdb &&
+      snapMeta?.snapshotSignature &&
+      Date.now() - cachedIdb.fetchedAt < PDF_CACHE_TTL_MS
   );
 
-  if (!options?.forceRefresh && hasCached && cachedIdb?.records && cachedIdb.records.length > 0) {
-    if (!isFresh) {
-      void fetchCoreSummariesFromServer(false)
-        .then(fresh => {
-          options?.onBackgroundUpdate?.(fresh.pdfSummaries);
-        })
-        .catch(() => null);
+  if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
+    if (!isFresh || !snapMeta?.lastStaticCheckAt || Date.now() - snapMeta.lastStaticCheckAt >= DELTA_CHECK_MIN_INTERVAL_MS) {
+      scheduleBackgroundDeltaSync({ onPdfUpdate: options?.onBackgroundUpdate });
     }
     return cachedIdb.records;
   }
 
   try {
-    if (options?.forceRefresh) {
-      const bundle = await fetchSummariesBundleFromServer(true);
-      return bundle.pdfSummaries;
+    if (!options?.forceRefresh) {
+      const staticSnap = await fetchStaticRepoSummariesSnapshot();
+      if (staticSnap && staticSnap.pdfSummaries.length > 0) {
+        scheduleBackgroundDeltaSync({
+          watermarkIso: staticSnap.watermarkIso,
+          onPdfUpdate: options?.onBackgroundUpdate,
+        });
+        return staticSnap.pdfSummaries;
+      }
+      const core = await fetchCoreSummariesFromServer(false);
+      return core.pdfSummaries;
     }
-    const core = await fetchCoreSummariesFromServer(false);
-    return core.pdfSummaries;
+    const bundle = await fetchSummariesBundleFromServer(true);
+    return bundle.pdfSummaries;
   } catch {
     return cachedIdb?.records || [];
   }
@@ -540,29 +1140,40 @@ export async function listAllCachedDafaSummaries(options?: {
   forceRefresh?: boolean;
   onBackgroundUpdate?: (records: StoredDafaSummaryRecord[]) => void;
 }): Promise<StoredDafaSummaryRecord[]> {
-  const cachedIdb = await idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY);
-  const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records));
+  const [cachedIdb, snapMeta] = await Promise.all([
+    idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
+    idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
+  ]);
+  const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records) && cachedIdb.records.length > 0);
   const isFresh = Boolean(
-    hasCached && cachedIdb && Date.now() - cachedIdb.fetchedAt < DAFA_CACHE_TTL_MS
+    hasCached &&
+      cachedIdb &&
+      snapMeta?.snapshotSignature &&
+      Date.now() - cachedIdb.fetchedAt < DAFA_CACHE_TTL_MS
   );
 
-  if (!options?.forceRefresh && hasCached && cachedIdb?.records && cachedIdb.records.length > 0) {
-    if (!isFresh) {
-      void fetchDafaSummariesFromServer(false)
-        .then(fresh => {
-          options?.onBackgroundUpdate?.(fresh);
-        })
-        .catch(() => null);
+  if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
+    // Always schedule lightweight background static+delta check on startup if signature missing or check interval elapsed
+    if (!isFresh || !snapMeta?.lastStaticCheckAt || Date.now() - snapMeta.lastStaticCheckAt >= DELTA_CHECK_MIN_INTERVAL_MS) {
+      scheduleBackgroundDeltaSync({ onDafaUpdate: options?.onBackgroundUpdate });
     }
     return cachedIdb.records;
   }
 
   try {
-    if (options?.forceRefresh) {
-      const bundle = await fetchSummariesBundleFromServer(true);
-      return bundle.dafaSummaries;
+    if (!options?.forceRefresh) {
+      const staticSnap = await fetchStaticRepoSummariesSnapshot();
+      if (staticSnap && staticSnap.dafaSummaries.length > 0) {
+        scheduleBackgroundDeltaSync({
+          watermarkIso: staticSnap.watermarkIso,
+          onDafaUpdate: options?.onBackgroundUpdate,
+        });
+        return staticSnap.dafaSummaries;
+      }
+      return await fetchDafaSummariesFromServer(false);
     }
-    return await fetchDafaSummariesFromServer(false);
+    const bundle = await fetchSummariesBundleFromServer(true);
+    return bundle.dafaSummaries;
   } catch {
     return cachedIdb?.records || [];
   }
@@ -576,61 +1187,77 @@ export async function listAllCachedPdfMetadata(options?: {
     return cachedIdb.records;
   }
   try {
-    if (options?.forceRefresh) {
-      const bundle = await fetchSummariesBundleFromServer(true);
-      return bundle.pdfMetadata;
+    if (!options?.forceRefresh) {
+      const staticSnap = await fetchStaticRepoSummariesSnapshot();
+      if (staticSnap && staticSnap.pdfMetadata.length > 0) {
+        return staticSnap.pdfMetadata;
+      }
+      const core = await fetchCoreSummariesFromServer(false);
+      return core.pdfMetadata;
     }
-    const core = await fetchCoreSummariesFromServer(false);
-    return core.pdfMetadata;
+    const bundle = await fetchSummariesBundleFromServer(true);
+    return bundle.pdfMetadata;
   } catch {
     return cachedIdb?.records || [];
   }
 }
 
+async function fetchStaticUpdafaInventorySnapshot(): Promise<PdfUpdafaInventoryRecord[] | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const staticRes = await fetch('/data/updafa_inventory.json', {
+      headers: { Accept: 'application/json' },
+    });
+    if (!staticRes.ok) return null;
+    const ct = staticRes.headers.get('content-type') || '';
+    if (!ct.includes('application/json') && !ct.includes('text/plain')) return null;
+    const json = (await staticRes.json()) as any;
+    if (Array.isArray(json?.records) && json.records.length > 0) {
+      await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
+        IDB_UPDAFA_INV_CACHE_KEY,
+        { records: json.records, fetchedAt: Date.now() }
+      ).catch(() => null);
+      return json.records as PdfUpdafaInventoryRecord[];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function listCachedUpdafaInventory(options?: {
   forceRefresh?: boolean;
+  onBackgroundUpdate?: (records: PdfUpdafaInventoryRecord[]) => void;
 }): Promise<PdfUpdafaInventoryRecord[]> {
   const cachedIdb = await idbGet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
     IDB_UPDAFA_INV_CACHE_KEY
-  );
+  ).catch(() => null);
 
   if (!options?.forceRefresh && cachedIdb?.records && cachedIdb.records.length > 0) {
-    const isFresh = Date.now() - cachedIdb.fetchedAt < DAFA_CACHE_TTL_MS;
+    const isFresh = Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 15;
     if (!isFresh) {
-      void safeFetchJson('/api/updafa-inventory')
-        .then(async ({ ok, data }) => {
-          if (ok && data?.success && Array.isArray(data.records)) {
-            await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
-              IDB_UPDAFA_INV_CACHE_KEY,
-              { records: data.records, fetchedAt: Date.now() }
-            );
-          }
-        })
-        .catch(() => null);
+      void (async () => {
+        const staticInv = await fetchStaticUpdafaInventorySnapshot();
+        if (staticInv && staticInv.length > 0) {
+          options?.onBackgroundUpdate?.(staticInv);
+        }
+        const { ok, data } = await safeFetchJson('/api/updafa-inventory');
+        if (ok && data?.success && Array.isArray(data.records)) {
+          await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
+            IDB_UPDAFA_INV_CACHE_KEY,
+            { records: data.records, fetchedAt: Date.now() }
+          ).catch(() => null);
+          options?.onBackgroundUpdate?.(data.records as PdfUpdafaInventoryRecord[]);
+        }
+      })().catch(() => null);
     }
     return cachedIdb.records;
   }
 
-  if (!options?.forceRefresh && typeof window !== 'undefined') {
-    try {
-      const staticRes = await fetch('/data/updafa_inventory.json', {
-        headers: { Accept: 'application/json' },
-      });
-      if (staticRes.ok) {
-        const ct = staticRes.headers.get('content-type') || '';
-        if (ct.includes('application/json') || ct.includes('text/plain')) {
-          const json = (await staticRes.json()) as any;
-          if (Array.isArray(json?.records) && json.records.length > 0) {
-            await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
-              IDB_UPDAFA_INV_CACHE_KEY,
-              { records: json.records, fetchedAt: Date.now() }
-            ).catch(() => null);
-            return json.records as PdfUpdafaInventoryRecord[];
-          }
-        }
-      }
-    } catch {
-      // fall through to API
+  if (!options?.forceRefresh) {
+    const staticInv = await fetchStaticUpdafaInventorySnapshot();
+    if (staticInv && staticInv.length > 0) {
+      return staticInv;
     }
   }
 
@@ -892,7 +1519,7 @@ export async function saveDafaSummariesBatchToTurso(
     };
   });
   const savedAll: StoredDafaSummaryRecord[] = [];
-  const CHUNK_SIZE = 200;
+  const CHUNK_SIZE = 50;
   for (let i = 0; i < mergedItems.length; i += CHUNK_SIZE) {
     const chunk = mergedItems.slice(i, i + CHUNK_SIZE);
     const isLast = i + CHUNK_SIZE >= mergedItems.length;
@@ -984,9 +1611,9 @@ export async function migrateSummariesAndMetadataToTurso(params: {
   let githubSynced = false;
   let githubError: string | undefined;
 
-  const CHUNK_PDF = 80;
-  const CHUNK_DAFA = 250;
-  const CHUNK_META = 150;
+  const CHUNK_PDF = 40;
+  const CHUNK_DAFA = 60;
+  const CHUNK_META = 100;
 
   type BatchTask = {
     pdfSummaries?: Array<Partial<StoredPdfSummaryRecord>>;

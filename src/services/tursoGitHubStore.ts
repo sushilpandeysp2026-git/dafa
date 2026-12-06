@@ -657,7 +657,10 @@ async function commitJsonFileToGitHub(
   payload: unknown,
   commitMessage: string
 ): Promise<GitHubSyncResult> {
-  const serializedJson = `${JSON.stringify(payload, null, 2)}\n`;
+  const isLargeSummariesFile = repoRelPath === 'data/summaries.json';
+  const serializedJson = isLargeSummariesFile
+    ? JSON.stringify(payload)
+    : `${JSON.stringify(payload, null, 2)}\n`;
   mirrorJsonToLocalAndPublic(repoRelPath, serializedJson);
 
   const { repo, branch } = getGitHubDataRepoConfig();
@@ -678,10 +681,7 @@ async function commitJsonFileToGitHub(
     .map(s => encodeURIComponent(s))
     .join('/');
   const apiUrl = `https://api.github.com/repos/${repo}/contents/${encodedPath}`;
-  const encodedContent = Buffer.from(
-    `${JSON.stringify(payload, null, 2)}\n`,
-    'utf8'
-  ).toString('base64');
+  const encodedContent = Buffer.from(serializedJson, 'utf8').toString('base64');
 
   const writeAttempt = async (): Promise<Response> => {
     let existingSha: string | undefined;
@@ -1082,6 +1082,9 @@ async function readSummariesFallbackFromGitHub(options: {
   type: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata';
   docId?: string;
   pdfPath?: string;
+  since?: string;
+  offset?: number;
+  limit?: number;
   tursoConfigured: boolean;
 }): Promise<{
   tursoConfigured: boolean;
@@ -1090,8 +1093,11 @@ async function readSummariesFallbackFromGitHub(options: {
   pdfSummaries: StoredPdfSummaryRecord[];
   dafaSummaries: StoredDafaSummaryRecord[];
   pdfMetadata: TursoPdfMetadataRecord[];
+  totalDafas?: number;
+  hasMore?: boolean;
+  nextOffset?: number | null;
 }> {
-  const { type, docId, pdfPath, tursoConfigured } = options;
+  const { type, docId, pdfPath, since, offset = 0, limit, tursoConfigured } = options;
   const needSummariesJson = type !== 'metadata';
   const needPdfsJson = type === 'all' || type === 'core' || type === 'metadata';
   const [summariesFallback, pdfsFallback] = await Promise.all([
@@ -1127,18 +1133,42 @@ async function readSummariesFallbackFromGitHub(options: {
     dafas = dafas.filter(d => d.pdfPath === pdfPath);
     metas = metas.filter(m => m.path === pdfPath);
   }
+  if (since) {
+    pdfs = pdfs.filter(p => String(p.updatedAt || '') >= since);
+    dafas = dafas.filter(d => String(d.updatedAt || '') >= since);
+    metas = metas.filter(m => String(m.updatedAt || '') >= since);
+  }
 
   const includePdf = type === 'all' || type === 'core' || type === 'pdf';
   const includeDafa = type === 'all' || type === 'dafa';
   const includeMetadata = type === 'all' || type === 'core' || type === 'metadata';
+
+  let pagedDafas = includeDafa ? dafas : [];
+  let totalDafas: number | undefined;
+  let hasMore: boolean | undefined;
+  let nextOffset: number | null | undefined;
+  if (includeDafa && typeof limit === 'number' && limit > 0) {
+    pagedDafas = [...pagedDafas].sort(
+      (a, b) =>
+        String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')) ||
+        String(a.docId || '').localeCompare(String(b.docId || ''))
+    );
+    totalDafas = pagedDafas.length;
+    const safeOffset = Math.max(0, offset);
+    const sliced = pagedDafas.slice(safeOffset, safeOffset + limit);
+    hasMore = safeOffset + sliced.length < totalDafas;
+    nextOffset = hasMore ? safeOffset + sliced.length : null;
+    pagedDafas = sliced;
+  }
 
   return {
     tursoConfigured,
     source: 'github',
     fallbackUsed: true,
     pdfSummaries: includePdf ? pdfs : [],
-    dafaSummaries: includeDafa ? dafas : [],
+    dafaSummaries: pagedDafas,
     pdfMetadata: includeMetadata ? metas : [],
+    ...(totalDafas !== undefined ? { totalDafas, hasMore, nextOffset } : {}),
   };
 }
 
@@ -1146,6 +1176,9 @@ export async function readAllSummariesFromTurso(options?: {
   type?: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata';
   docId?: string;
   pdfPath?: string;
+  since?: string;
+  offset?: number;
+  limit?: number;
 }): Promise<{
   tursoConfigured: boolean;
   source: 'turso' | 'github';
@@ -1153,16 +1186,32 @@ export async function readAllSummariesFromTurso(options?: {
   pdfSummaries: StoredPdfSummaryRecord[];
   dafaSummaries: StoredDafaSummaryRecord[];
   pdfMetadata: TursoPdfMetadataRecord[];
+  totalDafas?: number;
+  hasMore?: boolean;
+  nextOffset?: number | null;
 }> {
   const type = options?.type || 'all';
   const docId = String(options?.docId || '').trim();
   const pdfPath = String(options?.pdfPath || '').trim();
+  const rawSince = String(options?.since || '').trim();
+  const since = rawSince && /^\d{4}-\d{2}-\d{2}T/.test(rawSince) ? rawSince.slice(0, 64) : '';
+  const rawLimit = Number(options?.limit);
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(2000, Math.max(1, Math.floor(rawLimit)))
+      : undefined;
+  const rawOffset = Number(options?.offset);
+  const offset =
+    Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
 
   if (!isTursoConfigured()) {
     return readSummariesFallbackFromGitHub({
       type,
       docId,
       pdfPath,
+      since,
+      offset,
+      limit,
       tursoConfigured: false,
     });
   }
@@ -1171,57 +1220,124 @@ export async function readAllSummariesFromTurso(options?: {
     const needPdf = type === 'all' || type === 'core' || type === 'pdf';
     const needDafa = type === 'all' || type === 'dafa';
     const needMetadata = type === 'all' || type === 'core' || type === 'metadata';
+    const isDafaPaginated = Boolean(needDafa && !docId && limit !== undefined);
 
-    const { pdfSummaries, dafaSummaries, pdfMetadata } = await runTursoRead(async client => {
-      const [pdfRowsRes, dafaRowsRes, metaRowsRes] = await Promise.all([
-        needPdf
-          ? docId
-            ? client.execute({
-                sql: `SELECT * FROM pdf_summaries WHERE doc_id = ? LIMIT 1`,
-                args: [docId],
-              })
-            : pdfPath
-              ? client.execute({
-                  sql: `SELECT * FROM pdf_summaries WHERE pdf_path = ?`,
-                  args: [pdfPath],
-                })
-              : client.execute(`SELECT * FROM pdf_summaries WHERE is_public = 1`)
-          : Promise.resolve(null),
-        needDafa
-          ? docId
+    const { pdfSummaries, dafaSummaries, pdfMetadata, totalDafas } = await runTursoRead(
+      async client => {
+        const dafaQueryPromise = !needDafa
+          ? Promise.resolve(null)
+          : docId
             ? client.execute({
                 sql: `SELECT * FROM dafa_summaries WHERE doc_id = ? LIMIT 1`,
                 args: [docId],
               })
-            : pdfPath
-              ? client.execute({
-                  sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ?`,
-                  args: [pdfPath],
-                })
-              : client.execute(`SELECT * FROM dafa_summaries WHERE is_public = 1`)
-          : Promise.resolve(null),
-        needMetadata
-          ? pdfPath
+            : isDafaPaginated && limit !== undefined
+              ? pdfPath
+                ? client.execute({
+                    sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ? ORDER BY updated_at ASC, doc_id ASC LIMIT ? OFFSET ?`,
+                    args: [pdfPath, limit, offset],
+                  })
+                : since
+                  ? client.execute({
+                      sql: `SELECT * FROM dafa_summaries WHERE is_public = 1 AND updated_at >= ? ORDER BY updated_at ASC, doc_id ASC LIMIT ? OFFSET ?`,
+                      args: [since, limit, offset],
+                    })
+                  : client.execute({
+                      sql: `SELECT * FROM dafa_summaries WHERE is_public = 1 ORDER BY updated_at ASC, doc_id ASC LIMIT ? OFFSET ?`,
+                      args: [limit, offset],
+                    })
+              : pdfPath
+                ? client.execute({
+                    sql: `SELECT * FROM dafa_summaries WHERE pdf_path = ?`,
+                    args: [pdfPath],
+                  })
+                : since
+                  ? client.execute({
+                      sql: `SELECT * FROM dafa_summaries WHERE is_public = 1 AND updated_at >= ?`,
+                      args: [since],
+                    })
+                  : client.execute(`SELECT * FROM dafa_summaries WHERE is_public = 1`);
+
+        const dafaCountPromise = !isDafaPaginated
+          ? Promise.resolve(null)
+          : pdfPath
             ? client.execute({
-                sql: `SELECT * FROM pdf_metadata WHERE path = ? LIMIT 1`,
+                sql: `SELECT COUNT(*) as total FROM dafa_summaries WHERE pdf_path = ?`,
                 args: [pdfPath],
               })
-            : client.execute(`SELECT * FROM pdf_metadata`)
-          : Promise.resolve(null),
-      ]);
+            : since
+              ? client.execute({
+                  sql: `SELECT COUNT(*) as total FROM dafa_summaries WHERE is_public = 1 AND updated_at >= ?`,
+                  args: [since],
+                })
+              : client.execute(`SELECT COUNT(*) as total FROM dafa_summaries WHERE is_public = 1`);
 
-      return {
-        pdfSummaries: pdfRowsRes
-          ? pdfRowsRes.rows.map(r => rowToStoredPdfSummary(r as Record<string, any>))
-          : [],
-        dafaSummaries: dafaRowsRes
-          ? dafaRowsRes.rows.map(r => rowToStoredDafaSummary(r as Record<string, any>))
-          : [],
-        pdfMetadata: metaRowsRes
-          ? metaRowsRes.rows.map(r => rowToPdfMetadata(r as Record<string, any>))
-          : [],
-      };
-    });
+        const [pdfRowsRes, dafaRowsRes, metaRowsRes, dafaCountRes] = await Promise.all([
+          needPdf
+            ? docId
+              ? client.execute({
+                  sql: `SELECT * FROM pdf_summaries WHERE doc_id = ? LIMIT 1`,
+                  args: [docId],
+                })
+              : pdfPath
+                ? client.execute({
+                    sql: `SELECT * FROM pdf_summaries WHERE pdf_path = ?`,
+                    args: [pdfPath],
+                  })
+                : since
+                  ? client.execute({
+                      sql: `SELECT * FROM pdf_summaries WHERE is_public = 1 AND updated_at >= ?`,
+                      args: [since],
+                    })
+                  : client.execute(`SELECT * FROM pdf_summaries WHERE is_public = 1`)
+            : Promise.resolve(null),
+          dafaQueryPromise,
+          needMetadata
+            ? pdfPath
+              ? client.execute({
+                  sql: `SELECT * FROM pdf_metadata WHERE path = ? LIMIT 1`,
+                  args: [pdfPath],
+                })
+              : since
+                ? client.execute({
+                    sql: `SELECT * FROM pdf_metadata WHERE updated_at >= ?`,
+                    args: [since],
+                  })
+                : client.execute(`SELECT * FROM pdf_metadata`)
+            : Promise.resolve(null),
+          dafaCountPromise,
+        ]);
+
+        const counted =
+          dafaCountRes && dafaCountRes.rows[0]
+            ? Number((dafaCountRes.rows[0] as Record<string, any>).total || 0)
+            : undefined;
+
+        return {
+          pdfSummaries: pdfRowsRes
+            ? pdfRowsRes.rows.map(r => rowToStoredPdfSummary(r as Record<string, any>))
+            : [],
+          dafaSummaries: dafaRowsRes
+            ? dafaRowsRes.rows.map(r => rowToStoredDafaSummary(r as Record<string, any>))
+            : [],
+          pdfMetadata: metaRowsRes
+            ? metaRowsRes.rows.map(r => rowToPdfMetadata(r as Record<string, any>))
+            : [],
+          totalDafas: counted,
+        };
+      }
+    );
+
+    const hasMore =
+      isDafaPaginated && totalDafas !== undefined
+        ? offset + dafaSummaries.length < totalDafas
+        : undefined;
+    const nextOffset =
+      hasMore === true
+        ? offset + dafaSummaries.length
+        : hasMore === false
+          ? null
+          : undefined;
 
     return {
       tursoConfigured: true,
@@ -1230,6 +1346,7 @@ export async function readAllSummariesFromTurso(options?: {
       pdfSummaries,
       dafaSummaries,
       pdfMetadata,
+      ...(totalDafas !== undefined ? { totalDafas, hasMore, nextOffset } : {}),
     };
   } catch (err) {
     console.warn('[Turso read failed, falling back to GitHub data/*.json]', err);
@@ -1237,6 +1354,9 @@ export async function readAllSummariesFromTurso(options?: {
       type,
       docId,
       pdfPath,
+      since,
+      offset,
+      limit,
       tursoConfigured: true,
     });
   }
@@ -1447,7 +1567,7 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
     const cleanUpdafaItems: UpdafaSummaryItem[] = (
       Array.isArray(raw?.updafaItems) ? raw.updafaItems : []
     )
-      .slice(0, 30)
+      .slice(0, 80)
       .map((it: any) => ({
         label: clampStr(it?.label || 'उपदफा', 80),
         ...(it?.title ? { title: clampStr(it.title, 200) } : {}),
@@ -1645,15 +1765,26 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
   let githubSync: GitHubSyncResult | undefined;
   let pdfsGithubSync: GitHubSyncResult | undefined;
   if (!params.skipGitHubSync && allStmts.length > 0) {
-    githubSync = await syncSummariesToGitHub(
-      params.commitMessage ||
-        `Update data/summaries.json (PDF: ${savedPdfs.length}, Dafa: ${savedDafas.length}, Meta: ${savedMetadata.length})`
-    );
-    if (savedMetadata.length > 0) {
-      pdfsGithubSync = await syncPdfsToGitHub(
+    try {
+      githubSync = await syncSummariesToGitHub(
         params.commitMessage ||
-          `Update data/pdfs.json (${savedMetadata.length} PDF metadata entries)`
+          `Update data/summaries.json (PDF: ${savedPdfs.length}, Dafa: ${savedDafas.length}, Meta: ${savedMetadata.length})`
       );
+      if (savedMetadata.length > 0) {
+        pdfsGithubSync = await syncPdfsToGitHub(
+          params.commitMessage ||
+            `Update data/pdfs.json (${savedMetadata.length} PDF metadata entries)`
+        );
+      }
+    } catch (ghErr: any) {
+      const { repo, branch } = getGitHubDataRepoConfig();
+      githubSync = {
+        synced: false,
+        path: 'data/summaries.json',
+        repo,
+        branch,
+        error: ghErr?.message || 'GitHub सिंक असफल (Turso मा सेभ सुरक्षित छ)।',
+      };
     }
   }
 

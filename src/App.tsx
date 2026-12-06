@@ -503,7 +503,10 @@ export default function App() {
         setRawFirestoreDafaSummaries(dafas);
         return dafas;
       });
-      const invPromise = listCachedUpdafaInventory({ forceRefresh }).then(inventory => {
+      const invPromise = listCachedUpdafaInventory({
+        forceRefresh,
+        onBackgroundUpdate: updatedInv => setUpdafaInventory(updatedInv),
+      }).then(inventory => {
         setUpdafaInventory(inventory);
         return inventory;
       });

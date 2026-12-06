@@ -1057,20 +1057,48 @@ app.use('/pdfs', (_req, res) => {
   res.status(404).type('text/plain').send('PDF file not found');
 });
 
+let httpServer: ReturnType<typeof app.listen>;
+
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(path.resolve(__dirname, 'dist')));
   app.get('*', (req, res) => {
     res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
   });
-} else {
-  const { createServer } = await import('vite');
-  const vite = await createServer({
-    server: { middlewareMode: true },
-    appType: 'spa',
+  httpServer = app.listen(port, '0.0.0.0', () => {
+    console.log(`Server running at http://0.0.0.0:${port}`);
   });
-  app.use(vite.middlewares);
-}
+} else {
+  let viteMiddleware: express.RequestHandler | null = null;
+  let viteInitPromise: Promise<void> | null = null;
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`Server running at http://0.0.0.0:${port}`);
-});
+  app.use(async (req, res, next) => {
+    if (!viteMiddleware && viteInitPromise) {
+      await viteInitPromise;
+    }
+    if (viteMiddleware) {
+      return viteMiddleware(req, res, next);
+    }
+    return next();
+  });
+
+  httpServer = app.listen(port, '0.0.0.0', () => {
+    console.log(`Server running at http://0.0.0.0:${port}`);
+  });
+
+  viteInitPromise = import('vite')
+    .then(({ createServer }) =>
+      createServer({
+        server: {
+          middlewareMode: true,
+          hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        },
+        appType: 'spa',
+      })
+    )
+    .then(vite => {
+      viteMiddleware = vite.middlewares;
+    })
+    .catch(err => {
+      console.error('[Vite dev middleware init error]', err);
+    });
+}

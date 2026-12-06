@@ -17,7 +17,11 @@ import {
 } from '../utils/urlUtils';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  buildCanonicalDafaLookupIndex,
+  buildDafaSummaryDocId,
+  findBestDafaRecordForRow,
+} from '../utils/summaryDocIds';
 import {
   deleteSummaryFromTurso,
   fetchAuthRoleFromServer,
@@ -105,42 +109,43 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
 
   const dafaDocId = row ? buildDafaSummaryDocId(row) : '';
 
+  const canonicalDafaIndex = React.useMemo(
+    () => (cachedDafaMap ? buildCanonicalDafaLookupIndex(cachedDafaMap.values()) : undefined),
+    [cachedDafaMap]
+  );
+
   useEffect(() => {
     if (!isOpen || !row || !dafaDocId) return;
     setDafaError('');
-    let fromMem = cachedDafaMap?.get(dafaDocId);
-    if (!fromMem && cachedDafaMap) {
-      const targetCanon = canonicalPdfKey(row.pdf_name || row.pdf_path);
-      const rSec = (row.section_id || '').trim();
-      const rAnu = (row.anusuchi_id || '').trim();
-      const rPage = (row.title_page || row.anusuchi_print_page || '').trim();
-      for (const candidate of cachedDafaMap.values()) {
-        if (canonicalPdfKey(candidate.pdfName || candidate.pdfPath) !== targetCanon) continue;
-        if (
-          (candidate.sectionId || '').trim() === rSec &&
-          (candidate.anusuchiId || '').trim() === rAnu &&
-          (!rPage || !(candidate.titlePage || '').trim() || (candidate.titlePage || '').trim() === rPage)
-        ) {
-          fromMem = candidate;
-          break;
-        }
-      }
-    }
+    const fromMem = findBestDafaRecordForRow(row, cachedDafaMap, canonicalDafaIndex);
     if (fromMem) {
       setDafaSummary(fromMem);
       setDafaSaved(true);
-      return;
+      if (hasCleanUpdafaSummary(fromMem)) {
+        return;
+      }
     }
 
     let cancelled = false;
-    setDafaSummary(null);
-    setDafaSaved(false);
-    setDafaLoading(true);
+    if (!fromMem) {
+      setDafaSummary(null);
+      setDafaSaved(false);
+    }
+    setDafaLoading(!fromMem);
     getCachedDafaSummary(dafaDocId)
       .then(cached => {
         if (cancelled) return;
-        if (cached && !isDirtyOrIncompleteDafaRecord(cached)) {
-          setDafaSummary(sanitizeDafaSummaryItem(cached));
+        if (cached && (!isDirtyOrIncompleteDafaRecord(cached) || hasCleanUpdafaSummary(cached))) {
+          const san = sanitizeDafaSummaryItem(cached);
+          setDafaSummary(prev =>
+            prev && hasCleanUpdafaSummary(prev) && !hasCleanUpdafaSummary(san)
+              ? {
+                  ...san,
+                  updafaSummary: prev.updafaSummary,
+                  updafaItems: prev.updafaItems,
+                }
+              : san
+          );
           setDafaSaved(true);
         }
       })
@@ -153,7 +158,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, row, dafaDocId, cachedDafaMap]);
+  }, [isOpen, row, dafaDocId, cachedDafaMap, canonicalDafaIndex]);
 
   useEffect(() => {
     setShowUpdafaPromptBox(false);
@@ -860,11 +865,11 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
               </div>
             )}
 
-            {!isSignedIn && !canWriteMasterStore && (
+            {!isSignedIn && !canWriteMasterStore && (!dafaSummary || !updafaReady) && (
               <div className="mb-2.5 rounded-lg bg-white border border-indigo-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-slate-700 text-[11px]">
                   <LogIn className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>ताजा दफा तथा उपदफा सारांशको लागि Google बाट Sign-In गर्नुहोस्।</span>
+                  <span>बाँकी दफा वा उपदफा सारांश AI बाट तयार गर्न मात्र Google Sign-In आवश्यक छ (सेभ भएका सारांश स्वतः देखिन्छन्)।</span>
                 </span>
                 <button
                   type="button"

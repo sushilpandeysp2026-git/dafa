@@ -150,10 +150,14 @@ export function computeSummaryCoverage(
     ) {
       dafaById.set(d.docId, d);
     }
-    if (!isDirtyOrIncompleteDafaRecord(d)) {
+    if (!isDirtyOrIncompleteDafaRecord(d) || hasCleanUpdafaSummary(d)) {
       const cRowKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
       const prevCanon = dafaByCanonicalRow.get(cRowKey);
-      if (!prevCanon || (!hasCleanUpdafaSummary(prevCanon) && hasCleanUpdafaSummary(d))) {
+      if (
+        !prevCanon ||
+        (isDirtyOrIncompleteDafaRecord(prevCanon) && !isDirtyOrIncompleteDafaRecord(d)) ||
+        (!hasCleanUpdafaSummary(prevCanon) && hasCleanUpdafaSummary(d))
+      ) {
         dafaByCanonicalRow.set(cRowKey, d);
       }
     }
@@ -239,13 +243,16 @@ export function computeSummaryCoverage(
       const secKey = buildCanonicalSectionKey(r);
       const canonRec = dafaByCanonicalRow.get(`${cDocKey}||${secKey}`);
       const idRec = dafaById.get(buildDafaSummaryDocId(r));
+      const idRecCleanDafa = Boolean(idRec && !isDirtyOrIncompleteDafaRecord(idRec));
+      const idRecCleanUp = Boolean(idRec && hasCleanUpdafaSummary(idRec));
+      const canonCleanUp = Boolean(canonRec && hasCleanUpdafaSummary(canonRec));
       const rec =
-        idRec && !isDirtyOrIncompleteDafaRecord(idRec)
-          ? hasCleanUpdafaSummary(idRec)
+        idRec && (idRecCleanDafa || idRecCleanUp)
+          ? idRecCleanUp
             ? idRec
-            : canonRec && hasCleanUpdafaSummary(canonRec)
-            ? { ...idRec, updafaSummary: canonRec.updafaSummary, updafaItems: canonRec.updafaItems }
-            : idRec
+            : canonCleanUp && canonRec
+              ? { ...idRec, updafaSummary: canonRec.updafaSummary, updafaItems: canonRec.updafaItems }
+              : idRec
           : canonRec;
 
       const invEntry = invRec?.perSectionCounts?.[secKey];
@@ -259,10 +266,10 @@ export function computeSummaryCoverage(
 
       if (rec && !isDirtyOrIncompleteDafaRecord(rec)) {
         cleanDafas++;
-        if (hasCleanUpdafaSummary(rec)) {
-          cleanUpdafas++;
-          completedDetectedUpdafas += rowDetectedUpdafas;
-        }
+      }
+      if (rec && hasCleanUpdafaSummary(rec)) {
+        cleanUpdafas++;
+        completedDetectedUpdafas += rowDetectedUpdafas;
       }
     }
 

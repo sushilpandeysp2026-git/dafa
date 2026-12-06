@@ -10,6 +10,7 @@ import type {
 import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
+  normalizeSectionLookupKey,
 } from '../utils/summaryDocIds.js';
 import { canonicalPdfKey } from './urlUtils.js';
 
@@ -52,12 +53,12 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
 
   // Cut off common Gemini English/Nepali self-correction / meta-commentary prefixes or suffixes
   const metaCutPatterns = [
-    /\s*Wait[—,\-:\s][\s\S]*$/i,
-    /\s*Let['’]s[\s\S]*$/i,
-    /\s*Actually[,\s][\s\S]*$/i,
-    /\s*Note\s*:[\s\S]*$/i,
-    /\s*However\s*,[\s\S]*$/i,
-    /\s*Therefore\s*,[\s\S]*$/i,
+    /(?:^|\n|\s)Wait[—,\-:\s][\s\S]*$/i,
+    /(?:^|\n|\s)Let['’]s\s+[\s\S]*$/i,
+    /(?:^|\n|\.\s+)Actually[,\s][\s\S]*$/i,
+    /(?:^|\n|\.\s+)Note\s*:[\s\S]*$/i,
+    /(?:^|\n|\.\s+)However\s*,[\s\S]*$/i,
+    /(?:^|\n|\.\s+)Therefore\s*,[\s\S]*$/i,
     /\s*This\s+summary\s+is\s+for\s+educational[\s\S]*$/i,
     /\s*Done\.\s*End\.[\s\S]*$/i,
     /\s*Finish\.[\s\S]*$/i,
@@ -66,7 +67,6 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
     /\s*I\s+will\s+summarize[\s\S]*$/i,
     /\s*\[\s*page\b[\s\S]*$/i,
     /\s*\[\s*cite\s*:[\s\S]*$/i,
-    /\s*\(?नोट\s*:[\s\S]*$/i,
     /\s*\(यो वाक्य[\s\S]*$/i,
     /\s*Other\s*विवरणमा सुधार\s*:[\s\S]*$/i,
     /\s*धन्यवाद[।.!]?\s*(?:अब\s+यहाँ|यहाँ\s+केही|केही\s+मुख्य)[\s\S]*$/i,
@@ -76,9 +76,7 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
     /\s*तर\s+माथिको\s+अतिरिक्त\s+वाक्य[\s\S]*$/i,
     /\s*माफ\s+गर्नुहोला[^।)]*(?:[।.)]|$)/gi,
     /\s*ल,\s*ठीक\s+छ[^।)]*(?:[।.)]|$)/gi,
-    /\s*[\(\[]?\s*(?:संक्षिप्त(?:\s+र\s+सटीक\s+रूप)?|सङ्क्षेप)\s*:[\s\S]*$/i,
     /\s*[\(\[]?\s*[०-९0-9]+\s*[-–]\s*[०-९0-9]+\s*वाक्यमा\s+सीमित\s+गरौं\s*:[\s\S]*$/i,
-    /\s*[—\-–]\s*(?:यसलाई\s*[०-९0-9\-–]+[^:]*:|दफा\s+[०-९0-9]+[।.\s]*(?:\(|$))[\s\S]*$/i,
     /\s*[०-९0-9]+\s+शब्दको\s+सट्टामा\s+यो\s+[०-९0-9\-–]+\s*वाक्यको\s+स्पष्ट\s+सारांश\s+हो[।.]?/gi,
     /\s*(?:यो\s+दफा\s+यतिमा\s+नै\s+सीमित\s+छ|यसरी\s+दुई\s+वाक्यमा\s+नै\s+यसको\s+पूर्ण\s+अर्थ\s+खुल्दछ|कुनै\s+थप\s+व्याख्याको\s+आवश्यकता\s+छैन|यो\s+कानूनी\s+पाठसँग\s+पूर्णतः\s+मेल\s+खान्छ|सबै\s+शब्दहरू\s+मानक\s+नेपाली\s+युनिकोडमा\s+छन्|कुनै\s+अशुद्ध\s+वा\s+अपभ्रंश\s+शब्दहरू\s+छैनन्|यो\s+जानकारी\s+पूर्ण\s+र\s+विश्वसनीय\s+छ|यो\s+नै\s+उत्तम\s+प्रस्तुति\s+हो|[१1][०0][०0]%\s*शुद्ध\s*नेपाली\s*भाषामा\s*जानकारी\s*दिइएको\s*छ)[।.]?/gi,
   ];
@@ -185,10 +183,10 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
   // Collapse repeated ending punctuation like ।।”, । -> ।
   s = s.replace(/[।,\s"“”']+$/g, match => (/[।]/.test(match) ? '।' : '')).trim();
 
-  // Ensure proper ending punctuation if non-empty (allow ।) at end of parenthetical note)
-  if (s && !/[।.?!)]$/.test(s)) {
+  // Ensure proper ending punctuation only on single-line prose (preserve bulleted multiline summaries)
+  if (s && !s.includes('\n') && !/[।.?!)]$/.test(s)) {
     const lastStop = Math.max(s.lastIndexOf('।'), s.lastIndexOf('.'));
-    if (lastStop > s.length * 0.45) {
+    if (lastStop > s.length * 0.65) {
       s = s.slice(0, lastStop + 1).trim();
     }
   }
@@ -214,43 +212,55 @@ export function sanitizeObligationsList(items: string[] | undefined | null): str
 }
 
 const ALLOWED_LEGAL_LATIN = new Set([
-  'pdf',
-  'uav',
-  'gps',
-  'gis',
-  'orthophoto',
-  'dem',
-  'dtm',
-  'gcp',
-  'rtk',
-  'dgps',
-  'dna',
-  'fir',
-  'sms',
-  'otp',
-  'vat',
-  'pan',
-  'it',
-  'ai',
-  'url',
-  'id',
+  'pdf', 'uav', 'gps', 'gis', 'orthophoto', 'dem', 'dtm', 'gcp', 'rtk', 'dgps',
+  'dna', 'fir', 'sms', 'otp', 'vat', 'pan', 'it', 'ai', 'url', 'id', 'uid',
+  'qr', 'pin', 'bs', 'ad', 'km', 'sq', 'ha', 'mm', 'cm', 'rs', 'npr', 'usd',
+  'no', 'vs', 'etc', 'ltd', 'pvt', 'inc', 'act', 'sop', 'mis', 'lrmis', 'dlis',
+  'pam', 'cad', 'utm', 'iso', 'ngo', 'ingo', 'un', 'eu', 'nrn', 'vdc', 'app',
+  'api', 'json', 'email', 'online', 'offline', 'digital', 'portal', 'website',
+  'bank', 'atm', 'kyc', 'tin', 'cit', 'nic', 'sim', 'form', 'file', 'code',
+  'data', 'software', 'server', 'ii', 'iii', 'iv', 'vi', 'vii', 'viii', 'ix',
 ]);
 
 /**
- * Checks whether Nepali text still contains stray English words / meta leaks
- * (excluding recognized technical acronyms when summarizing technical survey rules).
+ * Checks whether Nepali text contains leaked AI English thought-traces / prose
+ * or is predominantly untranslated English, while allowing standard acronyms & terms.
  */
 export function hasDisallowedEnglishLeak(text: string): boolean {
   if (!text) return false;
+  if (
+    /\b(?:let\s+me|let['’]s|i\s+will|i\s+cannot|please\s+provide|here\s+is\s+the|not\s+present\s+in|according\s+to\s+the\s+text|cannot\s+be\s+summarized|thinking\s+process|as\s+an\s+ai)\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  // 4+ consecutive Latin words of 3+ letters indicates an untranslated English sentence leak
+  if (/\b[A-Za-z]{3,}(?:\s+[A-Za-z]{2,}){3,}\b/.test(text)) {
+    const matches = text.match(/\b[A-Za-z]{3,}(?:\s+[A-Za-z]{2,}){3,}\b/g) || [];
+    const hasNonAcronymSentence = matches.some(phrase =>
+      phrase.split(/\s+/).some(w => !ALLOWED_LEGAL_LATIN.has(w.toLowerCase()))
+    );
+    if (hasNonAcronymSentence) return true;
+  }
+
   const words = text.match(/[A-Za-z]{2,}/g) || [];
   if (words.length === 0) return false;
   const disallowed = words.filter(w => !ALLOWED_LEGAL_LATIN.has(w.toLowerCase()));
-  return disallowed.length > 0;
+  if (disallowed.length === 0) return false;
+
+  const devCount = (text.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
+  const latinChars = disallowed.join('').length;
+  // Allow occasional English terms/names inside genuine Devanagari Nepali text
+  if (devCount >= 12 && latinChars < devCount * 0.35 && disallowed.length <= 8) {
+    return false;
+  }
+  return true;
 }
 
 export function isPlaceholderDafaSummary(summaryNepali: string | undefined | null): boolean {
   const s = (summaryNepali || '').trim();
-  if (!s || s.length < 30) return true;
+  if (!s || s.length < 15) return true;
   if (/सम्बन्धी कानूनी व्यवस्था[।.]?$/.test(s)) return true;
   if (/^सारांश उपलब्ध छ[।.]?$/.test(s)) return true;
   return false;
@@ -303,7 +313,7 @@ export function isDirtyOrIncompleteDafaRecord(
   if (hasCorruptedCmapArtifacts(full)) return true;
   if (hasDisallowedEnglishLeak(full)) return true;
   if (
-    /(thought|Note:|Wait[—,\s]|Let's|Actually,|keyObligations|Done\.|Finish\.|भित्रै|नोट\s*:|गल्ती\s+सच्याएर|गल्तीले\s+आयो|माफ\s+गर्नुहोला|संक्षिप्त\s*:|सङ्क्षेप\s*:|संक्षिप्त\s+र\s+सटीक\s+रूप|वाक्यमा\s+सीमित\s+गरौं|शब्दको\s+सट्टामा|मानक\s+नेपाली\s+युनिकोडमा\s+छन्|[१1][०0][०0]%\s*शुद्ध\s*नेपाली\s*भाषामा\s*जानकारी\s*दिइएको\s*छ|औपचारिक\s+कानू?नी\s+(?:सल्लाह|परामर्श)\s+होइन|सल्लाहको\s+रूपमा\s+(?:नलिनुहोला|लिनु\s+हुँदैन)|शैक्षिक\s+तथा\s+(?:सूचनामूलक|सचेतनामूलक)|शैक्षिक\s+र\s+(?:सूचनात्मक|जानकारीमूलक)|जानकारीमूलक\s+उद्देश्यका\s+लागि\s+मात्र\s+हो)/i.test(
+    /(?:thought\s*भित्रै|thought\s*बन्द|Note:|Wait[—,\s]|Let['’]s|Actually,|keyObligations|Done\.|Finish\.|नोट\s*:\s*(?:त्रुटि|सच्या|माफ|अपूर्ण)|गल्ती\s+सच्याएर|गल्तीले\s+आयो|माफ\s+गर्नुहोला|संक्षिप्त\s+र\s+सटीक\s+रूप|वाक्यमा\s+सीमित\s+गरौं|शब्दको\s+सट्टामा|मानक\s+नेपाली\s+युनिकोडमा\s+छन्|[१1][०0][०0]%\s*शुद्ध\s*नेपाली\s*भाषामा\s*जानकारी\s*दिइएको\s*छ|औपचारिक\s+कानू?नी\s+(?:सल्लाह|परामर्श)\s+होइन|सल्लाहको\s+रूपमा\s+(?:नलिनुहोला|लिनु\s+हुँदैन)|शैक्षिक\s+तथा\s+(?:सूचनामूलक|सचेतनामूलक)|शैक्षिक\s+र\s+(?:सूचनात्मक|जानकारीमूलक)|जानकारीमूलक\s+उद्देश्यका\s+लागि\s+मात्र\s+हो)/i.test(
       full
     )
   ) {
@@ -317,7 +327,7 @@ export function isDirtyOrIncompleteDafaRecord(
   if (sents.length > 1 && new Set(sents).size < sents.length) return true;
 
   const devCount = (summary.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
-  if (devCount < 20) return true;
+  if (devCount < 10) return true;
   return false;
 }
 
@@ -356,7 +366,9 @@ export function sanitizeUpdafaItemsList(
     const raw = rawAny as any;
     const rawLabel = String(raw.label || raw.subclause || raw.updafa || raw.id || '').trim();
     const label =
-      sanitizeNepaliSummaryText(rawLabel)
+      rawLabel
+        .replace(/[\uE000-\uF8FF]/g, '')
+        .replace(/<\/?br\s*\/?>/gi, ' ')
         .replace(/[।.\s]+$/g, '')
         .trim() || rawLabel;
     const rawTitle = raw.title || raw.heading || raw.topic;
@@ -367,7 +379,7 @@ export function sanitizeUpdafaItemsList(
     const obligations = sanitizeObligationsList(
       raw.obligations || raw.keyObligations || raw.key_obligations
     );
-    if (!summaryNepali || summaryNepali.length < 10) continue;
+    if (!summaryNepali || summaryNepali.length < 6) continue;
     const norm = `${label}||${summaryNepali}`.replace(/[।.\s()"'“”]+/g, '');
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
@@ -377,7 +389,7 @@ export function sanitizeUpdafaItemsList(
       summaryNepali,
       ...(obligations.length > 0 ? { obligations } : {}),
     });
-    if (cleaned.length >= 40) break;
+    if (cleaned.length >= 80) break;
   }
   return cleaned;
 }
@@ -389,17 +401,17 @@ export function hasCleanUpdafaSummary(
   const items = Array.isArray(record.updafaItems) ? record.updafaItems : [];
   const cleanItems = items.filter(it => {
     const s = sanitizeNepaliSummaryText(it?.summaryNepali || '');
-    if (!s || s.length < 15) return false;
+    if (!s || s.length < 8) return false;
     if (isWatermarkOrRefusalText(s) || hasCorruptedCmapArtifacts(s) || hasDisallowedEnglishLeak(s)) {
       return false;
     }
     const devCount = (s.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
-    return devCount >= 10;
+    return devCount >= 5;
   });
   if (cleanItems.length > 0) return true;
 
   const updafaSummary = sanitizeNepaliSummaryText(record.updafaSummary || '');
-  if (!updafaSummary || updafaSummary.length < 25) return false;
+  if (!updafaSummary || updafaSummary.length < 15) return false;
   if (
     isWatermarkOrRefusalText(updafaSummary) ||
     hasCorruptedCmapArtifacts(updafaSummary) ||
@@ -408,7 +420,7 @@ export function hasCleanUpdafaSummary(
     return false;
   }
   const devCount = (updafaSummary.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
-  return devCount >= 15;
+  return devCount >= 10;
 }
 
 export function sanitizeDafaSummaryItem<T extends DafaSummaryItem>(item: T): T {
@@ -544,11 +556,11 @@ export function computePendingFirestoreSyncRecords(
   const dafasToSync: StoredDafaSummaryRecord[] = [];
 
   for (const rep of repairedDafas) {
-    if (isDirtyOrIncompleteDafaRecord(rep)) continue;
+    if (isDirtyOrIncompleteDafaRecord(rep) && !hasCleanUpdafaSummary(rep)) continue;
     const fsRec = fsDafaMap.get(rep.docId);
     if (
       !fsRec ||
-      isDirtyOrIncompleteDafaRecord(fsRec) ||
+      (isDirtyOrIncompleteDafaRecord(fsRec) && !hasCleanUpdafaSummary(fsRec)) ||
       (!hasCleanUpdafaSummary(fsRec) && hasCleanUpdafaSummary(rep))
     ) {
       dafasToSync.push(rep);
@@ -649,9 +661,13 @@ export function mirrorRepeatedDocumentSummaries(
   const dafaMap = new Map<string, StoredDafaSummaryRecord>(dafas.map(d => [d.docId, d]));
   const cleanDafaByCanonical = new Map<string, StoredDafaSummaryRecord>();
   const cleanDafaByFallbackSec = new Map<string, StoredDafaSummaryRecord>();
+  const cleanDafaByNormSec = new Map<string, StoredDafaSummaryRecord>();
 
   for (const d of dafas) {
-    if (isDirtyOrIncompleteDafaRecord(d)) continue;
+    const cleanMain = !isDirtyOrIncompleteDafaRecord(d);
+    const cleanUp = hasCleanUpdafaSummary(d);
+    if (!cleanMain && !cleanUp) continue;
+
     const cKey = canonicalDafaItemMatchKey(
       d.pdfName || d.pdfPath,
       d.sectionId,
@@ -660,13 +676,19 @@ export function mirrorRepeatedDocumentSummaries(
       ''
     );
     const existingCanon = cleanDafaByCanonical.get(cKey);
-    if (!existingCanon || (!hasCleanUpdafaSummary(existingCanon) && hasCleanUpdafaSummary(d))) {
+    if (!existingCanon || (!hasCleanUpdafaSummary(existingCanon) && cleanUp)) {
       cleanDafaByCanonical.set(cKey, d);
     }
     const fallbackKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titleName || '').trim()}`;
     const existingFb = cleanDafaByFallbackSec.get(fallbackKey);
-    if (!existingFb || (!hasCleanUpdafaSummary(existingFb) && hasCleanUpdafaSummary(d))) {
+    if (!existingFb || (!hasCleanUpdafaSummary(existingFb) && cleanUp)) {
       cleanDafaByFallbackSec.set(fallbackKey, d);
+    }
+
+    const normSecKey = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${normalizeSectionLookupKey(d.anusuchiId)}`;
+    const existingNorm = cleanDafaByNormSec.get(normSecKey);
+    if (!existingNorm || (!hasCleanUpdafaSummary(existingNorm) && cleanUp)) {
+      cleanDafaByNormSec.set(normSecKey, d);
     }
   }
 
@@ -682,16 +704,21 @@ export function mirrorRepeatedDocumentSummaries(
       canonicalDafaItemMatchKey(r.pdf_name, r.section_id, r.anusuchi_id, r.title_page, '')
     );
     const match2 =
-      match1 ||
+      (match1 && (!existingDafaOk || hasCleanUpdafaSummary(match1)) ? match1 : undefined) ||
       cleanDafaByFallbackSec.get(
         `${canonicalPdfKey(r.pdf_name)}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}||${(r.title_name || '').trim()}`
+      ) ||
+      cleanDafaByNormSec.get(
+        `${canonicalPdfKey(r.pdf_name)}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${normalizeSectionLookupKey(r.anusuchi_id)}`
       );
     if (!match2) continue;
     if (existingDafaOk && !hasCleanUpdafaSummary(match2)) continue;
 
     dafaMap.set(targetDocId, {
       ...match2,
-      ...(existingDafaOk && existing ? { summaryNepali: existing.summaryNepali, keyObligations: existing.keyObligations } : {}),
+      ...(existingDafaOk && existing
+        ? { summaryNepali: existing.summaryNepali, keyObligations: existing.keyObligations }
+        : {}),
       docId: targetDocId,
       pdfPath: r.pdf_path,
       pdfName: r.pdf_name,
@@ -701,8 +728,12 @@ export function mirrorRepeatedDocumentSummaries(
       titlePage: r.title_page || match2.titlePage,
       anusuchiId: r.anusuchi_id || match2.anusuchiId,
       anusuchiTitle: r.anusuchi_title || match2.anusuchiTitle,
-      updafaSummary: hasCleanUpdafaSummary(match2) ? match2.updafaSummary : existing?.updafaSummary || '',
-      updafaItems: hasCleanUpdafaSummary(match2) ? match2.updafaItems : existing?.updafaItems || [],
+      updafaSummary: hasCleanUpdafaSummary(match2)
+        ? match2.updafaSummary
+        : existing?.updafaSummary || '',
+      updafaItems: hasCleanUpdafaSummary(match2)
+        ? match2.updafaItems
+        : existing?.updafaItems || [],
       isPublic: true,
       updatedByUid: match2.updatedByUid || '',
     });
@@ -724,21 +755,118 @@ export interface ExternalAiJsonRecoveryResult {
   cutoffSectionHint?: string;
 }
 
-function stripJsonCodeFencesAndLeadingProse(raw: string): string {
-  const trimmed = raw.trim();
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch && fenceMatch[1]) {
-    return fenceMatch[1].trim();
+function escapeRawControlCharsInJsonStrings(raw: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        out += ch;
+        inString = false;
+        continue;
+      }
+      if (ch === '\n') {
+        out += '\\n';
+        continue;
+      }
+      if (ch === '\r') {
+        out += '\\r';
+        continue;
+      }
+      if (ch === '\t') {
+        out += '\\t';
+        continue;
+      }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    }
+    out += ch;
   }
+  return out.replace(/,\s*([\]}])/g, '$1');
+}
+
+function tryParseJsonFlexible(candidate: string): any {
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const normalized = escapeRawControlCharsInJsonStrings(candidate);
+    return JSON.parse(normalized);
+  }
+}
+
+function extractAllJsonFencesOrRaw(raw: string): string[] {
+  const trimmed = raw.trim();
+  const blocks: string[] = [];
+  const globalFenceRx = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let m: RegExpExecArray | null;
+  while ((m = globalFenceRx.exec(trimmed)) !== null) {
+    if (m[1] && m[1].trim()) blocks.push(m[1].trim());
+  }
+  if (blocks.length > 0) return blocks;
+
   const openFenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]+)$/i);
   if (openFenceMatch && openFenceMatch[1]) {
-    return openFenceMatch[1].trim();
+    return [openFenceMatch[1].trim()];
   }
   const firstBrace = trimmed.search(/[\[{]/);
   if (firstBrace > 0) {
-    return trimmed.slice(firstBrace).trim();
+    return [trimmed.slice(firstBrace).trim()];
   }
-  return trimmed;
+  return [trimmed];
+}
+
+function mergeMultiParsedBlocks(parsedBlocks: any[]): any {
+  if (parsedBlocks.length === 1) return parsedBlocks[0];
+  const mergedPdfSummaries: any[] = [];
+  const mergedDafaSummaries: any[] = [];
+  const mergedLegalRows: any[] = [];
+  const topArray: any[] = [];
+  let metaObj: Record<string, any> = {};
+
+  for (const blk of parsedBlocks) {
+    if (Array.isArray(blk)) {
+      topArray.push(...blk);
+    } else if (blk && typeof blk === 'object') {
+      metaObj = { ...metaObj, ...blk };
+      if (Array.isArray(blk.pdfSummaries)) mergedPdfSummaries.push(...blk.pdfSummaries);
+      if (Array.isArray(blk.pdf_summaries)) mergedPdfSummaries.push(...blk.pdf_summaries);
+      if (Array.isArray(blk.dafaSummaries)) mergedDafaSummaries.push(...blk.dafaSummaries);
+      if (Array.isArray(blk.dafa_summaries)) mergedDafaSummaries.push(...blk.dafa_summaries);
+      if (Array.isArray(blk.updafaSummaries)) mergedDafaSummaries.push(...blk.updafaSummaries);
+      if (Array.isArray(blk.updafa_summaries)) mergedDafaSummaries.push(...blk.updafa_summaries);
+      if (Array.isArray(blk.legalRows)) mergedLegalRows.push(...blk.legalRows);
+      if (Array.isArray(blk.rows)) mergedLegalRows.push(...blk.rows);
+    }
+  }
+
+  if (
+    mergedPdfSummaries.length > 0 ||
+    mergedDafaSummaries.length > 0 ||
+    mergedLegalRows.length > 0
+  ) {
+    return {
+      ...metaObj,
+      ...(mergedPdfSummaries.length > 0 ? { pdfSummaries: mergedPdfSummaries } : {}),
+      ...(mergedDafaSummaries.length > 0 ? { dafaSummaries: mergedDafaSummaries } : {}),
+      ...(mergedLegalRows.length > 0 ? { legalRows: mergedLegalRows } : {}),
+    };
+  }
+  return topArray;
 }
 
 function extractBalancedObjectsFromArraySlice(slice: string): {
@@ -778,7 +906,7 @@ function extractBalancedObjectsFromArraySlice(slice: string): {
         if (depth === 0 && objStart >= 0) {
           const objText = slice.slice(objStart, i + 1);
           try {
-            const parsedObj = JSON.parse(objText.replace(/,\s*([\]}])/g, '$1'));
+            const parsedObj = tryParseJsonFlexible(objText);
             if (parsedObj && typeof parsedObj === 'object') {
               items.push(parsedObj);
               lastParsedEnd = i + 1;
@@ -797,36 +925,67 @@ function extractBalancedObjectsFromArraySlice(slice: string): {
 }
 
 /**
- * Parses JSON output from external AI models, automatically cleaning markdown fences
- * and trailing commas, and safely recovering all 100%-complete items if the AI's response
- * was truncated mid-stream (e.g. cut off partway through an article).
+ * Parses JSON output from external AI models, automatically cleaning markdown fences,
+ * raw newlines inside strings, trailing commas, multiple pasted JSON blocks,
+ * and safely recovering all 100%-complete items if the AI's response was truncated.
  */
 export function parseExternalAiJsonWithRecovery(rawText: string): ExternalAiJsonRecoveryResult {
-  const cleaned = stripJsonCodeFencesAndLeadingProse(rawText);
-  if (!cleaned) {
+  const blocks = extractAllJsonFencesOrRaw(rawText);
+  if (blocks.length === 0 || !blocks[0]) {
     throw new Error('खाली JSON डाटा।');
   }
 
-  // 1. Standard parse
+  // 1. Standard / flexible parse across single or multiple blocks
   try {
+    const parsedAll = blocks.map(b => tryParseJsonFlexible(b));
     return {
-      data: JSON.parse(cleaned),
+      data: mergeMultiParsedBlocks(parsedAll),
       recoveredFromTruncation: false,
       recoveredCount: 0,
     };
   } catch {
-    // 2. Retry after removing common trailing commas before ] or }
-    const noTrailingComma = cleaned.replace(/,\s*([\]}])/g, '$1');
+    // 2. Check for concatenated top-level JSON objects/arrays in a single paste (e.g., "{...}\n{...}")
+    const combinedRaw = blocks.join('\n');
+    const normalizedCombined = escapeRawControlCharsInJsonStrings(combinedRaw);
+    try {
+      const topObjs = extractBalancedObjectsFromArraySlice(normalizedCombined);
+      if (
+        topObjs.items.length > 1 &&
+        topObjs.items.every(
+          o =>
+            o &&
+            typeof o === 'object' &&
+            ('dafaSummaries' in o ||
+              'dafa_summaries' in o ||
+              'pdfSummaries' in o ||
+              'pdf_summaries' in o ||
+              'legalRows' in o ||
+              'docId' in o ||
+              'sectionId' in o ||
+              'section_id' in o)
+        )
+      ) {
+        return {
+          data: mergeMultiParsedBlocks(topObjs.items),
+          recoveredFromTruncation: false,
+          recoveredCount: 0,
+        };
+      }
+    } catch {
+      // fall through to stream truncation recovery
+    }
+
+    const cleaned = blocks[blocks.length - 1];
     try {
       return {
-        data: JSON.parse(noTrailingComma),
+        data: tryParseJsonFlexible(cleaned),
         recoveredFromTruncation: false,
         recoveredCount: 0,
       };
     } catch (origErr: any) {
       // 3. Recovery from truncated array/object stream
       const arrayKeyMatch = cleaned.match(
-        /"(dafaSummaries|dafa_summaries|updafaSummaries|updafa_summaries|legalRows|rows)"\s*:\s*\[/
+        /"(dafaSummaries|dafa_summaries|updafaSummaries|updafa_summaries|pdfSummaries|pdf_summaries|legalRows|rows)"\s*:\s*\[/
       );
       const isTopArray = !arrayKeyMatch && cleaned.startsWith('[');
       if (!arrayKeyMatch && !isTopArray) {

@@ -27,7 +27,11 @@ import {
 } from '../utils/urlUtils';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  buildCanonicalDafaLookupIndex,
+  findBestDafaRecordForRow,
+} from '../utils/summaryDocIds';
+import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
   deduplicateRowsCanonical,
@@ -232,8 +236,9 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
+    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
     for (const r of folderRows) {
-      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
     }
     return m;
@@ -830,6 +835,11 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                         {summaryMatched && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                             सारांशमा भेटियो
+                          </span>
+                        )}
+                        {hasCleanUpdafaSummary(dafaRec) && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                            उपदफा ✓
                           </span>
                         )}
                       </div>

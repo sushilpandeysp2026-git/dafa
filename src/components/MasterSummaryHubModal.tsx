@@ -37,6 +37,7 @@ import {
   buildCanonicalSectionKey,
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
+  normalizeSectionLookupKey,
 } from '../utils/summaryDocIds';
 import {
   deleteSummaryFromTurso,
@@ -1173,11 +1174,13 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             if ('overview' in item || 'keyPoints' in item) rawPdfs.push(item);
             else if (
               'summaryNepali' in item ||
+              'summary_ne' in item ||
               'summary' in item ||
               'updafaSummary' in item ||
               'updafa_summary' in item ||
               'updafaItems' in item ||
-              'updafa_items' in item
+              'updafa_items' in item ||
+              'subclauses' in item
             ) {
               rawDafas.push(item);
             }
@@ -1190,15 +1193,18 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         else if (Array.isArray(parsedRaw.dafa_summaries)) rawDafas = parsedRaw.dafa_summaries;
         else if (Array.isArray(parsedRaw.updafaSummaries)) rawDafas = parsedRaw.updafaSummaries;
         else if (Array.isArray(parsedRaw.updafa_summaries)) rawDafas = parsedRaw.updafa_summaries;
+        else if (Array.isArray(parsedRaw.items)) rawDafas = parsedRaw.items;
         if (rawPdfs.length === 0 && rawDafas.length === 0) {
           if ('overview' in parsedRaw || 'keyPoints' in parsedRaw) rawPdfs = [parsedRaw];
           else if (
             'summaryNepali' in parsedRaw ||
+            'summary_ne' in parsedRaw ||
             'summary' in parsedRaw ||
             'updafaSummary' in parsedRaw ||
             'updafa_summary' in parsedRaw ||
             'updafaItems' in parsedRaw ||
-            'updafa_items' in parsedRaw
+            'updafa_items' in parsedRaw ||
+            'subclauses' in parsedRaw
           ) {
             rawDafas = [parsedRaw];
           }
@@ -1209,6 +1215,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       let importedDafas = 0;
       let skippedInvalid = 0;
       let skippedAlreadySaved = 0;
+      const skipReasons: string[] = [];
+      const addSkipReason = (reason: string) => {
+        if (skipReasons.length < 3 && !skipReasons.includes(reason)) {
+          skipReasons.push(reason);
+        }
+      };
 
       for (const p of rawPdfs) {
         if (!p || typeof p !== 'object') continue;
@@ -1355,9 +1367,13 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         parsedRaw && !Array.isArray(parsedRaw) && typeof parsedRaw === 'object'
           ? String(parsedRaw.pdfName || parsedRaw.pdfPath || '')
           : '';
-      const rootPdfRows = rootPdfHint
-        ? rowsByCanonicalMap.get(canonicalPdfKey(rootPdfHint)) || activeAllRows.filter(r => r.pdf_path === selectedImportDoc?.path) || importDocAllRows
-        : activeAllRows.filter(r => r.pdf_path === selectedImportDoc?.path) || importDocAllRows;
+      const selectedPathRows = selectedImportDoc?.path
+        ? activeAllRows.filter(r => r.pdf_path === selectedImportDoc.path)
+        : [];
+      const docFallbackRows = selectedPathRows.length > 0 ? selectedPathRows : importDocAllRows;
+      const rootCanonRows = rootPdfHint ? rowsByCanonicalMap.get(canonicalPdfKey(rootPdfHint)) : undefined;
+      const rootPdfRows =
+        rootCanonRows && rootCanonRows.length > 0 ? rootCanonRows : docFallbackRows;
 
       const dafaItemsToSave: DafaSummaryItem[] = [];
       for (const rawD of rawDafas) {
@@ -1366,30 +1382,79 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         const rawDocId = String(d.docId || d.doc_id || '').trim();
         const rawSecId = String(d.sectionId || d.section_id || '').trim();
         const rawAnuId = String(d.anusuchiId || d.anusuchi_id || '').trim();
+        const rawTitleName = String(d.titleName || d.title_name || d.title || '').trim();
         const rawPdfName = String(d.pdfName || d.pdf_name || '').trim();
         const rawPdfPath = String(d.pdfPath || d.pdf_path || '').trim();
 
-        const candidateRows =
+        const hintCanonRows =
           rawPdfName || rawPdfPath
-            ? rowsByCanonicalMap.get(canonicalPdfKey(rawPdfName || rawPdfPath)) || rootPdfRows
-            : rootPdfRows;
+            ? rowsByCanonicalMap.get(canonicalPdfKey(rawPdfName || rawPdfPath))
+            : undefined;
+        const candidateRows =
+          hintCanonRows && hintCanonRows.length > 0 ? hintCanonRows : rootPdfRows;
+
+        const rawSecNorm = normalizeSectionLookupKey(rawSecId);
+        const rawAnuNorm = normalizeSectionLookupKey(rawAnuId);
+        const rawTitleNorm = rawTitleName
+          .replace(/[\s.।,:;\-–_()[\]]+/g, '')
+          .toLowerCase();
+
         const matchedRow =
-          (rawDocId ? rowByDocId.get(rawDocId) : undefined) ||
+          (rawDocId
+            ? rowByDocId.get(rawDocId) || candidateRows.find(r => buildDafaSummaryDocId(r) === rawDocId)
+            : undefined) ||
           candidateRows.find(
             r =>
               (rawSecId && r.section_id === rawSecId) ||
               (rawAnuId && r.anusuchi_id === rawAnuId)
-          );
+          ) ||
+          candidateRows.find(r => {
+            const rSecNorm = normalizeSectionLookupKey(r.section_id);
+            const rAnuNorm = normalizeSectionLookupKey(r.anusuchi_id);
+            if (rawSecNorm && (rSecNorm === rawSecNorm || rAnuNorm === rawSecNorm)) return true;
+            if (rawAnuNorm && (rAnuNorm === rawAnuNorm || rSecNorm === rawAnuNorm)) return true;
+            if (rawTitleNorm.length >= 4) {
+              const rTitleNorm = String(r.title_name || r.anusuchi_title || '')
+                .replace(/[\s.।,:;\-–_()[\]]+/g, '')
+                .toLowerCase();
+              if (rTitleNorm && rTitleNorm === rawTitleNorm) return true;
+            }
+            return false;
+          });
 
-        const docId = matchedRow ? buildDafaSummaryDocId(matchedRow) : rawDocId;
         const pdfPath =
           matchedRow?.pdf_path ||
           rawPdfPath ||
           (parsedRaw && !Array.isArray(parsedRaw) ? parsedRaw.pdfPath : '') ||
           selectedImportDoc?.path ||
           '';
+        const fallbackPdfName =
+          matchedRow?.pdf_name ||
+          rawPdfName ||
+          (parsedRaw && !Array.isArray(parsedRaw) ? parsedRaw.pdfName : '') ||
+          selectedImportDoc?.filename ||
+          (pdfPath ? pdfPath.split('/').pop() || '' : '');
+
+        const docId = matchedRow
+          ? buildDafaSummaryDocId(matchedRow)
+          : rawDocId && /^[a-zA-Z0-9_-]{3,}$/.test(rawDocId)
+          ? rawDocId
+          : fallbackPdfName && (rawSecId || rawAnuId || rawTitleName)
+          ? buildDafaSummaryDocId({
+              pdf_name: fallbackPdfName,
+              section_id: rawSecId,
+              anusuchi_id: rawAnuId,
+              title_page: String(d.titlePage || d.title_page || d.page || ''),
+              anusuchi_print_page: String(d.anusuchiPrintPage || d.anusuchi_print_page || ''),
+              order_index: undefined,
+            })
+          : '';
+
         if (!docId || !/^[a-zA-Z0-9_-]+$/.test(docId) || !pdfPath) {
           skippedInvalid++;
+          addSkipReason(
+            `${rawSecId || rawAnuId || rawDocId || 'रेकर्ड'}: PDF वा पहिचान (docId/pdfPath) नमिलेको`
+          );
           continue;
         }
 
@@ -1405,6 +1470,8 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           ? d.updafaItems
           : Array.isArray(d.updafa_items)
           ? d.updafa_items
+          : Array.isArray(d.subclauses)
+          ? d.subclauses
           : [];
         const incomingHasUpdafa = Boolean(rawUpdafaSum || rawUpdafaItems.length > 0);
         if (
@@ -1429,18 +1496,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         const sanitizedDafa = sanitizeDafaSummaryItem<DafaSummaryItem>({
           docId: String(docId),
           pdfPath: String(pdfPath),
-          pdfName: String(
-            matchedRow?.pdf_name ||
-              rawPdfName ||
-              (parsedRaw && !Array.isArray(parsedRaw) ? parsedRaw.pdfName : '') ||
-              selectedImportDoc?.filename ||
-              ''
-          ),
+          pdfName: String(fallbackPdfName),
           folderId: String(
             matchedRow?.folder_id || d.folderId || d.folder_id || selectedImportDoc?.folderId || ''
           ),
           sectionId: String(matchedRow?.section_id || rawSecId || ''),
-          titleName: String(matchedRow?.title_name || d.titleName || d.title_name || ''),
+          titleName: String(matchedRow?.title_name || rawTitleName || ''),
           titlePage: String(
             matchedRow?.title_page ||
               matchedRow?.anusuchi_print_page ||
@@ -1468,6 +1529,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         const updafaCleanOk = hasCleanUpdafaSummary(sanitizedDafa);
         if (!dafaCleanOk && !updafaCleanOk) {
           skippedInvalid++;
+          addSkipReason(
+            `${rawSecId || rawAnuId || docId}: शुद्ध नेपाली सारांश वा उपदफा पाठ अपूर्ण`
+          );
           continue;
         }
         dafaItemsToSave.push(sanitizedDafa);
@@ -1491,6 +1555,9 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
         importedDafas = savedDafas.length;
       }
 
+      const skipDetailSuffix =
+        skipReasons.length > 0 ? ` (${skipReasons.join(' | ')})` : '';
+
       if (importedPdfs === 0 && importedDafas === 0 && importedRowsCount === 0) {
         if (skippedAlreadySaved > 0 && skippedInvalid === 0) {
           setImportMessage(
@@ -1505,7 +1572,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
               skippedAlreadySaved
             )} पहिले नै तयार भएकाले छोडियो, ${toDevaNum(
               skippedInvalid
-            )} अपूर्ण/अशुद्ध भेटिए)। कृपया शुद्ध नेपाली युनिकोड र पूरा JSON पक्का गर्नुहोस्।`
+            )} अपूर्ण/अशुद्ध भेटिए${skipDetailSuffix})। कृपया शुद्ध नेपाली युनिकोड र पूरा JSON पक्का गर्नुहोस्।`
           );
         }
       } else {
@@ -1520,7 +1587,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
             skippedAlreadySaved > 0
               ? ` • ${toDevaNum(skippedAlreadySaved)} पहिले नै तयार भएकाले छोडियो`
               : ''
-          }${skippedInvalid > 0 ? ` • ${toDevaNum(skippedInvalid)} अमान्य रेकर्ड छाडियो` : ''}${truncationNotice}`
+          }${skippedInvalid > 0 ? ` • ${toDevaNum(skippedInvalid)} अमान्य रेकर्ड छाडियो${skipDetailSuffix}` : ''}${truncationNotice}`
         );
         setExternalJsonInput('');
       }

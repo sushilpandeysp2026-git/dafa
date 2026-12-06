@@ -1971,6 +1971,8 @@ export async function saveCustomLegalRowsForPdf(params: {
       ? r.updafa_items
       : Array.isArray(r.updafaItems)
       ? r.updafaItems
+      : Array.isArray((r as any).subclauses)
+      ? (r as any).subclauses
       : [];
     const cleanedUpdafaSummary = rawUpdafaSummary
       ? (sanitizeNepaliSummaryText(rawUpdafaSummary) || rawUpdafaSummary).slice(0, 5000)

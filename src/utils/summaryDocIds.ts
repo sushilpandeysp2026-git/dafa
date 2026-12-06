@@ -54,3 +54,138 @@ export function buildCanonicalSectionKey(
   return `${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
 }
 
+export function normalizeSectionLookupKey(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const ascii = String(raw)
+    .replace(/[\u0966-\u096F]/g, ch => String(ch.charCodeAt(0) - 0x0966))
+    .trim()
+    .toLowerCase();
+  const isAnusuchi = /अनुसूची|anusuchi|schedule/i.test(ascii);
+  const stripped = ascii
+    .replace(
+      /^(?:धारा|दफा|नियम|नियमावली|उपनियम|अनुसूची|प्रस्तावना|अध्याय|परिच्छेद|section|article|rule|schedule|anusuchi)\s*[:.\-–]?\s*/gi,
+      ''
+    )
+    .replace(/[\s.।,:;\-–_()[\]]+/g, '');
+  if (!stripped) return '';
+  return isAnusuchi ? `anu_${stripped}` : stripped;
+}
+
+function canonicalPdfSlugForLookup(nameOrPath: string | undefined | null): string {
+  return String(nameOrPath || '')
+    .split('/')
+    .pop()!
+    .replace(/\.pdf$/i, '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function hasRecordUpdafaQuick(rec: { updafaSummary?: string; updafaItems?: unknown[] } | undefined | null): boolean {
+  if (!rec) return false;
+  if (Array.isArray(rec.updafaItems) && rec.updafaItems.length > 0) return true;
+  return Boolean(rec.updafaSummary && rec.updafaSummary.trim().length >= 10);
+}
+
+export interface CanonicalDafaLookupIndex<T extends {
+  docId: string;
+  pdfName?: string;
+  pdfPath?: string;
+  sectionId?: string;
+  titleName?: string;
+  titlePage?: string;
+  anusuchiId?: string;
+  updafaSummary?: string;
+  updafaItems?: unknown[];
+}> {
+  exactMap: Map<string, T>;
+  normMap: Map<string, T>;
+}
+
+export function buildCanonicalDafaLookupIndex<T extends {
+  docId: string;
+  pdfName?: string;
+  pdfPath?: string;
+  sectionId?: string;
+  titleName?: string;
+  titlePage?: string;
+  anusuchiId?: string;
+  updafaSummary?: string;
+  updafaItems?: unknown[];
+}>(records: Iterable<T>): CanonicalDafaLookupIndex<T> {
+  const exactMap = new Map<string, T>();
+  const normMap = new Map<string, T>();
+  for (const rec of records) {
+    if (!rec) continue;
+    const pdfKey = canonicalPdfSlugForLookup(rec.pdfName || rec.pdfPath);
+    if (!pdfKey) continue;
+
+    const exactKey = `${pdfKey}||${(rec.sectionId || '').trim()}||${(rec.anusuchiId || '').trim()}||${(rec.titlePage || '').trim()}`;
+    const prevExact = exactMap.get(exactKey);
+    if (!prevExact || (!hasRecordUpdafaQuick(prevExact) && hasRecordUpdafaQuick(rec))) {
+      exactMap.set(exactKey, rec);
+    }
+
+    const secNorm = normalizeSectionLookupKey(rec.sectionId || rec.titleName);
+    const anuNorm = normalizeSectionLookupKey(rec.anusuchiId);
+    const normKey = `${pdfKey}||${secNorm}||${anuNorm}`;
+    const prevNorm = normMap.get(normKey);
+    if (!prevNorm || (!hasRecordUpdafaQuick(prevNorm) && hasRecordUpdafaQuick(rec))) {
+      normMap.set(normKey, rec);
+    }
+  }
+  return { exactMap, normMap };
+}
+
+export function findBestDafaRecordForRow<T extends {
+  docId: string;
+  pdfName?: string;
+  pdfPath?: string;
+  sectionId?: string;
+  titleName?: string;
+  titlePage?: string;
+  anusuchiId?: string;
+  summaryNepali?: string;
+  updafaSummary?: string;
+  updafaItems?: unknown[];
+}>(
+  row: Pick<
+    LegalRow,
+    'pdf_name' | 'pdf_path' | 'section_id' | 'title_name' | 'anusuchi_id' | 'title_page' | 'anusuchi_print_page' | 'order_index'
+  >,
+  cachedDafaMap: Map<string, T> | undefined | null,
+  canonicalIndex?: CanonicalDafaLookupIndex<T>
+): T | undefined {
+  if (!cachedDafaMap || cachedDafaMap.size === 0) return undefined;
+  const direct = cachedDafaMap.get(buildDafaSummaryDocId(row));
+  if (direct && hasRecordUpdafaQuick(direct)) return direct;
+
+  if (!canonicalIndex) return direct;
+  const pdfKey = canonicalPdfSlugForLookup(row.pdf_name || row.pdf_path);
+  if (!pdfKey) return direct;
+
+  const exactKey = `${pdfKey}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
+  const exactMatch = canonicalIndex.exactMap.get(exactKey);
+
+  const normKey = `${pdfKey}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${normalizeSectionLookupKey(row.anusuchi_id)}`;
+  const normMatch = canonicalIndex.normMap.get(normKey);
+
+  const fallback =
+    exactMatch && hasRecordUpdafaQuick(exactMatch)
+      ? exactMatch
+      : normMatch && hasRecordUpdafaQuick(normMatch)
+        ? normMatch
+        : exactMatch || normMatch;
+
+  if (!direct) return fallback;
+  if (fallback && !hasRecordUpdafaQuick(direct) && hasRecordUpdafaQuick(fallback)) {
+    return {
+      ...direct,
+      updafaSummary: fallback.updafaSummary,
+      updafaItems: fallback.updafaItems,
+    };
+  }
+  return direct;
+}
+

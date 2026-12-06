@@ -22,9 +22,12 @@ import {
 } from 'lucide-react';
 import { marked } from 'marked';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord } from '../types';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import {
-  canonicalPdfKey,
+  buildCanonicalDafaLookupIndex,
+  findBestDafaRecordForRow,
+} from '../utils/summaryDocIds';
+import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
+import {
   compareLegalRows,
   compareNumericPrefixes,
   getDisplaySectionId,
@@ -171,15 +174,11 @@ export const CompareView: React.FC<CompareViewProps> = ({
     });
   }, [documents]);
 
-  // Canonical Dafa lookup fallback so repeated PDFs share clean summaries immediately
-  const canonicalDafaLookup = useMemo(() => {
-    const map = new Map<string, StoredDafaSummaryRecord>();
-    for (const d of cachedDafaMap.values()) {
-      const k = `${canonicalPdfKey(d.pdfName || d.pdfPath)}||${(d.sectionId || '').trim()}||${(d.anusuchiId || '').trim()}||${(d.titlePage || '').trim()}`;
-      if (!map.has(k)) map.set(k, d);
-    }
-    return map;
-  }, [cachedDafaMap]);
+  // Canonical Dafa lookup fallback so repeated PDFs and updafa-only records match reliably
+  const canonicalDafaLookup = useMemo(
+    () => buildCanonicalDafaLookupIndex(cachedDafaMap.values()),
+    [cachedDafaMap]
+  );
 
   const {
     isSignedIn,
@@ -190,14 +189,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const rowDafaMap = useMemo(() => {
     const map = new Map<LegalRow, StoredDafaSummaryRecord>();
     for (const row of allRows) {
-      const direct = cachedDafaMap.get(buildDafaSummaryDocId(row));
-      if (direct) {
-        map.set(row, direct);
-        continue;
-      }
-      const k = `${canonicalPdfKey(row.pdf_name || row.pdf_path)}||${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
-      const fallback = canonicalDafaLookup.get(k);
-      if (fallback) map.set(row, fallback);
+      const rec = findBestDafaRecordForRow(row, cachedDafaMap, canonicalDafaLookup);
+      if (rec) map.set(row, rec);
     }
     return map;
   }, [allRows, cachedDafaMap, canonicalDafaLookup]);
@@ -547,13 +540,23 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const leftCompareStr = useMemo(() => {
     if (customRevisionMode) return customLeftText;
     if (diffSourceMode === 'text' && leftPageState.text) return leftPageState.text;
-    return leftDafaRec?.summaryNepali || leftPageState.text || (leftRow ? getRowLabel(leftRow) : '');
+    return (
+      leftDafaRec?.summaryNepali ||
+      leftDafaRec?.updafaSummary ||
+      leftPageState.text ||
+      (leftRow ? getRowLabel(leftRow) : '')
+    );
   }, [customRevisionMode, customLeftText, diffSourceMode, leftPageState.text, leftDafaRec, leftRow]);
 
   const rightCompareStr = useMemo(() => {
     if (customRevisionMode) return customRightText;
     if (diffSourceMode === 'text' && rightPageState.text) return rightPageState.text;
-    return rightDafaRec?.summaryNepali || rightPageState.text || (rightRow ? getRowLabel(rightRow) : '');
+    return (
+      rightDafaRec?.summaryNepali ||
+      rightDafaRec?.updafaSummary ||
+      rightPageState.text ||
+      (rightRow ? getRowLabel(rightRow) : '')
+    );
   }, [customRevisionMode, customRightText, diffSourceMode, rightPageState.text, rightDafaRec, rightRow]);
 
   const diffSummary = useMemo(
@@ -576,13 +579,13 @@ export const CompareView: React.FC<CompareViewProps> = ({
 【पक्ष १ (${compareMode === 'same-act-revision' ? 'संशोधनपूर्व / मूल प्रावधान' : 'ऐन/दस्तावेज १'})】
 दस्तावेज: ${leftDocInfo?.filename || leftRow.pdf_name}
 प्रावधान: ${getRowLabel(leftRow)} (पृष्ठ ${leftRow.title_page || leftRow.anusuchi_print_page || '-'})
-सारांश: ${leftDafaRec?.summaryNepali || 'उपलब्ध छैन'}
+सारांश: ${leftDafaRec?.summaryNepali || leftDafaRec?.updafaSummary || 'उपलब्ध छैन'}
 ${leftPageState.text ? `मूल पृष्ठ अंश:\n${leftPageState.text.slice(0, 1400)}` : ''}
 
 【पक्ष २ (${compareMode === 'same-act-revision' ? 'संशोधनपछि / तुलनात्मक प्रावधान' : 'ऐन/दस्तावेज २'})】
 दस्तावेज: ${rightDocInfo?.filename || rightRow.pdf_name}
 प्रावधान: ${getRowLabel(rightRow)} (पृष्ठ ${rightRow.title_page || rightRow.anusuchi_print_page || '-'})
-सारांश: ${rightDafaRec?.summaryNepali || 'उपलब्ध छैन'}
+सारांश: ${rightDafaRec?.summaryNepali || rightDafaRec?.updafaSummary || 'उपलब्ध छैन'}
 ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.text.slice(0, 1400)}` : ''}
 
 कृपया निम्न ४ शीर्षकमा स्पष्ट उत्तर दिनुहोस्:
@@ -915,6 +918,11 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                         सारांश उपलब्ध
                       </span>
                     )}
+                    {hasCleanUpdafaSummary(leftDafaRec) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                        उपदफा ✓
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
                     {getRowLabel(leftRow)}
@@ -931,22 +939,64 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                 )}
               </div>
 
-              {/* Clean AI Summary */}
-              {leftDafaRec ? (
-                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
+              {/* Clean AI Summary + Updafa Breakdown */}
+              {leftDafaRec && (leftDafaRec.summaryNepali || hasCleanUpdafaSummary(leftDafaRec)) ? (
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2.5">
                   <div className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
                     <Scale className="w-3.5 h-3.5 text-emerald-700" />
                     <span>नेपाली कानुनी सारांश</span>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
-                    {leftDafaRec.summaryNepali}
-                  </p>
+                  {leftDafaRec.summaryNepali && (
+                    <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                      {leftDafaRec.summaryNepali}
+                    </p>
+                  )}
                   {leftDafaRec.keyObligations && leftDafaRec.keyObligations.length > 0 && (
                     <ul className="pt-1.5 border-t border-emerald-200/70 space-y-1 text-xs text-emerald-950 list-disc pl-4">
                       {leftDafaRec.keyObligations.map((ob, i) => (
                         <li key={i}>{ob}</li>
                       ))}
                     </ul>
+                  )}
+                  {hasCleanUpdafaSummary(leftDafaRec) && (
+                    <div className="pt-2 border-t border-teal-200/80 space-y-2">
+                      <div className="text-[11px] font-extrabold text-teal-900 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-teal-700" />
+                        <span>उपदफा / उपधारा अनुसार सारांश</span>
+                      </div>
+                      {leftDafaRec.updafaSummary && (
+                        <p className="text-xs text-slate-800 whitespace-pre-line leading-relaxed bg-white/80 rounded-lg border border-teal-200/70 p-2.5">
+                          {leftDafaRec.updafaSummary}
+                        </p>
+                      )}
+                      {Array.isArray(leftDafaRec.updafaItems) && leftDafaRec.updafaItems.length > 0 && (
+                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                          {leftDafaRec.updafaItems.map((it, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg bg-white/90 border border-teal-200/70 p-2 text-xs space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 text-[10px] font-bold">
+                                  {it.label}
+                                </span>
+                                {it.title && (
+                                  <span className="font-bold text-slate-900">{it.title}</span>
+                                )}
+                              </div>
+                              <p className="text-slate-700 leading-relaxed">{it.summaryNepali}</p>
+                              {Array.isArray(it.obligations) && it.obligations.length > 0 && (
+                                <ul className="list-disc pl-4 text-[11px] text-teal-900 space-y-0.5">
+                                  {it.obligations.map((ob, obIdx) => (
+                                    <li key={obIdx}>{ob}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ) : (
@@ -962,7 +1012,11 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                     <span>संशोधनपूर्व / पक्ष १ पाठ (सम्पादनयोग्य):</span>
                     <button
                       type="button"
-                      onClick={() => setCustomLeftText(leftPageState.text || leftDafaRec?.summaryNepali || '')}
+                      onClick={() =>
+                        setCustomLeftText(
+                          leftPageState.text || leftDafaRec?.summaryNepali || leftDafaRec?.updafaSummary || ''
+                        )
+                      }
                       className="text-[11px] text-indigo-700 hover:underline cursor-pointer"
                     >
                       PDF/सारांशबाट भर्नुहोस्
@@ -1166,6 +1220,11 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                         सारांश उपलब्ध
                       </span>
                     )}
+                    {hasCleanUpdafaSummary(rightDafaRec) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                        उपदफा ✓
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
                     {getRowLabel(rightRow)}
@@ -1182,22 +1241,64 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                 )}
               </div>
 
-              {/* Clean AI Summary */}
-              {rightDafaRec ? (
-                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
+              {/* Clean AI Summary + Updafa Breakdown */}
+              {rightDafaRec && (rightDafaRec.summaryNepali || hasCleanUpdafaSummary(rightDafaRec)) ? (
+                <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2.5">
                   <div className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
                     <Scale className="w-3.5 h-3.5 text-emerald-700" />
                     <span>नेपाली कानुनी सारांश</span>
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
-                    {rightDafaRec.summaryNepali}
-                  </p>
+                  {rightDafaRec.summaryNepali && (
+                    <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                      {rightDafaRec.summaryNepali}
+                    </p>
+                  )}
                   {rightDafaRec.keyObligations && rightDafaRec.keyObligations.length > 0 && (
                     <ul className="pt-1.5 border-t border-emerald-200/70 space-y-1 text-xs text-emerald-950 list-disc pl-4">
                       {rightDafaRec.keyObligations.map((ob, i) => (
                         <li key={i}>{ob}</li>
                       ))}
                     </ul>
+                  )}
+                  {hasCleanUpdafaSummary(rightDafaRec) && (
+                    <div className="pt-2 border-t border-teal-200/80 space-y-2">
+                      <div className="text-[11px] font-extrabold text-teal-900 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-teal-700" />
+                        <span>उपदफा / उपधारा अनुसार सारांश</span>
+                      </div>
+                      {rightDafaRec.updafaSummary && (
+                        <p className="text-xs text-slate-800 whitespace-pre-line leading-relaxed bg-white/80 rounded-lg border border-teal-200/70 p-2.5">
+                          {rightDafaRec.updafaSummary}
+                        </p>
+                      )}
+                      {Array.isArray(rightDafaRec.updafaItems) && rightDafaRec.updafaItems.length > 0 && (
+                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                          {rightDafaRec.updafaItems.map((it, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg bg-white/90 border border-teal-200/70 p-2 text-xs space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 text-[10px] font-bold">
+                                  {it.label}
+                                </span>
+                                {it.title && (
+                                  <span className="font-bold text-slate-900">{it.title}</span>
+                                )}
+                              </div>
+                              <p className="text-slate-700 leading-relaxed">{it.summaryNepali}</p>
+                              {Array.isArray(it.obligations) && it.obligations.length > 0 && (
+                                <ul className="list-disc pl-4 text-[11px] text-teal-900 space-y-0.5">
+                                  {it.obligations.map((ob, obIdx) => (
+                                    <li key={obIdx}>{ob}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ) : (
@@ -1213,7 +1314,11 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
                     <span>संशोधनपछि / पक्ष २ पाठ (सम्पादनयोग्य):</span>
                     <button
                       type="button"
-                      onClick={() => setCustomRightText(rightPageState.text || rightDafaRec?.summaryNepali || '')}
+                      onClick={() =>
+                        setCustomRightText(
+                          rightPageState.text || rightDafaRec?.summaryNepali || rightDafaRec?.updafaSummary || ''
+                        )
+                      }
                       className="text-[11px] text-emerald-700 hover:underline cursor-pointer"
                     >
                       PDF/सारांशबाट भर्नुहोस्

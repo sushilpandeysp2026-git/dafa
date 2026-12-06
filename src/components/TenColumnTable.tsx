@@ -33,7 +33,11 @@ import {
   scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  buildCanonicalDafaLookupIndex,
+  findBestDafaRecordForRow,
+} from '../utils/summaryDocIds';
+import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 
 interface TenColumnTableProps {
   rows: LegalRow[];
@@ -171,8 +175,9 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
+    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
     for (const r of rows) {
-      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
     }
     return m;
@@ -620,6 +625,15 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
         {/* Action buttons */}
         <td className="p-2 text-center whitespace-nowrap">
           <div className="flex items-center justify-center gap-1">
+            {hasCleanUpdafaSummary(rowDafaMap.get(r)) && (
+              <button
+                onClick={() => onOpenModal(r)}
+                className="px-1.5 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[10px] font-bold transition-colors cursor-pointer"
+                title="उपदफा सारांश हेर्नुहोस्"
+              >
+                उपदफा ✓
+              </button>
+            )}
             <button
               onClick={() => onOpenModal(r)}
               className="p-1 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-700 transition-colors cursor-pointer"

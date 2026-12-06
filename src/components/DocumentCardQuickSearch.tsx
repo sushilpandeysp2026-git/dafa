@@ -23,7 +23,11 @@ import {
 } from '../utils/urlUtils';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  buildCanonicalDafaLookupIndex,
+  findBestDafaRecordForRow,
+} from '../utils/summaryDocIds';
+import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
   getMatchedSummaryDisplayText,
@@ -106,8 +110,9 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
+    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
     for (const r of docRows) {
-      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
     }
     return m;
@@ -548,6 +553,11 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                           {summaryMatched && (
                             <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
                               सारांश
+                            </span>
+                          )}
+                          {hasCleanUpdafaSummary(dafaRec) && (
+                            <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-teal-50 text-teal-800 border border-teal-200 shrink-0">
+                              उपदफा ✓
                             </span>
                           )}
                         </div>

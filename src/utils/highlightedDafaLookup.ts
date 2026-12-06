@@ -1,8 +1,16 @@
-import type { LegalRow, StoredDafaSummaryRecord } from '../types';
-import { buildDafaSummaryDocId } from './summaryDocIds';
+import type { LegalRow, StoredDafaSummaryRecord, UpdafaSummaryItem } from '../types';
+import {
+  buildCanonicalDafaLookupIndex,
+  buildDafaSummaryDocId,
+  findBestDafaRecordForRow,
+} from './summaryDocIds';
 import { devaToNum, toDeva } from './markdownUtils';
 import { toPhysicalPdfPage } from './pdfPageMap';
-import { isDirtyOrIncompleteDafaRecord } from './summarySanitizer';
+import {
+  hasCleanUpdafaSummary,
+  isDirtyOrIncompleteDafaRecord,
+  sanitizeUpdafaItemsList,
+} from './summarySanitizer';
 import {
   canonicalPdfKey,
   getDisplaySectionId,
@@ -17,6 +25,8 @@ export interface HighlightedDafaSummaryResult {
   headerLabel: string;
   summaryNepali: string;
   keyObligations: string[];
+  updafaSummary?: string;
+  updafaItems?: UpdafaSummaryItem[];
   pageLabel: string;
 }
 
@@ -123,24 +133,14 @@ function findCleanDafaRecord(
   cachedDafaMap: Map<string, StoredDafaSummaryRecord>
 ): StoredDafaSummaryRecord | undefined {
   const direct = cachedDafaMap.get(buildDafaSummaryDocId(row));
-  if (direct && !isDirtyOrIncompleteDafaRecord(direct)) return direct;
+  if (direct && (!isDirtyOrIncompleteDafaRecord(direct) || hasCleanUpdafaSummary(direct))) {
+    if (hasCleanUpdafaSummary(direct)) return direct;
+  }
 
-  const targetCanon = canonicalPdfKey(row.pdf_name || row.pdf_path);
-  const targetSec = (row.section_id || '').trim();
-  const targetAnu = (row.anusuchi_id || '').trim();
-  const targetPage = (row.title_page || row.anusuchi_print_page || '').trim();
-
-  for (const rec of cachedDafaMap.values()) {
-    if (isDirtyOrIncompleteDafaRecord(rec)) continue;
-    const recCanon = canonicalPdfKey(rec.pdfName || rec.pdfPath);
-    if (!recCanon || recCanon !== targetCanon) continue;
-    if (
-      (rec.sectionId || '').trim() === targetSec &&
-      (rec.anusuchiId || '').trim() === targetAnu &&
-      (!targetPage || !(rec.titlePage || '').trim() || (rec.titlePage || '').trim() === targetPage)
-    ) {
-      return rec;
-    }
+  const index = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+  const best = findBestDafaRecordForRow(row, cachedDafaMap, index);
+  if (best && (!isDirtyOrIncompleteDafaRecord(best) || hasCleanUpdafaSummary(best))) {
+    return best;
   }
   return undefined;
 }
@@ -267,7 +267,8 @@ export function findHighlightedDafaSummary(params: {
   }
 
   const record = findCleanDafaRecord(bestRow, cachedDafaMap);
-  if (!record || !record.summaryNepali?.trim()) {
+  const cleanUpdafa = hasCleanUpdafaSummary(record);
+  if (!record || (!record.summaryNepali?.trim() && !cleanUpdafa)) {
     return null;
   }
 
@@ -288,15 +289,19 @@ export function findHighlightedDafaSummary(params: {
 
   const rawPage = getDisplaySectionPage(bestRow);
   const pageLabel = rawPage ? `पृष्ठ ${toDeva(rawPage)}` : '';
+  const updafaSummary = record.updafaSummary?.trim() || undefined;
+  const updafaItems = sanitizeUpdafaItemsList(record.updafaItems);
 
   return {
     row: bestRow,
     record,
     headerLabel,
-    summaryNepali: record.summaryNepali.trim(),
+    summaryNepali: record.summaryNepali?.trim() || '',
     keyObligations: Array.isArray(record.keyObligations)
       ? record.keyObligations.filter(Boolean)
       : [],
+    ...(updafaSummary ? { updafaSummary } : {}),
+    ...(updafaItems.length > 0 ? { updafaItems } : {}),
     pageLabel,
   };
 }

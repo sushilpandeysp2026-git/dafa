@@ -28,7 +28,11 @@ import { FontSizeControls } from './FontSizeControls';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { toDevaDigits } from '../utils/summaryCoverage';
 import { canonicalPdfKey, isAnusuchiRow } from '../utils/urlUtils';
-import { buildCanonicalSectionKey, buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  buildCanonicalSectionKey,
+  buildDafaSummaryDocId,
+  normalizeSectionLookupKey,
+} from '../utils/summaryDocIds';
 import {
   hasCleanUpdafaSummary,
   isDirtyOrIncompleteDafaRecord,
@@ -486,6 +490,25 @@ ${sourceLine}
           Array.isArray(parsed.updafaSummaries) ||
           Array.isArray(parsed.updafa_summaries));
 
+      const isSingleDafaObj =
+        parsed &&
+        !Array.isArray(parsed) &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed.legalRows) &&
+        !Array.isArray(parsed.rows) &&
+        !isHubObj &&
+        ('sectionId' in parsed ||
+          'section_id' in parsed ||
+          'anusuchiId' in parsed ||
+          'anusuchi_id' in parsed ||
+          'updafaSummary' in parsed ||
+          'updafa_summary' in parsed ||
+          'updafaItems' in parsed ||
+          'updafa_items' in parsed ||
+          'subclauses' in parsed ||
+          'summaryNepali' in parsed ||
+          'summary_ne' in parsed);
+
       const arr = Array.isArray(parsed)
         ? parsed
         : Array.isArray(parsed?.legalRows) && parsed.legalRows.length > 0
@@ -500,9 +523,19 @@ ${sourceLine}
         ? parsed.updafaSummaries
         : Array.isArray(parsed?.updafa_summaries)
         ? parsed.updafa_summaries
+        : Array.isArray(parsed?.items)
+        ? parsed.items
+        : isSingleDafaObj
+        ? [parsed]
         : null;
 
       if (!arr || arr.length === 0) {
+        const hasOnlyPdfSummaries =
+          parsed &&
+          !Array.isArray(parsed) &&
+          typeof parsed === 'object' &&
+          ((Array.isArray(parsed.pdfSummaries) && parsed.pdfSummaries.length > 0) ||
+            (Array.isArray(parsed.pdf_summaries) && parsed.pdf_summaries.length > 0));
         return {
           valid: false,
           rows: [],
@@ -511,19 +544,22 @@ ${sourceLine}
           updafaCount: 0,
           recoveredFromTruncation: false,
           cutoffSectionHint: '',
-          error: 'JSON Array भित्र कम्तीमा १ दफा, उपदफा वा अनुसूची रेकर्ड हुनुपर्छ।',
+          error: hasOnlyPdfSummaries
+            ? 'यसमा समग्र PDF सारांश (pdfSummaries) मात्र छ — कृपया मास्टर सारांश हबको JSON Import बाट सेभ गर्नुहोस्।'
+            : 'JSON Array भित्र कम्तीमा १ दफा, उपदफा वा अनुसूची रेकर्ड हुनुपर्छ।',
         };
       }
       const summaryCount = arr.filter(
         (r: any) =>
           String(r?.summary_ne || r?.summaryNepali || r?.summary || '').trim().length >= 8
       ).length;
-      const updafaCount = arr.filter(
-        (r: any) =>
+      const updafaCount = arr.filter((r: any) => {
+        const uItems = r?.updafa_items || r?.updafaItems || r?.subclauses;
+        return (
           String(r?.updafa_summary || r?.updafaSummary || '').trim().length >= 8 ||
-          (Array.isArray(r?.updafa_items || r?.updafaItems) &&
-            (r?.updafa_items || r?.updafaItems).length > 0)
-      ).length;
+          (Array.isArray(uItems) && uItems.length > 0)
+        );
+      }).length;
       const hasStructuralFields = arr.some(
         (r: any) =>
           typeof r?.title_name === 'string' &&
@@ -532,6 +568,7 @@ ${sourceLine}
       );
       const isSummaryOnly =
         Boolean(isHubObj && !Array.isArray(parsed?.legalRows) && !Array.isArray(parsed?.rows)) ||
+        Boolean(isSingleDafaObj) ||
         (docRows.length > 0 && !hasStructuralFields && (summaryCount > 0 || updafaCount > 0));
 
       return {
@@ -598,10 +635,28 @@ ${sourceLine}
     try {
       if (parsedJsonPreview.isSummaryOnlyObject && docRows.length > 0) {
         const itemsToSave: DafaSummaryItem[] = [];
+        let skippedCount = 0;
+        const skipReasons: string[] = [];
+        const addSkipReason = (reason: string) => {
+          if (skipReasons.length < 3 && !skipReasons.includes(reason)) {
+            skipReasons.push(reason);
+          }
+        };
+
         for (const rawItem of parsedJsonPreview.rows as any[]) {
+          if (!rawItem || typeof rawItem !== 'object') continue;
           const rawDocId = String(rawItem?.docId || rawItem?.doc_id || '').trim();
           const rawSecId = String(rawItem?.sectionId || rawItem?.section_id || '').trim();
           const rawAnuId = String(rawItem?.anusuchiId || rawItem?.anusuchi_id || '').trim();
+          const rawTitleName = String(
+            rawItem?.titleName || rawItem?.title_name || rawItem?.title || ''
+          ).trim();
+
+          const rawSecNorm = normalizeSectionLookupKey(rawSecId);
+          const rawAnuNorm = normalizeSectionLookupKey(rawAnuId);
+          const rawTitleNorm = rawTitleName
+            .replace(/[\s.।,:;\-–_()[\]]+/g, '')
+            .toLowerCase();
 
           const matchedRow =
             (rawDocId ? docRows.find(r => buildDafaSummaryDocId(r) === rawDocId) : undefined) ||
@@ -609,10 +664,42 @@ ${sourceLine}
               r =>
                 (rawSecId && r.section_id === rawSecId) ||
                 (rawAnuId && r.anusuchi_id === rawAnuId)
-            );
+            ) ||
+            docRows.find(r => {
+              const rSecNorm = normalizeSectionLookupKey(r.section_id);
+              const rAnuNorm = normalizeSectionLookupKey(r.anusuchi_id);
+              if (rawSecNorm && (rSecNorm === rawSecNorm || rAnuNorm === rawSecNorm)) return true;
+              if (rawAnuNorm && (rAnuNorm === rawAnuNorm || rSecNorm === rawAnuNorm)) return true;
+              if (rawTitleNorm.length >= 4) {
+                const rTitleNorm = String(r.title_name || r.anusuchi_title || '')
+                  .replace(/[\s.।,:;\-–_()[\]]+/g, '')
+                  .toLowerCase();
+                if (rTitleNorm && rTitleNorm === rawTitleNorm) return true;
+              }
+              return false;
+            });
 
-          const docId = matchedRow ? buildDafaSummaryDocId(matchedRow) : rawDocId;
-          if (!docId) continue;
+          const docId = matchedRow
+            ? buildDafaSummaryDocId(matchedRow)
+            : rawDocId && /^[a-zA-Z0-9_-]{3,}$/.test(rawDocId)
+            ? rawDocId
+            : (rawSecId || rawAnuId || rawTitleName) && (target.pdfName || resolvedPdfPath)
+            ? buildDafaSummaryDocId({
+                pdf_name: target.pdfName || resolvedPdfPath.split('/').pop() || '',
+                section_id: rawSecId,
+                anusuchi_id: rawAnuId,
+                title_page: String(rawItem?.titlePage || rawItem?.title_page || rawItem?.page || ''),
+                anusuchi_print_page: String(
+                  rawItem?.anusuchiPrintPage || rawItem?.anusuchi_print_page || ''
+                ),
+                order_index: undefined,
+              })
+            : '';
+          if (!docId || !/^[a-zA-Z0-9_-]+$/.test(docId)) {
+            skippedCount++;
+            addSkipReason(`${rawSecId || rawAnuId || rawDocId || 'रेकर्ड'}: पहिचान नमिलेको`);
+            continue;
+          }
 
           const canonKey = matchedRow
             ? `${canonicalPdfKey(matchedRow.pdf_name || matchedRow.pdf_path)}||${(matchedRow.section_id || '').trim()}||${(matchedRow.anusuchi_id || '').trim()}||${(matchedRow.title_page || '').trim()}`
@@ -634,6 +721,8 @@ ${sourceLine}
             ? rawItem.updafaItems
             : Array.isArray(rawItem?.updafa_items)
             ? rawItem.updafa_items
+            : Array.isArray(rawItem?.subclauses)
+            ? rawItem.subclauses
             : [];
 
           const sanitized = sanitizeDafaSummaryItem<DafaSummaryItem>({
@@ -642,7 +731,7 @@ ${sourceLine}
             pdfName: matchedRow?.pdf_name || target.pdfName,
             folderId: matchedRow?.folder_id || resolvedFolderId,
             sectionId: matchedRow?.section_id || rawSecId,
-            titleName: matchedRow?.title_name || String(rawItem?.titleName || rawItem?.title_name || ''),
+            titleName: matchedRow?.title_name || rawTitleName,
             titlePage:
               matchedRow?.title_page ||
               matchedRow?.anusuchi_print_page ||
@@ -666,13 +755,16 @@ ${sourceLine}
 
           if (!isDirtyOrIncompleteDafaRecord(sanitized) || hasCleanUpdafaSummary(sanitized)) {
             itemsToSave.push(sanitized);
+          } else {
+            skippedCount++;
+            addSkipReason(`${rawSecId || rawAnuId || docId}: नेपाली सारांश वा उपदफा पाठ अपूर्ण`);
           }
         }
 
         if (itemsToSave.length === 0) {
           setSaveMessage({
             type: 'err',
-            text: 'कुनै पनि वैध दफा वा उपदफा सारांश फेला परेन। कृपया शुद्ध नेपाली युनिकोडमा JSON पेस्ट गर्नुहोस्।',
+            text: `कुनै पनि वैध दफा वा उपदफा सारांश फेला परेन${skipReasons.length > 0 ? ` (${skipReasons.join(' | ')})` : ''}। कृपया शुद्ध नेपाली युनिकोडमा JSON पेस्ट गर्नुहोस्।`,
           });
           return;
         }
@@ -690,7 +782,7 @@ ${sourceLine}
         const updSavedCount = savedDafas.filter(rec => hasCleanUpdafaSummary(rec)).length;
         setSaveMessage({
           type: 'ok',
-          text: `सफलतापूर्वक ${toDevaDigits(savedDafas.length)} दफा र ${toDevaDigits(updSavedCount)} उपदफा सारांश Turso मा सेभ गरियो ✅`,
+          text: `सफलतापूर्वक ${toDevaDigits(savedDafas.length)} दफा र ${toDevaDigits(updSavedCount)} उपदफा सारांश Turso मा सेभ गरियो ✅${skippedCount > 0 ? ` • ${toDevaDigits(skippedCount)} रेकर्ड छाडियो (${skipReasons.join(' | ')})` : ''}`,
         });
         return;
       }

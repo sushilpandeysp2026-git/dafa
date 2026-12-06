@@ -34,7 +34,11 @@ import {
   scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  buildCanonicalDafaLookupIndex,
+  findBestDafaRecordForRow,
+} from '../utils/summaryDocIds';
+import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 import { Folder11LawIntelligencePanel } from './Folder11LawIntelligencePanel';
 import { SangaloGuidePanel } from './SangaloGuidePanel';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
@@ -263,8 +267,9 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
+    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
     for (const r of folderRows) {
-      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
     }
     return m;
@@ -1248,7 +1253,9 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       {secSpan?.isFirst && (() => {
                         const displayTitle = getDisplaySectionTitle(row);
                         const trimmedSearch = submittedSearchTerm.trim();
-                        const dafaRec = trimmedSearch ? rowDafaMap.get(row) : undefined;
+                        const rowDafa = rowDafaMap.get(row);
+                        const rowHasUpdafa = hasCleanUpdafaSummary(rowDafa);
+                        const dafaRec = trimmedSearch ? rowDafa : undefined;
                         const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
                         const matchedInSum = Boolean(
                           trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText)
@@ -1269,6 +1276,14 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                               <span>{displayTitle}</span>
                             ) : (
                               <span className="text-slate-300 italic">-</span>
+                            )}
+                            {rowHasUpdafa && (
+                              <span
+                                className="ml-1.5 inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-sans font-bold bg-teal-50 text-teal-800 border border-teal-200 align-middle"
+                                title="उपदफा सारांश उपलब्ध छ"
+                              >
+                                उपदफा ✓
+                              </span>
                             )}
                             {sumSnippet && (
                               <div className="mt-1 rounded bg-emerald-50/80 border border-emerald-200/80 px-2 py-1 text-[11px] font-sans font-normal text-slate-700 leading-snug">

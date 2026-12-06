@@ -6,7 +6,10 @@ import {
   formatAnusuchiTitleClean,
   canonicalPdfKey,
 } from './urlUtils.js';
-import { buildDafaSummaryDocId } from './summaryDocIds.js';
+import {
+  buildCanonicalDafaLookupIndex,
+  findBestDafaRecordForRow,
+} from './summaryDocIds.js';
 
 export interface LegalMarkdownDoc {
   id: string;
@@ -29,15 +32,15 @@ export interface LegalMarkdownDoc {
 /**
  * Converts English digits to Devanagari numerals
  */
-export const toDeva = (n: number | string): string => {
+export function toDeva(n: number | string): string {
   if (n === null || n === undefined || n === '') return '';
   return n.toString().replace(/[0-9]/g, d => '०१२३४५६७८९'[parseInt(d, 10)]);
-};
+}
 
 /**
  * Converts Devanagari numerals to English digits
  */
-export const devaToNum = (s: string | number): number => {
+export function devaToNum(s: string | number): number {
   if (!s) return 1;
   let str = s.toString();
   try {
@@ -50,7 +53,7 @@ export const devaToNum = (s: string | number): number => {
   const ascii = str.replace(/[०-९]/g, d => String('०१२३४५६७८९'.indexOf(d)));
   const match = ascii.match(/[0-9]+/);
   return match ? Math.max(1, parseInt(match[0], 10)) : 1;
-};
+}
 
 /**
  * Generates structured Markdown text for any legal document given its summary and row entries
@@ -79,6 +82,10 @@ export function generateMarkdownForDoc(
   
   const sections = docRows.filter(r => r.section_id && r.title_name && !isAnusuchiRow(r));
   const schedules = docRows.filter(r => r.anusuchi_id && r.anusuchi_title);
+  const canonicalIndex =
+    cachedDafaMap && cachedDafaMap.size > 0
+      ? buildCanonicalDafaLookupIndex(cachedDafaMap.values())
+      : undefined;
 
   const cleanDocTitle = doc.filename.replace(/\.pdf$/i, '');
   const isConst = doc.filename.includes('संबिधान') || doc.filename.includes('संविधान');
@@ -105,10 +112,14 @@ export function generateMarkdownForDoc(
       const pageStr = s.title_page ? ` [पृष्ठ ${s.title_page}]` : '';
       const typeLabel = s.type || (isConst ? 'धारा' : 'दफा');
       const itemTitle = s.title_name || `${typeLabel} ${s.section_id}`;
-      const dafaRec = cachedDafaMap?.get(buildDafaSummaryDocId(s));
+      const dafaRec = findBestDafaRecordForRow(s, cachedDafaMap, canonicalIndex);
       const sumText = [
         dafaRec?.summaryNepali || '',
         ...(Array.isArray(dafaRec?.keyObligations) ? dafaRec.keyObligations : []),
+        dafaRec?.updafaSummary || '',
+        ...(Array.isArray(dafaRec?.updafaItems)
+          ? dafaRec.updafaItems.map(u => `${u.label || ''} ${u.title || ''} ${u.summaryNepali || ''}`.trim())
+          : []),
       ]
         .filter(Boolean)
         .join(' ');
@@ -133,10 +144,14 @@ export function generateMarkdownForDoc(
       const atitle = formatAnusuchiTitleClean(sch.anusuchi_title);
       const pageStr = sch.anusuchi_print_page ? ` [पृष्ठ ${sch.anusuchi_print_page}]` : '';
       const itemTitle = `${aid}: ${atitle}`;
-      const schRec = cachedDafaMap?.get(buildDafaSummaryDocId(sch));
+      const schRec = findBestDafaRecordForRow(sch, cachedDafaMap, canonicalIndex);
       const sumText = [
         schRec?.summaryNepali || '',
         ...(Array.isArray(schRec?.keyObligations) ? schRec.keyObligations : []),
+        schRec?.updafaSummary || '',
+        ...(Array.isArray(schRec?.updafaItems)
+          ? schRec.updafaItems.map(u => `${u.label || ''} ${u.title || ''} ${u.summaryNepali || ''}`.trim())
+          : []),
       ]
         .filter(Boolean)
         .join(' ');
@@ -180,14 +195,27 @@ export function generateMarkdownForDoc(
       }
       md += `\n`;
 
-      const dafaSummary = cachedDafaMap?.get(buildDafaSummaryDocId(s));
+      const dafaSummary = findBestDafaRecordForRow(s, cachedDafaMap, canonicalIndex);
       const summaryText = dafaSummary?.summaryNepali?.trim() || '';
-      if (summaryText) {
+      const updafaText = dafaSummary?.updafaSummary?.trim() || '';
+      const updafaItems = Array.isArray(dafaSummary?.updafaItems) ? dafaSummary.updafaItems : [];
+      if (summaryText || updafaText || updafaItems.length > 0) {
         const obligationsText =
           dafaSummary?.keyObligations && dafaSummary.keyObligations.length > 0
             ? '\n> ' + dafaSummary.keyObligations.filter(Boolean).map(item => `• ${item.trim()}`).join('\n> ')
             : '';
-        md += `> **नोट/विवरण:** ${summaryText}${obligationsText}\n\n`;
+        md += `> **नोट/विवरण:** ${summaryText || 'उपदफा सारांश तल उपलब्ध छ।'}${obligationsText}\n`;
+        if (updafaText) {
+          md += `>\n> **उपदफा सारांश:** ${updafaText.replace(/\n+/g, '\n> ')}\n`;
+        }
+        if (updafaItems.length > 0) {
+          md += `>\n> **उपदफा बुँदागत विवरण:**\n`;
+          for (const u of updafaItems) {
+            const titlePart = u.title ? ` **${u.title}:**` : '';
+            md += `> - **${u.label}**${titlePart} ${u.summaryNepali}\n`;
+          }
+        }
+        md += `\n`;
       } else {
         md += `> **नोट/विवरण:**\n\n`;
       }
@@ -219,9 +247,22 @@ export function generateMarkdownForDoc(
         md += `| **PDF पृष्ठ (Print Page)** | **${pageLabel}** [🔗 PDF सिंक गर्नुहोस्](sync://${asciiPage}?q=${syncHint}) |\n`;
       }
       md += `\n`;
-      const schSummary = cachedDafaMap?.get(buildDafaSummaryDocId(sch));
-      if (schSummary?.summaryNepali?.trim()) {
-        md += `> **नोट/विवरण:** ${schSummary.summaryNepali.trim()}\n\n`;
+      const schSummary = findBestDafaRecordForRow(sch, cachedDafaMap, canonicalIndex);
+      const schUpText = schSummary?.updafaSummary?.trim() || '';
+      const schUpItems = Array.isArray(schSummary?.updafaItems) ? schSummary.updafaItems : [];
+      if (schSummary?.summaryNepali?.trim() || schUpText || schUpItems.length > 0) {
+        md += `> **नोट/विवरण:** ${schSummary?.summaryNepali?.trim() || 'उपदफा विवरण तल उपलब्ध छ।'}\n`;
+        if (schUpText) {
+          md += `>\n> **उपदफा सारांश:** ${schUpText.replace(/\n+/g, '\n> ')}\n`;
+        }
+        if (schUpItems.length > 0) {
+          md += `>\n> **उपदफा बुँदागत विवरण:**\n`;
+          for (const u of schUpItems) {
+            const titlePart = u.title ? ` **${u.title}:**` : '';
+            md += `> - **${u.label}**${titlePart} ${u.summaryNepali}\n`;
+          }
+        }
+        md += `\n`;
       }
     });
   }
