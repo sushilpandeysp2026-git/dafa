@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-06T10:22:56.064Z",
+  "updatedAt": "2026-12-06T10:29:36.100Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "totalPdfSummaries": 104,
-  "totalDafaSummaries": 3157,
+  "totalDafaSummaries": 3158,
   "totalPdfMetadata": 86,
   "pdfSummaries": [
     {
@@ -142872,6 +142872,46 @@
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-06T10:22:54.519Z",
       "updatedAt": "2026-12-06T10:22:54.519Z"
+    },
+    {
+      "docId": "dafa_c7ea799ea0e7b59b",
+      "isPublic": true,
+      "pdfPath": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "pdfName": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+      "folderId": "११.",
+      "sectionId": "१२ख",
+      "titleName": "अनुसूची १२ख: (नियम ६३क. सँग सम्बन्धित)",
+      "titlePage": "",
+      "recordType": "अनुसूची",
+      "anusuchiId": "१२ख",
+      "anusuchiTitle": "(नियम ६३क. सँग सम्बन्धित)",
+      "summaryNepali": "अनुसूची १२ख नियम ६३क सँग सम्बन्धित विवरण समावेश गरिएको छ।",
+      "keyObligations": [
+        "नियम ६३क को प्रयोजनका लागि अनुसूची १२ख प्रयोग गरिनेछ।"
+      ],
+      "updafaSummary": "• उपनियम (१): पहिलो उपनियमको स्पष्ट प्रावधान...\n• उपनियम (२): दोस्रो उपनियम, खण्ड (क), (ख)... र परन्तुकको विवरण...",
+      "updafaItems": [
+        {
+          "label": "१)",
+          "title": "पहिलो उपनियमको मूल विषय",
+          "summaryNepali": "पहिलो उपनियमको स्पष्ट र पूर्ण नेपाली कानुनी व्यवस्था (र भएमा खण्ड (क), (ख)... समेत)।",
+          "obligations": [
+            "मुख्य दायित्व, शर्त वा अधिकार"
+          ]
+        },
+        {
+          "label": "२)",
+          "title": "दोस्रो उपनियम वा अपवाद",
+          "summaryNepali": "दोस्रो उपनियम, प्रक्रिया, परन्तुक वा स्पष्टीकरणको पूर्ण विवरण।",
+          "obligations": [
+            "समयसीमा, शुल्क, दण्ड वा प्रक्रिया"
+          ]
+        }
+      ],
+      "modelUsed": "external-ai",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-06T10:29:34.639Z",
+      "updatedAt": "2026-12-06T10:29:34.639Z"
     }
   ],
   "pdfMetadata": [
