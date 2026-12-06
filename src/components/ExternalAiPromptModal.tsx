@@ -740,7 +740,12 @@ ${sourceLine}
             anusuchiId: matchedRow?.anusuchi_id || rawAnuId,
             anusuchiTitle:
               matchedRow?.anusuchi_title || String(rawItem?.anusuchiTitle || rawItem?.anusuchi_title || ''),
-            summaryNepali: incomingSummary || existingRec?.summaryNepali || '',
+            summaryNepali:
+              incomingSummary ||
+              existingRec?.summaryNepali ||
+              incomingUpdafaSum ||
+              existingRec?.updafaSummary ||
+              '',
             keyObligations:
               incomingObsSrc.length > 0
                 ? incomingObsSrc.map((x: any) => String(x || ''))

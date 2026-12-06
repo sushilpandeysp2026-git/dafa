@@ -645,6 +645,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       .filter(entry => {
         if (!importSkipCachedDafas) return true;
         if (importPromptTarget === 'updafa') return !entry.updafaDone;
+        if (importPromptTarget === 'dafas') return !entry.dafaDone;
         if (!effectiveSubclauses) return !entry.dafaDone;
         return !entry.dafaDone || !entry.updafaDone;
       });
@@ -1030,7 +1031,14 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                 .replace(/\s+/g, ' ')
                 .trim();
               const cleanTitle = rawTitle.length > 50 ? `${rawTitle.slice(0, 47)}...` : rawTitle;
-              const dafaStateTag = item.dafaDone ? 'दफा✓' : 'दफा+उपदफा बाँकी';
+              const dafaStateTag =
+                item.dafaDone && item.updafaDone
+                  ? 'पूर्ण✓'
+                  : item.dafaDone
+                  ? 'दफा✓'
+                  : item.updafaDone
+                  ? 'उपदफा✓'
+                  : 'दफा+उपदफा बाँकी';
               let updafaHint = '';
               if (item.isAnu) {
                 updafaHint = 'अनुसूची (१)';
@@ -1056,7 +1064,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
       ? `चयनित खण्ड: ${activeImportChunk.label} (बाँकी ${toDevaNum(importTargetDafasAll.length)} मध्ये यही ${totalDafaCountDeva} रेकर्ड मात्र — अघिल्ला/पछिल्ला खण्ड नछुनुहोस्)`
       : '';
     const pageRangeGuidance = activeImportChunkPageRange.label
-      ? `लक्षित PDF पृष्ठ दायरा: मुख्य रूपमा ${activeImportChunkPageRange.label} (यदि संलग्न सानो PDF यही खण्डको हो भने सम्पूर्ण संलग्न पृष्ठ पढ्नुहोस्; ठूलो PDF मा पृष्ठ ४४+ नदेखिएमा मात्र स्पष्ट सूचना दिनुहोस्)।`
+      ? `लक्षित PDF पृष्ठ दायरा: मुख्य रूपमा ${activeImportChunkPageRange.label} (यदि च्याटमा सो खण्डको PDF वा सानो PDF फाइल संलग्न छ भने सम्पूर्ण पृष्ठहरू पढेर सिधै माथिको JSON दिनुहोस्; यदि PDF संलग्न छैन र ठूलो PDF मा ती पृष्ठ नदेखिएमा मात्र स्पष्ट सूचना दिनुहोस्)।`
       : '';
 
     const lines: string[] = [
@@ -1514,7 +1522,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           anusuchiTitle: String(
             matchedRow?.anusuchi_title || d.anusuchiTitle || d.anusuchi_title || ''
           ),
-          summaryNepali: rawIncomingDafaText || existingRec?.summaryNepali || '',
+          summaryNepali:
+            rawIncomingDafaText ||
+            existingRec?.summaryNepali ||
+            rawUpdafaSum ||
+            existingRec?.updafaSummary ||
+            '',
           keyObligations:
             rawIncomingObligations.length > 0
               ? rawIncomingObligations
@@ -1552,6 +1565,7 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
           }
         });
         onDafasSaved(savedDafas);
+        void onRefreshStore(true);
         importedDafas = savedDafas.length;
       }
 
@@ -3167,10 +3181,12 @@ export const MasterSummaryHubModal: React.FC<MasterSummaryHubModalProps> = ({
                           if (!st?.pdfReady) pendingParts.push('PDF');
                           if ((st?.pendingDafas || 0) > 0) pendingParts.push(`${toDevaNum(st?.pendingDafas || 0)} दफा`);
                           if ((st?.pendingUpdafas || 0) > 0) {
-                            const updLabel =
-                              st && st.detectedUpdafas > 0
-                                ? `उपदफा भयो ${toDevaNum(st.completedDetectedUpdafas)}/बाँकी ${toDevaNum(st.pendingDetectedUpdafas)}`
-                                : `उपदफा भयो ${toDevaNum(st?.cleanUpdafas || 0)}/बाँकी ${toDevaNum(st?.pendingUpdafas || 0)}`;
+                            const pendingCount = Math.max(st?.pendingUpdafas || 0, st?.pendingDetectedUpdafas || 0);
+                            const doneCount =
+                              (st?.completedDetectedUpdafas || 0) > 0
+                                ? st!.completedDetectedUpdafas
+                                : (st?.cleanUpdafas || 0);
+                            const updLabel = `उपदफा भयो ${toDevaNum(doneCount)}/बाँकी ${toDevaNum(pendingCount)}`;
                             pendingParts.push(updLabel);
                           }
                           const statusSuffix = st?.isFullyDone

@@ -1506,7 +1506,9 @@ export async function saveDafaSummariesBatchToTurso(
       summaryNepali:
         item.summaryNepali && item.summaryNepali !== 'सारांश उपलब्ध छ।'
           ? item.summaryNepali
-          : prev.summaryNepali || item.summaryNepali,
+          : prev?.summaryNepali && prev.summaryNepali !== 'सारांश उपलब्ध छ।'
+          ? prev.summaryNepali
+          : item.updafaSummary || prev?.updafaSummary || item.summaryNepali || '',
       keyObligations:
         item.keyObligations && item.keyObligations.length > 0
           ? item.keyObligations

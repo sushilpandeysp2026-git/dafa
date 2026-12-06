@@ -1595,7 +1595,12 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
       recordType: clampStr(raw?.recordType || 'दफा', 60),
       anusuchiId: clampStr(raw?.anusuchiId, 120),
       anusuchiTitle: clampStr(raw?.anusuchiTitle, 600),
-      summaryNepali: clampStr(raw?.summaryNepali || '', 5000),
+      summaryNepali: clampStr(
+        raw?.summaryNepali && raw.summaryNepali !== 'सारांश उपलब्ध छ।'
+          ? raw.summaryNepali
+          : raw?.updafaSummary || raw?.summaryNepali || '',
+        5000
+      ),
       keyObligations: (Array.isArray(raw?.keyObligations) ? raw.keyObligations : [])
         .slice(0, 20)
         .map(s => clampStr(s, 500)),
@@ -1627,7 +1632,8 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
               anusuchi_title = excluded.anusuchi_title,
               summary_nepali = CASE
                 WHEN excluded.summary_nepali != '' AND excluded.summary_nepali != 'सारांश उपलब्ध छ।' THEN excluded.summary_nepali
-                WHEN dafa_summaries.summary_nepali != '' THEN dafa_summaries.summary_nepali
+                WHEN dafa_summaries.summary_nepali != '' AND dafa_summaries.summary_nepali != 'सारांश उपलब्ध छ।' THEN dafa_summaries.summary_nepali
+                WHEN excluded.updafa_summary != '' THEN excluded.updafa_summary
                 ELSE excluded.summary_nepali
               END,
               key_obligations_json = CASE

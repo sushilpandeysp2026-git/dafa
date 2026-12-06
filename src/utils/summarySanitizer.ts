@@ -430,9 +430,19 @@ export function sanitizeDafaSummaryItem<T extends DafaSummaryItem>(item: T): T {
   const sanitizedUpdafaItems = Array.isArray(item.updafaItems)
     ? sanitizeUpdafaItemsList(item.updafaItems)
     : undefined;
+  let cleanSummaryNepali = sanitizeNepaliSummaryText(item.summaryNepali);
+  if (
+    (!cleanSummaryNepali || isPlaceholderDafaSummary(cleanSummaryNepali)) &&
+    sanitizedUpdafaSummary &&
+    sanitizedUpdafaSummary.length >= 15 &&
+    !isWatermarkOrRefusalText(sanitizedUpdafaSummary) &&
+    !hasDisallowedEnglishLeak(sanitizedUpdafaSummary)
+  ) {
+    cleanSummaryNepali = sanitizedUpdafaSummary;
+  }
   return {
     ...item,
-    summaryNepali: sanitizeNepaliSummaryText(item.summaryNepali),
+    summaryNepali: cleanSummaryNepali,
     keyObligations: sanitizeObligationsList(item.keyObligations),
     ...(sanitizedUpdafaSummary !== undefined ? { updafaSummary: sanitizedUpdafaSummary } : {}),
     ...(sanitizedUpdafaItems !== undefined ? { updafaItems: sanitizedUpdafaItems } : {}),
@@ -519,8 +529,13 @@ export function mergeDafaSummariesWithRepairs(
             : existing?.updafaItems || [],
       });
     } else if (!hasCleanUpdafaSummary(existing) && hasCleanUpdafaSummary(cleanedRep)) {
+      const derivedSummary =
+        existing.summaryNepali && !isPlaceholderDafaSummary(existing.summaryNepali)
+          ? existing.summaryNepali
+          : cleanedRep.summaryNepali || cleanedRep.updafaSummary || existing.summaryNepali || '';
       map.set(rep.docId, {
         ...existing,
+        summaryNepali: derivedSummary,
         updafaSummary: cleanedRep.updafaSummary || existing.updafaSummary || '',
         updafaItems:
           cleanedRep.updafaItems && cleanedRep.updafaItems.length > 0
