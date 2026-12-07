@@ -604,6 +604,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   );
 
   useEffect(() => {
+    setZoomScale(1);
+  }, [pdfPath]);
+
+  useEffect(() => {
     userTouchedScrollRef.current = false;
     autoScrolledKeyRef.current = '';
     pendingScrollAnchorRef.current = null;
@@ -956,10 +960,21 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         return;
       }
 
+      const containerElForSize = containerRef.current;
+      const rawContainerWidth = containerWidth || containerElForSize?.clientWidth || 340;
+      const computedStyle =
+        containerElForSize && typeof window !== 'undefined'
+          ? window.getComputedStyle(containerElForSize)
+          : null;
+      const padX = computedStyle
+        ? (parseFloat(computedStyle.paddingLeft) || 0) + (parseFloat(computedStyle.paddingRight) || 0)
+        : compact
+          ? 16
+          : 24;
       const baseViewport = pdfPage.getViewport({ scale: 1 });
-      const availWidth = Math.max(220, (containerWidth || 360) - (compact ? 12 : 20));
+      const availWidth = Math.max(160, rawContainerWidth - padX - 6);
       const fitScale = availWidth / baseViewport.width;
-      const finalScale = Math.max(0.4, Math.min(3.8, fitScale * zoomScale));
+      const finalScale = Math.max(0.15, Math.min(3.8, fitScale * zoomScale));
 
       // Cap devicePixelRatio at 2 to prevent huge canvas bitmap RAM allocation on high-DPI mobile screens
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1192,17 +1207,30 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             isProgrammaticScrollRef.current = false;
           });
         });
-      } else if (
-        firstHighlightTop !== null &&
-        containerEl &&
-        !userTouchedScrollRef.current &&
-        autoScrolledKeyRef.current !== targetKey
-      ) {
-        autoScrolledKeyRef.current = targetKey;
-        const targetScrollTop = Math.max(0, firstHighlightTop - containerEl.clientHeight * 0.25);
+      } else if (containerEl && !userTouchedScrollRef.current) {
+        const shouldAutoScrollHighlight =
+          firstHighlightTop !== null && autoScrolledKeyRef.current !== targetKey;
+        const targetScrollTop = shouldAutoScrollHighlight
+          ? Math.max(0, firstHighlightTop! - containerEl.clientHeight * 0.25)
+          : null;
+        if (shouldAutoScrollHighlight) {
+          autoScrolledKeyRef.current = targetKey;
+        }
         isProgrammaticScrollRef.current = true;
         requestAnimationFrame(() => {
-          containerEl.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+          const centeredLeft = Math.max(
+            0,
+            Math.round((containerEl.scrollWidth - containerEl.clientWidth) / 2)
+          );
+          if (targetScrollTop !== null) {
+            containerEl.scrollTo({
+              top: targetScrollTop,
+              left: centeredLeft,
+              behavior: 'smooth',
+            });
+          } else {
+            containerEl.scrollLeft = centeredLeft;
+          }
           window.setTimeout(() => {
             isProgrammaticScrollRef.current = false;
           }, 400);
@@ -1541,8 +1569,8 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative min-w-full w-fit flex items-center justify-center m-auto">
-                <div className="relative w-fit">
+              <div className="relative w-fit max-w-none my-auto mx-auto">
+                <div className="relative w-fit mx-auto">
                   {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
                   <canvas
                     ref={canvasRef}
