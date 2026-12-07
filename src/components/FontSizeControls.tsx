@@ -54,7 +54,7 @@ export const FontSizeControls: React.FC<FontSizeControlsProps> = ({
           increaseFontSize();
         }}
         disabled={!canIncrease}
-        className={`font-size-control-btn px-1.5 py-1 font-bold transition-colors cursor-pointer disabled:cursor-not-allowed border-r ${dividerStyle} ${btnStyle}`}
+        className={`font-size-control-btn px-1.5 py-0.5 text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed border-r ${dividerStyle} ${btnStyle}`}
         title={`यस विन्डोको अक्षर ठूलो बनाउनुहोस् (A+) · ${fontPercent}%`}
         aria-label="Increase font size for this window"
       >
@@ -67,7 +67,7 @@ export const FontSizeControls: React.FC<FontSizeControlsProps> = ({
             e.stopPropagation();
             resetFontSize();
           }}
-          className={`font-size-control-btn px-1.5 py-1 font-mono font-bold transition-colors cursor-pointer border-r ${dividerStyle} ${resetBtnStyle}`}
+          className={`font-size-control-btn px-1.5 py-0.5 text-[11px] font-mono font-bold transition-colors cursor-pointer border-r ${dividerStyle} ${resetBtnStyle}`}
           title="यस विन्डोको अक्षर साइज १००% मा रिसेट गर्नुहोस्"
           aria-label="Reset font size for this window"
         >
@@ -81,7 +81,7 @@ export const FontSizeControls: React.FC<FontSizeControlsProps> = ({
           decreaseFontSize();
         }}
         disabled={!canDecrease}
-        className={`font-size-control-btn px-1.5 py-1 font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${btnStyle}`}
+        className={`font-size-control-btn px-1.5 py-0.5 text-[11px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed ${btnStyle}`}
         title={`यस विन्डोको अक्षर सानो बनाउनुहोस् (A-) · ${fontPercent}%`}
         aria-label="Decrease font size for this window"
       >

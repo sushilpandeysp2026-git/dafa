@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Download, FileText, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { X, Download, FileText, ChevronLeft, ChevronRight, RotateCcw, ArrowLeft } from 'lucide-react';
 import { PdfCanvasViewer, type PdfHighlightMatchInfo } from './PdfCanvasViewer';
 import { HighlightedPdfSummaryBar } from './HighlightedPdfSummaryBar';
 import { FontSizeControls } from './FontSizeControls';
@@ -14,7 +14,7 @@ import {
   toPhysicalPdfPage,
 } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
-import { findApplicableOrdinances } from '../utils/ordinanceMatcher';
+import { findApplicableOrdinances, findSectionAmendmentsForPdf } from '../utils/ordinanceMatcher';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
 
 interface PdfViewerModalProps {
@@ -42,18 +42,34 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   cachedDafaMap,
   onPageChange,
 }) => {
-  const rawDataPage = devaToNum(targetPage || '1');
-  const [currentPage, setCurrentPage] = React.useState(() => toPhysicalPdfPage(pdfPath, rawDataPage));
+  const [overrideDoc, setOverrideDoc] = React.useState<{
+    pdfPath: string;
+    pdfName: string;
+    targetPage?: string;
+    highlightText?: string;
+  } | null>(null);
+
+  const activePdfPath = overrideDoc?.pdfPath || pdfPath;
+  const activePdfName = overrideDoc?.pdfName || pdfName;
+  const activeTargetPage = overrideDoc ? (overrideDoc.targetPage || '1') : targetPage;
+  const activeHighlightText = overrideDoc ? overrideDoc.highlightText : highlightText;
+
+  const rawDataPage = devaToNum(activeTargetPage || '1');
+  const [currentPage, setCurrentPage] = React.useState(() => toPhysicalPdfPage(activePdfPath, rawDataPage));
   const [totalPages, setTotalPages] = React.useState<number>(0);
   const [offsetVersion, setOffsetVersion] = React.useState<number>(0);
   const [highlightMatch, setHighlightMatch] = React.useState<PdfHighlightMatchInfo | null>(null);
 
   React.useEffect(() => {
-    if (isOpen && pdfPath) {
-      setCurrentPage(toPhysicalPdfPage(pdfPath, devaToNum(targetPage || '1')));
+    setOverrideDoc(null);
+  }, [pdfPath, targetPage, isOpen]);
+
+  React.useEffect(() => {
+    if (isOpen && activePdfPath) {
+      setCurrentPage(toPhysicalPdfPage(activePdfPath, devaToNum(activeTargetPage || '1')));
       setTotalPages(0);
     }
-  }, [targetPage, pdfPath, isOpen]);
+  }, [activeTargetPage, activePdfPath, isOpen]);
 
   React.useEffect(() => {
     if (isOpen && onPageChange) {
@@ -62,18 +78,18 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   }, [isOpen, currentPage, onPageChange]);
 
   const calibration = React.useMemo(
-    () => getPdfPageCalibration(pdfPath),
-    [pdfPath, offsetVersion]
+    () => getPdfPageCalibration(activePdfPath),
+    [activePdfPath, offsetVersion]
   );
 
   const printedInfo = React.useMemo(
-    () => getPrintedBookPageInfo(pdfPath, currentPage),
-    [pdfPath, currentPage, offsetVersion]
+    () => getPrintedBookPageInfo(activePdfPath, currentPage),
+    [activePdfPath, currentPage, offsetVersion]
   );
 
   const handleAdjustOffset = (delta: number) => {
     const nextOffset = calibration.effectivePhysicalOffset + delta;
-    setUserPdfPageOffset(pdfPath, nextOffset);
+    setUserPdfPageOffset(activePdfPath, nextOffset);
     setOffsetVersion(v => v + 1);
     setCurrentPage(p => {
       const next = Math.max(1, p + delta);
@@ -83,8 +99,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
   const handleResetOffset = () => {
     const prevEffective = calibration.effectivePhysicalOffset;
-    resetUserPdfPageOffset(pdfPath);
-    const restored = getPdfPageCalibration(pdfPath);
+    resetUserPdfPageOffset(activePdfPath);
+    const restored = getPdfPageCalibration(activePdfPath);
     const diff = restored.effectivePhysicalOffset - prevEffective;
     setOffsetVersion(v => v + 1);
     if (diff !== 0) {
@@ -97,50 +113,84 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
   const matchingOrdinances = React.useMemo(() => {
     return findApplicableOrdinances({
-      targetPdfName: pdfName,
+      targetPdfName: activePdfName,
       allRows,
       cachedDafaMap,
     });
-  }, [pdfName, allRows, cachedDafaMap]);
+  }, [activePdfName, allRows, cachedDafaMap]);
 
-  if (!isOpen || !pdfPath) return null;
+  const sectionAmendments = React.useMemo(() => {
+    return findSectionAmendmentsForPdf({
+      targetPdfName: activePdfName,
+      targetPdfPath: activePdfPath,
+      allRows,
+      cachedDafaMap,
+    });
+  }, [activePdfName, activePdfPath, allRows, cachedDafaMap]);
 
-  const proxyUrl = `/api/pdf-proxy?path=${encodeURIComponent(pdfPath)}`;
+  const handleOpenOrdinancePdf = React.useCallback(
+    (ordPath: string, ordPage?: string, ordHighlight?: string) => {
+      if (!ordPath) return;
+      const ordName = ordPath.split('/').pop() || 'अध्यादेश.pdf';
+      setOverrideDoc({
+        pdfPath: ordPath,
+        pdfName: ordName,
+        targetPage: ordPage || '1',
+        highlightText: ordHighlight,
+      });
+    },
+    []
+  );
+
+  if (!isOpen || !activePdfPath) return null;
+
+  const proxyUrl = `/api/pdf-proxy?path=${encodeURIComponent(activePdfPath)}`;
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-1 sm:p-4"
+      className="fixed inset-0 z-50 overflow-hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-1 sm:p-3"
       onClick={onClose}
     >
       <FontSizeScope
         windowId="pdf-viewer-modal"
-        className="relative bg-slate-900 rounded-xl sm:rounded-2xl shadow-2xl border border-slate-700 w-full max-w-5xl h-[95dvh] sm:h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-slate-900 rounded-xl sm:rounded-2xl shadow-2xl border border-slate-700 w-full max-w-5xl h-[96dvh] sm:h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-2.5 sm:px-5 py-2 sm:py-3 bg-slate-800 text-white flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 overflow-hidden">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
-              <FileText className="w-4 h-4" />
-            </div>
-            <div className="overflow-hidden space-y-0.5 min-w-0">
+        {/* Compact Header */}
+        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-slate-800 text-white flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-visible">
+            {overrideDoc ? (
+              <button
+                type="button"
+                onClick={() => setOverrideDoc(null)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                title="मूल ऐनमा फर्कनुहोस्"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>मूल ऐन</span>
+              </button>
+            ) : (
+              <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+                <FileText className="w-3.5 h-3.5" />
+              </div>
+            )}
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-bold text-xs sm:text-base text-white truncate max-w-[200px] sm:max-w-none">
-                  {pdfName}
+                <h3 className="font-bold text-xs sm:text-sm text-white truncate max-w-[180px] sm:max-w-[360px]">
+                  {activePdfName}
                 </h3>
                 <OrdinanceHoverBadge
+                  placement="bottom"
                   ordinances={matchingOrdinances}
-                  onOpenPdf={(p, pg) => {
-                    setCurrentPage(toPhysicalPdfPage(p, devaToNum(pg)));
-                  }}
+                  onOpenPdf={(p, pg, hl) => handleOpenOrdinancePdf(p, pg, hl)}
                 />
               </div>
-              <div className="flex items-center gap-2 text-[11px] sm:text-xs text-slate-400 truncate">
-                {isAdminOrOwner && !pdfPath.startsWith('blob:') && (
-                  <span className="hidden sm:inline font-mono truncate">{pdfPath}</span>
+              <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400 truncate">
+                {isAdminOrOwner && !activePdfPath.startsWith('blob:') && (
+                  <span className="hidden sm:inline font-mono truncate">{activePdfPath}</span>
                 )}
                 {printedInfo.hasShift && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold shrink-0 text-[10px]">
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold shrink-0 text-[10px]">
                     {printedInfo.isFrontMatter
                       ? 'आवरण / विषय-सूची'
                       : `पुस्तक पृष्ठ ${toDeva(printedInfo.printedPage!)}`}
@@ -210,10 +260,12 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
         {/* Low-RAM Streaming PDF Canvas Viewer */}
         <div className="flex-1 min-h-0 bg-slate-950 relative">
           <PdfCanvasViewer
-            pdfPath={pdfPath}
+            pdfPath={activePdfPath}
             page={currentPage}
-            title={pdfName}
-            highlightText={highlightText}
+            title={activePdfName}
+            highlightText={activeHighlightText}
+            ordinanceAmendments={sectionAmendments}
+            onOpenOrdinancePdf={handleOpenOrdinancePdf}
             allowDownload={isAdminOrOwner}
             onNumPages={setTotalPages}
             onPageChange={setCurrentPage}
@@ -269,8 +321,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
             {isAdminOrOwner && (
               <a
-                href={pdfPath.startsWith('blob:') ? pdfPath : `${proxyUrl}&download=1`}
-                download={pdfName}
+                href={activePdfPath.startsWith('blob:') ? activePdfPath : `${proxyUrl}&download=1`}
+                download={activePdfName}
                 className="text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1"
               >
                 <Download className="w-3 h-3" />

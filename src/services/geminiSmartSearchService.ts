@@ -8,6 +8,7 @@ import { extractPdfPageTextForCompare } from './pdfPageTextService.js';
 import { toPhysicalPdfPage } from '../utils/pdfPageMap.js';
 import { devaToNum, toDeva } from '../utils/markdownUtils.js';
 import type { GroundingSource } from '../types.js';
+import { searchLiveWebSources } from './externalWebSearchService.js';
 
 const PRIMARY_MODEL = 'gemini-4-hydrogen';
 const FAST_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -622,6 +623,38 @@ ${
         throw new Error('PDF र बाह्य इन्टरनेट खोजबाट उत्तर प्राप्त हुन सकेन।');
       }
       const { groundingSources, searchQueries } = extractGroundingDetails(response);
+      if (groundingSources.length === 0) {
+        try {
+          const supplemental = await searchLiveWebSources(query, 5);
+          if (supplemental.groundingSources.length > 0) {
+            return {
+              mode: 'pdf-and-internet',
+              modelUsed: model,
+              ...(pdfContext
+                ? {
+                    confirmedPdfName: pdfContext.primary.pdfName,
+                    confirmedFolder: pdfContext.primary.folderName,
+                    confirmedPdfPath: pdfContext.primary.pdfPath,
+                    headerTitle: pdfContext.primary.headerTitle,
+                    pageLabel: `पुस्तक पृ. ${toDeva(pdfContext.primary.page || '१')}${
+                      pdfContext.physicalPage !== pdfContext.dataPageNum
+                        ? ` (PDF पृ. ${toDeva(pdfContext.physicalPage)})`
+                        : ''
+                    }`,
+                    physicalPdfPage: pdfContext.physicalPage,
+                    extractedPdfUsed: pdfContext.extractedPdfUsed,
+                  }
+                : { extractedPdfUsed: false }),
+              answerNepali,
+              keyPoints: [],
+              groundingSources: supplemental.groundingSources,
+              searchQueries: searchQueries.length > 0 ? searchQueries : supplemental.searchQueries,
+            };
+          }
+        } catch {
+          // Ignore supplemental search errors
+        }
+      }
 
       return {
         mode: 'pdf-and-internet',
@@ -652,7 +685,7 @@ ${
     const failures: AttemptFailure[] = [];
     if (hasValidUserKey) {
       for (const attempt of attempts) {
-        const ai = createUserGeminiClient(apiKey, 22_000, attempt.vertexai);
+        const ai = createUserGeminiClient(apiKey, 16_000, attempt.vertexai);
         try {
           return await executeCombinedCall(ai, attempt.model, attempt.thinkingLevel);
         } catch (err: any) {
@@ -678,8 +711,8 @@ ${
                 model,
                 model === FAST_FALLBACK_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW
               ),
-            model,
-            { timeoutMs: 18_000, budgetMs: 32_000 }
+            `${model}::search`,
+            { timeoutMs: 12_000, budgetMs: 26_000, maxAttempts: 4 }
           );
         } catch (err: any) {
           bestErr = pickHigherPriorityError(bestErr, err);
@@ -692,6 +725,133 @@ ${
           });
         }
       }
+    }
+
+    // Live outbound web search fallback (guarantees external internet search works reliably even on free-tier 429 grounding limits)
+    const liveWeb = await searchLiveWebSources(query, 6);
+    if (liveWeb.items.length > 0) {
+      const webSnippetsText = liveWeb.items
+        .map(
+          (item, i) =>
+            `${i + 1}. शीर्षक: ${item.title}\n   लिङ्क: ${item.uri}${
+              item.snippet ? `\n   अंश: ${item.snippet}` : ''
+            }`
+        )
+        .join('\n\n');
+
+      const webSynthesisPrompt = `${scopePrefix}प्रयोगकर्ताको प्रश्न: "${query}"
+
+${
+  pdfContext
+    ? `=== १. स्थानीय PDF संग्रहबाट मिल्ने सामग्री ===
+${pdfContext.contextLines}
+${
+  pdfContext.extractedPageText
+    ? `\nPDF (${pdfContext.primary.pdfName}, पृष्ठ ${toDeva(pdfContext.physicalPage)}) बाट निकालिएको पाठ:\n${pdfContext.extractedPageText.slice(0, 4500)}`
+    : ''
+}\n`
+    : ''
+}
+=== २. बाह्य इन्टरनेट (Live Web Search) बाट प्राप्त ताजा स्रोतहरू ===
+${webSnippetsText}
+
+निर्देशन:
+- माथि दिइएका स्थानीय PDF सन्दर्भ (यदि छ भने) र बाह्य इन्टरनेटका लाइभ वेब नतिजाहरू संश्लेषण गरी शुद्ध नेपाली देवनागरीमा (वा प्रश्न अङ्ग्रेजीमा भए अङ्ग्रेजीमा) स्पष्ट, बुँदागत र सटीक उत्तर दिनुहोस्।
+- "बाह्य इन्टरनेटबाट" खण्डमा प्राप्त वेब स्रोतहरूका मुख्य तथ्य र सन्दर्भ उल्लेख गर्नुहोस्।`;
+
+      const synthesizeWithAi = async (
+        ai: GoogleGenAI,
+        model: string,
+        thinkingLevel: ThinkingLevel
+      ): Promise<string> => {
+        const res = await ai.models.generateContent({
+          model,
+          contents: webSynthesisPrompt,
+          config: {
+            systemInstruction:
+              'तपाईं नेपाली कानुनी तथा सामान्य विषयको शोध सहायक हुनुहुन्छ। दिइएको लाइभ वेब खोज नतिजा र स्थानीय PDF पाठका आधारमा सटीक र स्पष्ट नेपालीमा उत्तर दिनुहोस्।',
+            thinkingConfig: { thinkingLevel },
+          },
+        });
+        const txt = String(res.text || '').trim();
+        if (!txt) throw new Error('Empty synthesis output');
+        return txt;
+      };
+
+      let synthesizedText = '';
+      let usedSynthesisModel = 'live-web-search';
+
+      if (hasValidUserKey) {
+        for (const attempt of attempts) {
+          try {
+            const ai = createUserGeminiClient(apiKey, 16_000, attempt.vertexai);
+            synthesizedText = await synthesizeWithAi(
+              ai,
+              attempt.model,
+              attempt.thinkingLevel ?? ThinkingLevel.LOW
+            );
+            usedSynthesisModel = `${attempt.model}+live-web`;
+            break;
+          } catch {
+            // try next
+          }
+        }
+      }
+
+      if (!synthesizedText && canUseServerPool) {
+        for (const [m, tl] of [
+          [FAST_FALLBACK_MODEL, ThinkingLevel.MINIMAL],
+          [PRIMARY_MODEL, ThinkingLevel.LOW],
+        ] as const) {
+          try {
+            synthesizedText = await runWithGeminiKeyFailover(
+              ai => synthesizeWithAi(ai, m, tl),
+              m,
+              { timeoutMs: 12_000, budgetMs: 32_000, maxAttempts: 6 }
+            );
+            usedSynthesisModel = `${m}+live-web`;
+            break;
+          } catch {
+            // try next
+          }
+        }
+      }
+
+      if (!synthesizedText) {
+        const directLines = liveWeb.items
+          .map(
+            (it, idx) =>
+              `${idx + 1}. **${it.title}**\n   ${it.snippet || it.uri}`
+          )
+          .join('\n\n');
+        synthesizedText = pdfContext
+          ? `**स्थानीय PDF बाट:** ${pdfContext.primary.pdfName} (${pdfContext.primary.headerTitle}, पृ. ${pdfContext.primary.page})\n\n**बाह्य इन्टरनेटबाट प्राप्त ताजा वेब नतिजाहरू:**\n${directLines}`
+          : `**बाह्य इन्टरनेटबाट प्राप्त ताजा वेब नतिजाहरू:**\n${directLines}`;
+      }
+
+      return {
+        mode: 'pdf-and-internet',
+        modelUsed: usedSynthesisModel,
+        ...(pdfContext
+          ? {
+              confirmedPdfName: pdfContext.primary.pdfName,
+              confirmedFolder: pdfContext.primary.folderName,
+              confirmedPdfPath: pdfContext.primary.pdfPath,
+              headerTitle: pdfContext.primary.headerTitle,
+              pageLabel: `पुस्तक पृ. ${toDeva(pdfContext.primary.page || '१')}${
+                pdfContext.physicalPage !== pdfContext.dataPageNum
+                  ? ` (PDF पृ. ${toDeva(pdfContext.physicalPage)})`
+                  : ''
+              }`,
+              physicalPdfPage: pdfContext.physicalPage,
+              extractedPdfUsed: pdfContext.extractedPdfUsed,
+            }
+          : { extractedPdfUsed: false }),
+        answerNepali: synthesizedText,
+        keyPoints: [],
+        groundingSources: liveWeb.groundingSources,
+        searchQueries: liveWeb.searchQueries,
+      };
     }
 
     const failuresSummary = summarizeFailures(failures);

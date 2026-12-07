@@ -11,6 +11,7 @@ import {
   pickHigherPriorityError,
 } from './geminiSmartSearchService.js';
 import type { ChatTaskMode, GroundingSource } from '../types.js';
+import { searchLiveWebSources } from './externalWebSearchService.js';
 
 export { GeminiServiceError };
 
@@ -281,12 +282,82 @@ export async function chatWithLegalAssistant(
       try {
         return await runWithGeminiKeyFailover(
           ai => runChatWithClient(ai, candidateModel, enableSearch),
-          candidateModel,
-          { timeoutMs: 18_000, budgetMs: 30_000 }
+          enableSearch ? `${candidateModel}::search` : candidateModel,
+          { timeoutMs: 14_000, budgetMs: 32_000, maxAttempts: 5 }
         );
       } catch (err: any) {
         bestErr = pickHigherPriorityError(bestErr, err);
       }
+    }
+  }
+
+  if (enableSearch) {
+    const liveWeb = await searchLiveWebSources(message, 6);
+    if (liveWeb.items.length > 0) {
+      const webSnippets = liveWeb.items
+        .map(
+          (item, i) =>
+            `${i + 1}. ${item.title}\nURL: ${item.uri}${item.snippet ? `\nअंश: ${item.snippet}` : ''}`
+        )
+        .join('\n\n');
+      const augmentedPrompt = `${message}\n\n[बाह्य इन्टरनेट (Live Web Search) बाट प्राप्त ताजा सन्दर्भहरू — यिनै स्रोत र तथ्य समेटेर शुद्ध नेपालीमा जवाफ दिनुहोस्]:\n${webSnippets}`;
+
+      const synthesizeChat = async (ai: GoogleGenAI, model: string): Promise<LegalChatResponse> => {
+        const chat = ai.chats.create({
+          model,
+          history: recentHistory,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: getThinkingLevelForModel(model, taskMode) },
+          },
+        });
+        const resp = await chat.sendMessage({ message: augmentedPrompt });
+        const replyText = String(resp.text || '').trim();
+        if (!replyText) throw new Error('Empty chat reply');
+        return {
+          reply: replyText,
+          modelUsed: `${model}+live-web`,
+          requestedModel,
+          usedFallback: true,
+          groundingSources: liveWeb.groundingSources,
+          searchQueries: liveWeb.searchQueries,
+        };
+      };
+
+      if (hasUserKey) {
+        for (const vertexai of typeof req.preferredVertexai === 'boolean' ? [req.preferredVertexai] : [false, true]) {
+          try {
+            return await synthesizeChat(createUserGeminiClient(userKey, 16_000, vertexai), FAST_MODEL);
+          } catch {
+            // continue
+          }
+        }
+      }
+      if (canUseServer) {
+        for (const model of [FAST_MODEL, GENERAL_MODEL]) {
+          try {
+            return await runWithGeminiKeyFailover(
+              ai => synthesizeChat(ai, model),
+              model,
+              { timeoutMs: 12_000, budgetMs: 30_000, maxAttempts: 6 }
+            );
+          } catch {
+            // continue
+          }
+        }
+      }
+
+      const directReply = liveWeb.items
+        .map((it, idx) => `${idx + 1}. **${it.title}**\n   ${it.snippet || it.uri}`)
+        .join('\n\n');
+      return {
+        reply: `**बाह्य इन्टरनेटबाट प्राप्त ताजा जानकारी:**\n\n${directReply}`,
+        modelUsed: 'live-web-search',
+        requestedModel,
+        usedFallback: true,
+        groundingSources: liveWeb.groundingSources,
+        searchQueries: liveWeb.searchQueries,
+      };
     }
   }
 
@@ -301,7 +372,7 @@ export async function chatWithLegalAssistant(
           const out = await runChatWithClient(ai, FAST_MODEL, false);
           return {
             ...out,
-            reply: `${out.reply}\n\n*(नोट: बाह्य Google वेब खोज कोटा सीमा रहेकाले पोर्टलको स्थानीय कानुनी सन्दर्भ र ज्ञानका आधारमा उत्तर दिइएको छ।)*`,
+            reply: `${out.reply}\n\n*(नोट: बाह्य वेब खोज सीमा रहेकाले स्थानीय कानुनी सन्दर्भ र ज्ञानका आधारमा उत्तर दिइएको छ।)*`,
             usedFallback: true,
           };
         } catch {
@@ -314,11 +385,11 @@ export async function chatWithLegalAssistant(
         const out = await runWithGeminiKeyFailover(
           ai => runChatWithClient(ai, FAST_MODEL, false),
           FAST_MODEL,
-          { timeoutMs: 16_000, budgetMs: 28_000 }
+          { timeoutMs: 14_000, budgetMs: 30_000 }
         );
         return {
           ...out,
-          reply: `${out.reply}\n\n*(नोट: बाह्य Google वेब खोज कोटा सीमा रहेकाले पोर्टलको स्थानीय कानुनी सन्दर्भ र ज्ञानका आधारमा उत्तर दिइएको छ।)*`,
+          reply: `${out.reply}\n\n*(नोट: बाह्य वेब खोज सीमा रहेकाले स्थानीय कानुनी सन्दर्भ र ज्ञानका आधारमा उत्तर दिइएको छ।)*`,
           usedFallback: true,
         };
       } catch {
@@ -412,13 +483,96 @@ export async function searchLegalUpdatesWithGrounding(
               model,
               model === FAST_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW
             ),
-          model,
-          { timeoutMs: 18_000, budgetMs: 32_000 }
+          `${model}::search`,
+          { timeoutMs: 12_000, budgetMs: 26_000, maxAttempts: 4 }
         );
       } catch (err: any) {
         bestErr = pickHigherPriorityError(bestErr, err);
       }
     }
+  }
+
+  // Fallback to live outbound web search + Gemini synthesis when Gemini Google Search Grounding quota is restricted
+  const liveWeb = await searchLiveWebSources(rawQuery, 6);
+  if (liveWeb.items.length > 0) {
+    const webSnippets = liveWeb.items
+      .map(
+        (item, i) =>
+          `${i + 1}. शीर्षक: ${item.title}\n   लिङ्क: ${item.uri}${item.snippet ? `\n   अंश: ${item.snippet}` : ''}`
+      )
+      .join('\n\n');
+    const synthesisPrompt = `${contextPrefix}${rawQuery}\n\n=== बाह्य इन्टरनेट (Live Web Search) बाट प्राप्त ताजा स्रोतहरू ===\n${webSnippets}\n\nनिर्देशन: माथिका ताजा वेब स्रोतहरूका आधारमा शुद्ध नेपाली युनिकोडमा स्पष्ट, संक्षिप्त र बुँदागत जानकारी लेख्नुहोस्। अपुष्ट अनुमान नथप्नुहोस्।`;
+
+    const synthesizeAnswer = async (
+      ai: GoogleGenAI,
+      model: string,
+      thinkingLevel: ThinkingLevel
+    ): Promise<string> => {
+      const response = await ai.models.generateContent({
+        model,
+        contents: synthesisPrompt,
+        config: {
+          systemInstruction: SEARCH_GROUNDING_SYSTEM_INSTRUCTION,
+          thinkingConfig: { thinkingLevel },
+        },
+      });
+      const txt = String(response.text || '').trim();
+      if (!txt) throw new Error('Empty web synthesis response');
+      return txt;
+    };
+
+    let answerText = '';
+    let usedModel = 'live-web-search';
+
+    if (hasUserKey) {
+      for (const attempt of getClientAttemptsForKey(userKey, req.preferredVertexai, req.preferredModel)) {
+        try {
+          answerText = await synthesizeAnswer(
+            createUserGeminiClient(userKey, 16_000, attempt.vertexai),
+            attempt.model,
+            attempt.thinkingLevel ?? ThinkingLevel.LOW
+          );
+          usedModel = `${attempt.model}+live-web`;
+          break;
+        } catch {
+          // continue
+        }
+      }
+    }
+
+    if (!answerText && canUseServer) {
+      for (const [m, tl] of [
+        [FAST_MODEL, ThinkingLevel.MINIMAL],
+        [GENERAL_MODEL, ThinkingLevel.LOW],
+      ] as const) {
+        try {
+          answerText = await runWithGeminiKeyFailover(
+            ai => synthesizeAnswer(ai, m, tl),
+            m,
+            { timeoutMs: 12_000, budgetMs: 32_000, maxAttempts: 6 }
+          );
+          usedModel = `${m}+live-web`;
+          break;
+        } catch {
+          // continue
+        }
+      }
+    }
+
+    if (!answerText) {
+      answerText = `**बाह्य इन्टरनेटबाट प्राप्त ताजा वेब स्रोतहरू:**\n\n${liveWeb.items
+        .map((it, idx) => `${idx + 1}. **${it.title}**\n   ${it.snippet || it.uri}`)
+        .join('\n\n')}`;
+    }
+
+    return {
+      answer: answerText,
+      modelUsed: usedModel,
+      requestedModel: GENERAL_MODEL,
+      usedFallback: true,
+      groundingSources: liveWeb.groundingSources,
+      searchQueries: liveWeb.searchQueries,
+    };
   }
 
   if (bestErr instanceof GeminiServiceError) throw bestErr;

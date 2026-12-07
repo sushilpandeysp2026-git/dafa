@@ -161,6 +161,55 @@ export function canonicalPdfKey(nameOrPath: string): string {
 }
 
 /**
+ * Stronger canonical key for deduplicating identical laws repeated across multiple folders
+ * (e.g. Folder 5 vs Folder 10/11/12 copies with minor hyphen/spelling/date variations).
+ */
+export function canonicalDedupDocKey(nameOrPath: string): string {
+  const base = canonicalPdfKey(nameOrPath || '')
+    .replace(/\.pdf$/i, '')
+    .replace(/भुमि/g, 'भूमि')
+    .replace(/संबिधान/g, 'संविधान')
+    .replace(/सम्बन्धि/g, 'सम्बन्धी')
+    .replace(/अध्यावधिक/g, 'अद्यावधिक')
+    .replace(/संशोधन|संसोधन/g, 'संशोधन')
+    .replace(/(संगालो[-–\s]*[०-९0-9]+)\s*[-–]+\s*/g, '$1 ')
+    .replace(/[\s,._\-–()[\]]+/g, ' ')
+    .trim();
+  return base;
+}
+
+/**
+ * Folders 10 (कानुनी संगालो), 11 (जोड्नु पर्ने कानुन), and 12 (मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि)
+ * are compendium/linking folders; repeated PDFs in these folders should be suppressed in voice/summary answers
+ * when the primary folder already contains the same document.
+ */
+export function isLinkingCompendiumFolder(folderIdOrPathOrName?: string | null): boolean {
+  const s = (folderIdOrPathOrName || '').trim();
+  if (!s) return false;
+  return (
+    /(?:^|\/|\s)(?:१०|११|१२|10|11|12)\.(?=\s|\/|$)/.test(s) ||
+    /^(?:१०|११|१२|10|11|12)\.?$/.test(s) ||
+    /कानुनी\s*संगालो|जोड्नु\s*पर्ने|मालपोत\s*नापी\s*सम्बन्धि/.test(s)
+  );
+}
+
+/**
+ * Legal hierarchy / recency priority rank so ordinances/amendments and primary statutes
+ * appear clearly when a provision spans multiple documents.
+ */
+export function getLegalAuthorityRank(nameOrFolder?: string | null): number {
+  const s = (nameOrFolder || '').toLowerCase();
+  if (!s) return 0;
+  if (/संविधान|संबिधान|constitution/.test(s)) return 6;
+  if (/अध्यादेश|ordinance|२०८३|२०८२.*संशोधन|२०८२.*संसोधन|तेस्रो\s*सं/.test(s)) return 5;
+  if (/ऐन|संहिता|\bact\b|\bcode\b/.test(s)) return 4;
+  if (/नियमावली|नियम|rules|regulation/.test(s)) return 3;
+  if (/निर्देशिका|directive|guideline/.test(s)) return 2;
+  if (/कार्यविधि|मापदण्ड|गठन\s*आदेश|procedure/.test(s)) return 1;
+  return 0;
+}
+
+/**
  * Consistent prefix-agnostic PDF name matcher used across all folders and master tables
  */
 export function matchesDocName(rowPdfName: string, docFilename: string): boolean {

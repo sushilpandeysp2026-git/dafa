@@ -6,25 +6,29 @@ interface OrdinanceHoverBadgeProps {
   ordinances: OrdinanceMatchInfo[];
   onOpenPdf: (path: string, page: string, highlight?: string) => void;
   compact?: boolean;
+  placement?: 'top' | 'bottom';
 }
 
 export const OrdinanceHoverBadge: React.FC<OrdinanceHoverBadgeProps> = ({
   ordinances,
   onOpenPdf,
   compact = false,
+  placement = 'top',
 }) => {
   const [popoverOpen, setPopoverOpen] = useState(false);
 
   if (!ordinances || ordinances.length === 0) return null;
 
   return (
-    <div className="relative inline-block text-left">
+    <div
+      className="relative inline-block text-left"
+      onMouseEnter={() => setPopoverOpen(true)}
+      onMouseLeave={() => setPopoverOpen(false)}
+    >
       <button
         type="button"
-        onMouseEnter={() => setPopoverOpen(true)}
-        onMouseLeave={() => setPopoverOpen(false)}
         onClick={() => setPopoverOpen(v => !v)}
-        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400 bg-amber-50 text-amber-900 text-[11px] font-bold cursor-pointer hover:bg-amber-100 transition-colors"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-400 bg-amber-50 text-amber-900 text-[10px] sm:text-[11px] font-bold cursor-pointer hover:bg-amber-100 transition-colors"
         title="यस कानुनी व्यवस्थामा लागू हुने अध्यादेश (अध्यादेशले परिमार्जन गर्न सक्ने)"
       >
         <ShieldAlert className="w-3 h-3 text-amber-600 shrink-0" />
@@ -32,7 +36,11 @@ export const OrdinanceHoverBadge: React.FC<OrdinanceHoverBadgeProps> = ({
       </button>
 
       {popoverOpen && (
-        <div className="absolute left-0 bottom-full mb-1.5 z-50 w-80 sm:w-96 rounded-xl border border-amber-300 bg-white shadow-2xl p-3.5 space-y-2.5 text-xs text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className={`absolute left-0 ${
+            placement === 'bottom' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+          } z-50 w-80 sm:w-96 rounded-xl border border-amber-300 bg-white shadow-2xl p-3 space-y-2 text-xs text-slate-800 animate-in fade-in zoom-in-95 duration-150`}
+        >
           <div className="flex items-center justify-between border-b border-amber-100 pb-2">
             <div className="flex items-center gap-1.5 font-bold text-amber-950">
               <ShieldAlert className="w-4 h-4 text-amber-600" />

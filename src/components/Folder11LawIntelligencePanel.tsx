@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, Globe, RefreshCw, ExternalLink, ShieldCheck, AlertCircle, LogIn } from 'lucide-react';
 import type { GroundingSource, LegalRow, StoredDafaSummaryRecord } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 
 interface Folder11LawIntelligencePanelProps {
   allRows: LegalRow[];
@@ -17,6 +17,7 @@ export const Folder11LawIntelligencePanel: React.FC<Folder11LawIntelligencePanel
 }) => {
   const {
     isSignedIn,
+    userApiKey,
     verifiedMeta,
     signInWithGoogle,
   } = useUserGeminiKeySession();
@@ -41,10 +42,12 @@ export const Folder11LawIntelligencePanel: React.FC<Folder11LawIntelligencePanel
       const folder11Rows = allRows.filter(r => r.folder_id === '११.' || r.folder_name?.includes('जोड्नु पर्ने'));
       const sampleTitles = Array.from(new Set(folder11Rows.map(r => r.pdf_name))).slice(0, 15);
 
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/folder11-research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
+          userApiKey: userApiKey || undefined,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
           existingPdfs: sampleTitles,

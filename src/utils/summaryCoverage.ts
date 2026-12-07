@@ -224,6 +224,10 @@ export function computeSummaryCoverage(
     }
   }
 
+  const hasLivePdfStore = cachedPdfSummaries.length > 0;
+  const hasLiveDafaStore = cachedDafaSummaries.length > 0;
+  const hasLiveInventory = updafaInventory.length > 0;
+
   let totalCompleteDocs = 0;
   let totalPdfReadyDocs = 0;
   let totalDafaReadyDocs = 0;
@@ -237,12 +241,15 @@ export function computeSummaryCoverage(
   let ocrNeededDocsCount = 0;
 
   for (const docItem of uniqueDocsByPath.values()) {
+    const baseCov = docItem.baselineCoverage;
     const cDocKey = canonicalPdfKey(docItem.filename || docItem.path);
     const pdfRec =
       pdfById.get(buildPdfSummaryDocId(docItem.path, 'executive', 'ne')) ||
       pdfByPath.get(docItem.path) ||
       pdfByCanonical.get(cDocKey);
-    const pdfReady = Boolean(pdfRec && !isDirtyOrIncompletePdfRecord(pdfRec));
+    const pdfReady = hasLivePdfStore
+      ? Boolean(pdfRec && !isDirtyOrIncompletePdfRecord(pdfRec))
+      : Boolean(baseCov?.pdfReady);
 
     const directRows = rowsByPath.get(docItem.path);
     const docRows =
@@ -251,7 +258,9 @@ export function computeSummaryCoverage(
         : rowsByName.get(docItem.filename) || rowsByCanonical.get(cDocKey) || [];
 
     const invRec = inventoryByCanonical.get(cDocKey);
-    const updafaScanStatus: UpdafaScanStatus = invRec?.scanStatus || 'unscanned';
+    const updafaScanStatus: UpdafaScanStatus = hasLiveInventory
+      ? invRec?.scanStatus || 'unscanned'
+      : baseCov?.updafaScanStatus || invRec?.scanStatus || 'unscanned';
     if (updafaScanStatus === 'extracted') scannedDocsCount++;
     else if (updafaScanStatus === 'ocr-needed' || updafaScanStatus === 'partial-ai') {
       ocrNeededDocsCount++;
@@ -262,66 +271,96 @@ export function computeSummaryCoverage(
     let detectedUpdafas = 0;
     let completedDetectedUpdafas = 0;
     let sectionsWithUpdafas = 0;
+    let totalRows = docRows.length;
+    let pendingDafas = 0;
+    let pendingUpdafas = 0;
+    let pendingDetectedUpdafas = 0;
+    let dafaReady = false;
+    let updafaReady = false;
 
-    for (const r of docRows) {
-      const secKey = buildCanonicalSectionKey(r);
-      const canonRec =
-        dafaByCanonicalRow.get(`${cDocKey}||${secKey}`) ||
-        dafaByCanonicalSecOnly.get(
-          `${cDocKey}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}`
-        ) ||
-        dafaByCanonicalNormSec.get(
-          `${cDocKey}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${normalizeSectionLookupKey(r.anusuchi_id)}`
+    if ((docRows.length === 0 || !hasLiveDafaStore) && baseCov) {
+      cleanDafas = baseCov.cleanDafas;
+      cleanUpdafas = baseCov.cleanUpdafas;
+      detectedUpdafas = baseCov.detectedUpdafas;
+      completedDetectedUpdafas = baseCov.completedDetectedUpdafas;
+      sectionsWithUpdafas = baseCov.sectionsWithUpdafas;
+      totalRows = docRows.length > 0 ? docRows.length : baseCov.totalRows;
+      pendingDafas = baseCov.pendingDafas;
+      pendingUpdafas = baseCov.pendingUpdafas;
+      pendingDetectedUpdafas = baseCov.pendingDetectedUpdafas;
+      dafaReady = baseCov.dafaReady;
+      updafaReady = baseCov.updafaReady;
+    } else {
+      for (const r of docRows) {
+        const secKey = buildCanonicalSectionKey(r);
+        const canonRec =
+          dafaByCanonicalRow.get(`${cDocKey}||${secKey}`) ||
+          dafaByCanonicalSecOnly.get(
+            `${cDocKey}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}`
+          ) ||
+          dafaByCanonicalNormSec.get(
+            `${cDocKey}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${normalizeSectionLookupKey(r.anusuchi_id)}`
+          );
+        const idRec = dafaById.get(buildDafaSummaryDocId(r));
+        const idRecCleanDafa = Boolean(idRec && !isDirtyOrIncompleteDafaRecord(idRec));
+        const idRecCleanUp = Boolean(idRec && hasCleanUpdafaSummary(idRec));
+        const canonCleanUp = Boolean(canonRec && hasCleanUpdafaSummary(canonRec));
+        const rec =
+          idRec && (idRecCleanDafa || idRecCleanUp)
+            ? idRecCleanUp
+              ? idRec
+              : canonCleanUp && canonRec
+                ? { ...idRec, updafaSummary: canonRec.updafaSummary, updafaItems: canonRec.updafaItems }
+                : idRec
+            : canonRec;
+
+        const invEntry = invRec?.perSectionCounts?.[secKey];
+        const savedRealCount = countSavedRealUpdafaItems(rec);
+        const rowDetectedUpdafas = Math.max(invEntry?.updafaCount || 0, savedRealCount);
+
+        if (rowDetectedUpdafas > 0) {
+          sectionsWithUpdafas++;
+          detectedUpdafas += rowDetectedUpdafas;
+        }
+
+        if (rec && !isDirtyOrIncompleteDafaRecord(rec)) {
+          cleanDafas++;
+        }
+        if (rec && hasCleanUpdafaSummary(rec)) {
+          cleanUpdafas++;
+          completedDetectedUpdafas += rowDetectedUpdafas;
+        }
+      }
+
+      if (!hasLiveInventory && baseCov && baseCov.detectedUpdafas > detectedUpdafas) {
+        detectedUpdafas = baseCov.detectedUpdafas;
+        sectionsWithUpdafas = Math.max(sectionsWithUpdafas, baseCov.sectionsWithUpdafas);
+        completedDetectedUpdafas = Math.max(
+          completedDetectedUpdafas,
+          Math.min(detectedUpdafas, baseCov.completedDetectedUpdafas)
         );
-      const idRec = dafaById.get(buildDafaSummaryDocId(r));
-      const idRecCleanDafa = Boolean(idRec && !isDirtyOrIncompleteDafaRecord(idRec));
-      const idRecCleanUp = Boolean(idRec && hasCleanUpdafaSummary(idRec));
-      const canonCleanUp = Boolean(canonRec && hasCleanUpdafaSummary(canonRec));
-      const rec =
-        idRec && (idRecCleanDafa || idRecCleanUp)
-          ? idRecCleanUp
-            ? idRec
-            : canonCleanUp && canonRec
-              ? { ...idRec, updafaSummary: canonRec.updafaSummary, updafaItems: canonRec.updafaItems }
-              : idRec
-          : canonRec;
-
-      const invEntry = invRec?.perSectionCounts?.[secKey];
-      const savedRealCount = countSavedRealUpdafaItems(rec);
-      const rowDetectedUpdafas = Math.max(invEntry?.updafaCount || 0, savedRealCount);
-
-      if (rowDetectedUpdafas > 0) {
-        sectionsWithUpdafas++;
-        detectedUpdafas += rowDetectedUpdafas;
       }
 
-      if (rec && !isDirtyOrIncompleteDafaRecord(rec)) {
-        cleanDafas++;
-      }
-      if (rec && hasCleanUpdafaSummary(rec)) {
-        cleanUpdafas++;
-        completedDetectedUpdafas += rowDetectedUpdafas;
-      }
+      totalRows = docRows.length;
+      pendingDafas =
+        totalRows > 0
+          ? Math.max(0, totalRows - cleanDafas)
+          : docItem.totalRows > 0
+          ? docItem.totalRows
+          : 0;
+      pendingUpdafas =
+        totalRows > 0
+          ? Math.max(0, totalRows - cleanUpdafas)
+          : docItem.totalRows > 0
+          ? docItem.totalRows
+          : 0;
+      pendingDetectedUpdafas = Math.max(0, detectedUpdafas - completedDetectedUpdafas);
+
+      // Independent stage completion flags + strict combined completion flag
+      dafaReady = totalRows > 0 && cleanDafas >= totalRows;
+      updafaReady = totalRows > 0 && cleanUpdafas >= totalRows;
     }
 
-    const totalRows = docRows.length;
-    const pendingDafas =
-      totalRows > 0
-        ? Math.max(0, totalRows - cleanDafas)
-        : docItem.totalRows > 0
-        ? docItem.totalRows
-        : 0;
-    const pendingUpdafas =
-      totalRows > 0
-        ? Math.max(0, totalRows - cleanUpdafas)
-        : docItem.totalRows > 0
-        ? docItem.totalRows
-        : 0;
-    const pendingDetectedUpdafas = Math.max(0, detectedUpdafas - completedDetectedUpdafas);
-
-    // Independent stage completion flags + strict combined completion flag
-    const dafaReady = totalRows > 0 && cleanDafas >= totalRows;
-    const updafaReady = totalRows > 0 && cleanUpdafas >= totalRows;
     const isComplete = pdfReady && dafaReady && updafaReady;
     const isPartial = !isComplete && (pdfReady || cleanDafas > 0 || cleanUpdafas > 0);
 

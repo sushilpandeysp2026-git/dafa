@@ -168,8 +168,8 @@ export const SangaloGuidePanel: React.FC<SangaloGuidePanelProps> = ({
           : 'border-amber-300 bg-gradient-to-br from-amber-50/75 via-white to-orange-50/40'
       }`}
     >
-      {/* Interactive 7-Card Sangalo Selector Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2">
+      {/* Interactive 6-Card Sangalo Selector Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
         {SANGALO_5_TO_11_CATALOG.map(spec => {
           const st = perItemStats.get(spec.id);
           const subId = isFolder5 ? spec.subfolderId5 : spec.subfolderId10;

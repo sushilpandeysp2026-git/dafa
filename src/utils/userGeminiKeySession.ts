@@ -2,7 +2,77 @@ import { useState, useEffect, useCallback } from 'react';
 import { onAuthStateChanged, signInWithPopup, signInWithRedirect, type User } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
 import { safeFetchJson } from './safeFetchJson';
-import { ensureMicPermissionGranted, syncMicPermissionStatus } from './micPermission';
+
+export interface UnifiedSignInOptions {
+  onError?: (message: string) => void;
+  projectId?: string;
+}
+
+let activeSignInPromise: Promise<User | null> | null = null;
+
+/**
+ * Single unified Google Sign-In entry point shared across Navbar, App, and all AI features.
+ * Deduplicates concurrent clicks and automatically populates session + Gemini key status.
+ */
+export async function signInWithGoogleUnified(
+  options?: UnifiedSignInOptions
+): Promise<User | null> {
+  if (activeSignInPromise) {
+    return activeSignInPromise;
+  }
+
+  const run = async (): Promise<User | null> => {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    const projectHint = options?.projectId ? ` (${options.projectId})` : '';
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        await refreshAccountGeminiKeyStatus(cred.user, true);
+      }
+      return cred.user || null;
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return null;
+      }
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return null;
+        } catch (redirErr: any) {
+          const rCode = String(redirErr?.code || code);
+          const msg =
+            rCode === 'auth/unauthorized-domain'
+              ? `यो डोमेन (${host}) Firebase Authentication को Authorized Domains मा थपिएको छैन। Firebase Console${projectHint} → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
+              : `ब्राउजरले Google Sign-In पपअप ब्लक गरेको छ र Redirect पनि हुन सकेन (${rCode}): कृपया साइट सेटिङमा Pop-ups Allow गर्नुहोस्।`;
+          if (options?.onError) {
+            options.onError(msg);
+            return null;
+          }
+          throw redirErr;
+        }
+      }
+      if (code === 'auth/unauthorized-domain') {
+        const msg = `यो डोमेन (${host}) Firebase Authentication को Authorized Domains मा थपिएको छैन। Firebase Console${projectHint} → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`;
+        if (options?.onError) {
+          options.onError(msg);
+          return null;
+        }
+      } else if (options?.onError) {
+        options.onError(
+          `Google Sign-In असफल भयो${code ? ` (${code})` : ''}: ${err?.message || 'अज्ञात त्रुटि'}`
+        );
+        return null;
+      }
+      throw err;
+    }
+  };
+
+  activeSignInPromise = run().finally(() => {
+    activeSignInPromise = null;
+  });
+  return activeSignInPromise;
+}
 
 export async function getFirebaseAuthHeaders(
   extraHeaders?: Record<string, string>
@@ -236,9 +306,6 @@ function ensureAuthListener() {
   if (authListenerAttached || typeof window === 'undefined') return;
   authListenerAttached = true;
   onAuthStateChanged(auth, user => {
-    if (user) {
-      void syncMicPermissionStatus();
-    }
     void refreshAccountGeminiKeyStatus(user, false);
   });
 }
@@ -272,23 +339,8 @@ export function useUserGeminiKeySession() {
     return () => window.removeEventListener(KEY_SYNC_EVENT, onSync);
   }, []);
 
-  const signInWithGoogle = useCallback(async (): Promise<User | null> => {
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user) {
-        await refreshAccountGeminiKeyStatus(cred.user, true);
-        // Capture microphone permission once right after Google Sign-In
-        void ensureMicPermissionGranted(true);
-      }
-      return cred.user || null;
-    } catch (err: any) {
-      const code = String(err?.code || '');
-      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-        await signInWithRedirect(auth, googleProvider);
-        return null;
-      }
-      throw err;
-    }
+  const signInWithGoogle = useCallback(async (options?: UnifiedSignInOptions): Promise<User | null> => {
+    return signInWithGoogleUnified(options);
   }, []);
 
   const saveAccountApiKey = useCallback(async (rawApiKey: string): Promise<{ ok: boolean; message: string }> => {

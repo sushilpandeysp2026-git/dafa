@@ -16,13 +16,19 @@ import { canonicalPdfKey } from './urlUtils.js';
 
 const DEV_CHAR_CLASS = '\\u0900-\\u097F';
 
+const SANITIZE_TEXT_CACHE = new Map<string, string>();
+const MAX_SANITIZE_TEXT_CACHE = 8000;
+
 /**
  * Strips leaked Gemini thought traces, English meta-notes, raw JSON fragments,
  * PUA glyph artifacts, and truncated garbage from a single Nepali summary string.
  */
 export function sanitizeNepaliSummaryText(raw: string | undefined | null): string {
   if (!raw) return '';
-  let s = String(raw)
+  const rawStr = String(raw);
+  const cached = SANITIZE_TEXT_CACHE.get(rawStr);
+  if (cached !== undefined) return cached;
+  let s = rawStr
     // Remove Private Use Area glyph artifacts & stray HTML tags
     .replace(/[\uE000-\uF8FF]/g, '')
     .replace(/<\/?br\s*\/?>/gi, ' ')
@@ -191,6 +197,10 @@ export function sanitizeNepaliSummaryText(raw: string | undefined | null): strin
     }
   }
 
+  if (SANITIZE_TEXT_CACHE.size >= MAX_SANITIZE_TEXT_CACHE) {
+    SANITIZE_TEXT_CACHE.clear();
+  }
+  SANITIZE_TEXT_CACHE.set(rawStr, s);
   return s;
 }
 
@@ -297,6 +307,8 @@ export function hasCorruptedPdfCmap(sampleText: string): boolean {
   return (matches?.length || 0) >= 4;
 }
 
+const DIRTY_DAFA_CACHE = new WeakMap<object, boolean>();
+
 /**
  * Evaluates a stored Dafa record for quality. Any record failing this check
  * should be regenerated or repaired before display/cache acceptance.
@@ -305,6 +317,8 @@ export function isDirtyOrIncompleteDafaRecord(
   record: Pick<StoredDafaSummaryRecord, 'summaryNepali' | 'keyObligations'> | undefined | null
 ): boolean {
   if (!record) return true;
+  const cached = DIRTY_DAFA_CACHE.get(record as object);
+  if (cached !== undefined) return cached;
   const summary = (record.summaryNepali || '').trim();
   const full = `${summary} ${(record.keyObligations || []).join(' ')}`.trim();
 
@@ -324,12 +338,18 @@ export function isDirtyOrIncompleteDafaRecord(
     .split(/(?<=।)\s+/)
     .map(p => p.replace(/[।.\s()"'“”]+/g, '').trim())
     .filter(p => p.length > 10);
-  if (sents.length > 1 && new Set(sents).size < sents.length) return true;
+  if (sents.length > 1 && new Set(sents).size < sents.length) {
+    DIRTY_DAFA_CACHE.set(record as object, true);
+    return true;
+  }
 
   const devCount = (summary.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
-  if (devCount < 10) return true;
-  return false;
+  const isDirty = devCount < 10;
+  DIRTY_DAFA_CACHE.set(record as object, isDirty);
+  return isDirty;
 }
+
+const DIRTY_PDF_CACHE = new WeakMap<object, boolean>();
 
 export function isDirtyOrIncompletePdfRecord(
   record: Pick<
@@ -338,8 +358,14 @@ export function isDirtyOrIncompletePdfRecord(
   > | undefined | null
 ): boolean {
   if (!record) return true;
-  if (!record.overview || record.overview.trim().length < 80) return true;
+  const cached = DIRTY_PDF_CACHE.get(record as object);
+  if (cached !== undefined) return cached;
+  if (!record.overview || record.overview.trim().length < 80) {
+    DIRTY_PDF_CACHE.set(record as object, true);
+    return true;
+  }
   if ((record.keyPoints || []).length === 0 || (record.importantSections || []).length === 0) {
+    DIRTY_PDF_CACHE.set(record as object, true);
     return true;
   }
   if (record.language === 'ne') {
@@ -349,9 +375,12 @@ export function isDirtyOrIncompletePdfRecord(
       ...(record.complianceAndDeadlines || []),
       ...(record.importantSections || []).map(s => `${s.reference} ${s.title} ${s.summary}`),
     ].join(' ');
-    if (hasCorruptedCmapArtifacts(joined)) return true;
-    if (hasDisallowedEnglishLeak(joined)) return true;
+    if (hasCorruptedCmapArtifacts(joined) || hasDisallowedEnglishLeak(joined)) {
+      DIRTY_PDF_CACHE.set(record as object, true);
+      return true;
+    }
   }
+  DIRTY_PDF_CACHE.set(record as object, false);
   return false;
 }
 
@@ -394,10 +423,15 @@ export function sanitizeUpdafaItemsList(
   return cleaned;
 }
 
+const CLEAN_UPDAFA_CACHE = new WeakMap<object, boolean>();
+
 export function hasCleanUpdafaSummary(
   record: Pick<StoredDafaSummaryRecord, 'updafaSummary' | 'updafaItems'> | undefined | null
 ): boolean {
   if (!record) return false;
+  const cached = CLEAN_UPDAFA_CACHE.get(record as object);
+  if (cached !== undefined) return cached;
+
   const items = Array.isArray(record.updafaItems) ? record.updafaItems : [];
   const cleanItems = items.filter(it => {
     const s = sanitizeNepaliSummaryText(it?.summaryNepali || '');
@@ -408,22 +442,37 @@ export function hasCleanUpdafaSummary(
     const devCount = (s.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
     return devCount >= 5;
   });
-  if (cleanItems.length > 0) return true;
+  if (cleanItems.length > 0) {
+    CLEAN_UPDAFA_CACHE.set(record as object, true);
+    return true;
+  }
 
   const updafaSummary = sanitizeNepaliSummaryText(record.updafaSummary || '');
-  if (!updafaSummary || updafaSummary.length < 15) return false;
+  if (!updafaSummary || updafaSummary.length < 15) {
+    CLEAN_UPDAFA_CACHE.set(record as object, false);
+    return false;
+  }
   if (
     isWatermarkOrRefusalText(updafaSummary) ||
     hasCorruptedCmapArtifacts(updafaSummary) ||
     hasDisallowedEnglishLeak(updafaSummary)
   ) {
+    CLEAN_UPDAFA_CACHE.set(record as object, false);
     return false;
   }
   const devCount = (updafaSummary.match(new RegExp(`[${DEV_CHAR_CLASS}]`, 'g')) || []).length;
-  return devCount >= 10;
+  const ok = devCount >= 10;
+  CLEAN_UPDAFA_CACHE.set(record as object, ok);
+  return ok;
 }
 
+const SANITIZE_DAFA_ITEM_CACHE = new WeakMap<object, any>();
+
 export function sanitizeDafaSummaryItem<T extends DafaSummaryItem>(item: T): T {
+  if (item && typeof item === 'object') {
+    const cached = SANITIZE_DAFA_ITEM_CACHE.get(item as object);
+    if (cached) return cached as T;
+  }
   const sanitizedUpdafaSummary = item.updafaSummary
     ? sanitizeNepaliSummaryText(item.updafaSummary)
     : undefined;
@@ -440,13 +489,17 @@ export function sanitizeDafaSummaryItem<T extends DafaSummaryItem>(item: T): T {
   ) {
     cleanSummaryNepali = sanitizedUpdafaSummary;
   }
-  return {
+  const out = {
     ...item,
     summaryNepali: cleanSummaryNepali,
     keyObligations: sanitizeObligationsList(item.keyObligations),
     ...(sanitizedUpdafaSummary !== undefined ? { updafaSummary: sanitizedUpdafaSummary } : {}),
     ...(sanitizedUpdafaItems !== undefined ? { updafaItems: sanitizedUpdafaItems } : {}),
   };
+  if (item && typeof item === 'object') {
+    SANITIZE_DAFA_ITEM_CACHE.set(item as object, out);
+  }
+  return out;
 }
 
 export function sanitizePdfSummaryResult(

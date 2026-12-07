@@ -30,7 +30,7 @@ import {
   saveDafaSummariesAcrossFoldersToTurso,
 } from '../services/tursoSummaryStore';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
   hasCleanUpdafaSummary,
   isDirtyOrIncompleteDafaRecord,
@@ -90,6 +90,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
 }) => {
   const {
     isSignedIn,
+    userApiKey,
     verifiedMeta,
     signInWithGoogle,
   } = useUserGeminiKeySession();
@@ -180,12 +181,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
     setDafaGenerating(true);
     setDafaError('');
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (currentUser) {
-        const idToken = await currentUser.getIdToken();
-        if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      }
-
+      const headers = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/summarize-dafas', {
         method: 'POST',
         headers,
@@ -193,6 +189,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
           pdfPath: row.pdf_path,
           mode: 'full',
           items: [{ docId: dafaDocId, row }],
+          userApiKey: userApiKey || undefined,
           ...(isSignedIn
             ? {
                 preferredModel: verifiedMeta.model,
@@ -241,12 +238,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
     setUpdafaGenerating(true);
     setDafaError('');
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (currentUser) {
-        const idToken = await currentUser.getIdToken();
-        if (idToken) headers.Authorization = `Bearer ${idToken}`;
-      }
-
+      const headers = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/summarize-dafas', {
         method: 'POST',
         headers,
@@ -254,6 +246,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
           pdfPath: row.pdf_path,
           mode: 'updafa',
           items: [{ docId: dafaDocId, row }],
+          userApiKey: userApiKey || undefined,
           ...(isSignedIn
             ? {
                 preferredModel: verifiedMeta.model,

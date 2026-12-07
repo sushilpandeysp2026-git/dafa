@@ -10,7 +10,24 @@
     "category": "संविधान",
     "totalSections": 308,
     "totalSchedules": 9,
-    "totalRows": 317
+    "totalRows": 317,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 317,
+      "cleanUpdafas": 317,
+      "totalRows": 317,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 942,
+      "completedDetectedUpdafas": 942,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 204,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.२. मुलुकी देवानी संहिता ऐन २०७४, २०७५-०५-०१.pdf",
@@ -23,7 +40,24 @@
     "category": "संहिता",
     "totalSections": 721,
     "totalSchedules": 0,
-    "totalRows": 721
+    "totalRows": 721,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 721,
+      "cleanUpdafas": 721,
+      "totalRows": 721,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 1317,
+      "completedDetectedUpdafas": 1317,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 420,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
@@ -36,7 +70,24 @@
     "category": "संहिता",
     "totalSections": 316,
     "totalSchedules": 0,
-    "totalRows": 316
+    "totalRows": 316,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 316,
+      "cleanUpdafas": 316,
+      "totalRows": 316,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 681,
+      "completedDetectedUpdafas": 681,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 241,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
@@ -49,7 +100,24 @@
     "category": "संहिता",
     "totalSections": 198,
     "totalSchedules": 0,
-    "totalRows": 198
+    "totalRows": 198,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 198,
+      "cleanUpdafas": 198,
+      "totalRows": 198,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 752,
+      "completedDetectedUpdafas": 752,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 159,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
@@ -62,7 +130,24 @@
     "category": "१. नेपालको संबिधान र मुलुकी ऐन",
     "totalSections": 0,
     "totalSchedules": 229,
-    "totalRows": 229
+    "totalRows": 229,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 229,
+      "cleanUpdafas": 229,
+      "totalRows": 229,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
@@ -75,7 +160,24 @@
     "category": "नियमावली",
     "totalSections": 99,
     "totalSchedules": 0,
-    "totalRows": 99
+    "totalRows": 99,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 99,
+      "cleanUpdafas": 99,
+      "totalRows": 99,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 252,
+      "completedDetectedUpdafas": 252,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 61,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/गुठी संस्थान (दोस्रो संसोधन २०४९ ) ऐन २०३३, २०४९-१०-०५.pdf",
@@ -88,7 +190,24 @@
     "category": "ऐन",
     "totalSections": 23,
     "totalSchedules": 0,
-    "totalRows": 23
+    "totalRows": 23,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 23,
+      "cleanUpdafas": 23,
+      "totalRows": 23,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 49,
+      "completedDetectedUpdafas": 49,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 12,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/जग्गा नापजाँच (आठौँ संसोधन २०५६) ऐन २०१९,२०५७-०३-०७.pdf",
@@ -101,7 +220,24 @@
     "category": "ऐन",
     "totalSections": 21,
     "totalSchedules": 0,
-    "totalRows": 21
+    "totalRows": 21,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 21,
+      "cleanUpdafas": 21,
+      "totalRows": 21,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 59,
+      "completedDetectedUpdafas": 59,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 11,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/निजामती सेवा (चौँथो संसोधन) ऐन २०४९ , २०७२-०३-२९.pdf",
@@ -114,7 +250,24 @@
     "category": "ऐन",
     "totalSections": 43,
     "totalSchedules": 0,
-    "totalRows": 43
+    "totalRows": 43,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 43,
+      "cleanUpdafas": 43,
+      "totalRows": 43,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 210,
+      "completedDetectedUpdafas": 210,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 17,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/भुमि सम्बन्धि (आठौ संसोधन) ऐन २०२१, २०७६-१०-२८.pdf",
@@ -127,7 +280,24 @@
     "category": "ऐन",
     "totalSections": 75,
     "totalSchedules": 2,
-    "totalRows": 77
+    "totalRows": 77,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 77,
+      "cleanUpdafas": 77,
+      "totalRows": 77,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 125,
+      "completedDetectedUpdafas": 125,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 35,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/भूउपयोग ऐन २०७६, २०७६-०५-०६.pdf",
@@ -140,7 +310,24 @@
     "category": "ऐन",
     "totalSections": 34,
     "totalSchedules": 0,
-    "totalRows": 34
+    "totalRows": 34,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 34,
+      "cleanUpdafas": 34,
+      "totalRows": 34,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 72,
+      "completedDetectedUpdafas": 72,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 17,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/मालपोत (पाँचौ संसोधन २०५४) ऐन २०३४, २०५४-०८-२६.pdf",
@@ -153,7 +340,24 @@
     "category": "ऐन",
     "totalSections": 36,
     "totalSchedules": 0,
-    "totalRows": 36
+    "totalRows": 36,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 36,
+      "cleanUpdafas": 36,
+      "totalRows": 36,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 70,
+      "completedDetectedUpdafas": 70,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 15,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/राष्ट्रिय निकुञ्ज तथा वन्यजन्तु संरक्षण (चौँथो संसोधन २०४९) ऐन २०२९, २०५०-०२-२७.pdf",
@@ -166,7 +370,24 @@
     "category": "ऐन",
     "totalSections": 17,
     "totalSchedules": 1,
-    "totalRows": 18
+    "totalRows": 18,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 18,
+      "cleanUpdafas": 18,
+      "totalRows": 18,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 4,
+      "completedDetectedUpdafas": 4,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 1,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/वन ऐन २०७६, २०७६-०६-२७.pdf",
@@ -179,7 +400,24 @@
     "category": "ऐन",
     "totalSections": 87,
     "totalSchedules": 0,
-    "totalRows": 87
+    "totalRows": 87,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 87,
+      "cleanUpdafas": 87,
+      "totalRows": 87,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 171,
+      "completedDetectedUpdafas": 171,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 41,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/२. ऐन/स्थानीय सरकार संचालन ऐन २०७४,२०७४-०६-२९.pdf",
@@ -192,7 +430,24 @@
     "category": "ऐन",
     "totalSections": 124,
     "totalSchedules": 2,
-    "totalRows": 126
+    "totalRows": 126,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 126,
+      "cleanUpdafas": 126,
+      "totalRows": 126,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 365,
+      "completedDetectedUpdafas": 365,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 68,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/३. अध्यादेश/३.१. केहि नेपाल ऐन सम्बन्धि अध्यादेश/केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०१-२०.pdf",
@@ -205,7 +460,24 @@
     "category": "अध्यादेश",
     "totalSections": 30,
     "totalSchedules": 0,
-    "totalRows": 30
+    "totalRows": 30,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 30,
+      "cleanUpdafas": 30,
+      "totalRows": 30,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 72,
+      "completedDetectedUpdafas": 72,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 19,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/३. अध्यादेश/३.२. वन सम्बन्धि अध्यादेश/वन सम्बन्धी केही नेपाल ऐनलाई संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
@@ -218,7 +490,24 @@
     "category": "अध्यादेश",
     "totalSections": 25,
     "totalSchedules": 0,
-    "totalRows": 25
+    "totalRows": 25,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 25,
+      "cleanUpdafas": 25,
+      "totalRows": 25,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 46,
+      "completedDetectedUpdafas": 46,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 14,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/३. अध्यादेश/३.३. भुमि सम्बन्धि अध्यादेश/भूमि सम्बन्धी केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
@@ -231,7 +520,24 @@
     "category": "अध्यादेश",
     "totalSections": 22,
     "totalSchedules": 0,
-    "totalRows": 22
+    "totalRows": 22,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 22,
+      "cleanUpdafas": 22,
+      "totalRows": 22,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 39,
+      "completedDetectedUpdafas": 39,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 10,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/उखडा सम्बन्धी (चौथौ संसोधन २०४२ )नियमहरू २०२१, २०४२-०९-२२.pdf",
@@ -244,7 +550,24 @@
     "category": "नियमावली",
     "totalSections": 15,
     "totalSchedules": 4,
-    "totalRows": 19
+    "totalRows": 19,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 19,
+      "cleanUpdafas": 19,
+      "totalRows": 19,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 17,
+      "completedDetectedUpdafas": 17,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 5,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/जग्गा नाप जाँच ( दोस्रो संसोधन २०८३) नियमावली २०५८, २०८३-०२-२८.pdf",
@@ -257,7 +580,24 @@
     "category": "नियमावली",
     "totalSections": 39,
     "totalSchedules": 16,
-    "totalRows": 55
+    "totalRows": 55,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 55,
+      "cleanUpdafas": 55,
+      "totalRows": 55,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 90,
+      "completedDetectedUpdafas": 90,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 30,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/निजामती सेवा (पन्ध्रौँ संसोधन) नियमावली, २०५०,२०७६-०१-३०.pdf",
@@ -270,7 +610,24 @@
     "category": "नियमावली",
     "totalSections": 183,
     "totalSchedules": 26,
-    "totalRows": 209
+    "totalRows": 209,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 209,
+      "cleanUpdafas": 209,
+      "totalRows": 209,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 84,
+      "completedDetectedUpdafas": 84,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 29,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/भूउपयोग (तेस्रो संसोधन २०८२ ) नियमावली २०७९, २०८३-०७-२७.pdf",
@@ -283,7 +640,24 @@
     "category": "नियमावली",
     "totalSections": 29,
     "totalSchedules": 4,
-    "totalRows": 33
+    "totalRows": 33,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 33,
+      "cleanUpdafas": 33,
+      "totalRows": 33,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 114,
+      "completedDetectedUpdafas": 114,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 21,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
@@ -296,7 +670,24 @@
     "category": "नियमावली",
     "totalSections": 181,
     "totalSchedules": 26,
-    "totalRows": 207
+    "totalRows": 207,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 207,
+      "cleanUpdafas": 207,
+      "totalRows": 207,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 122,
+      "completedDetectedUpdafas": 122,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 27,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/मालपोत (नवौं संसोधन २०८३) नियमावली २०३६, २०८३-०२-२८.pdf",
@@ -309,7 +700,24 @@
     "category": "नियमावली",
     "totalSections": 76,
     "totalSchedules": 22,
-    "totalRows": 98
+    "totalRows": 98,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 98,
+      "cleanUpdafas": 98,
+      "totalRows": 98,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 200,
+      "completedDetectedUpdafas": 200,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 48,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/४. नियमावली/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf",
@@ -322,7 +730,24 @@
     "category": "नियमावली",
     "totalSections": 15,
     "totalSchedules": 2,
-    "totalRows": 17
+    "totalRows": 17,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 17,
+      "cleanUpdafas": 17,
+      "totalRows": 17,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 40,
+      "completedDetectedUpdafas": 40,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 8,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/८. अख्तियार दुरुपयोग अनुसन्धान आयोग/भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
@@ -335,7 +760,24 @@
     "category": "अन्य",
     "totalSections": 77,
     "totalSchedules": 0,
-    "totalRows": 77
+    "totalRows": 77,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 77,
+      "cleanUpdafas": 77,
+      "totalRows": 77,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 119,
+      "completedDetectedUpdafas": 119,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 35,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/९. भुमि समस्या समाधान समिति/जग्गा उपलब्ध गराउने सम्बन्धि कार्यविधि, २०८३-०३-०२.pdf",
@@ -348,7 +790,24 @@
     "category": "कार्यविधि",
     "totalSections": 14,
     "totalSchedules": 12,
-    "totalRows": 26
+    "totalRows": 26,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 26,
+      "cleanUpdafas": 26,
+      "totalRows": 26,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 37,
+      "completedDetectedUpdafas": 37,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 9,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/९. भुमि समस्या समाधान समिति/भुमि आयोग गठन आदेश, २०८१-०६-१४.pdf",
@@ -361,7 +820,24 @@
     "category": "गठन आदेश",
     "totalSections": 30,
     "totalSchedules": 3,
-    "totalRows": 33
+    "totalRows": 33,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 33,
+      "cleanUpdafas": 33,
+      "totalRows": 33,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 108,
+      "completedDetectedUpdafas": 108,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 23,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/९. भुमि समस्या समाधान समिति/भूमिहीन दलित भूमिहीन सुकुम्बासी र अव्यवस्थित बसोबासीको लगत सम्बन्धि निर्देशिका२०८३-०३-०२.pdf",
@@ -374,7 +850,24 @@
     "category": "निर्देशिका",
     "totalSections": 24,
     "totalSchedules": 19,
-    "totalRows": 43
+    "totalRows": 43,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 43,
+      "cleanUpdafas": 43,
+      "totalRows": 43,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 63,
+      "completedDetectedUpdafas": 63,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 15,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/९. भुमि समस्या समाधान समिति/भूमिहीन-दलित-सुकुम्बासी-पहिचान र प्रमाणीकरण- मापदण्ड २०८३-३-०२.pdf",
@@ -387,7 +880,24 @@
     "category": "मापदण्ड",
     "totalSections": 9,
     "totalSchedules": 4,
-    "totalRows": 13
+    "totalRows": 13,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 13,
+      "cleanUpdafas": 13,
+      "totalRows": 13,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 14,
+      "completedDetectedUpdafas": 14,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 5,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/९. भुमि समस्या समाधान समिति/विगतका आयोग, समिति र कार्यदलका बाँकी काम सम्पन्न गर्ने सम्बन्धी कार्यविधि २०८३-०३-०२.pdf",
@@ -400,7 +910,24 @@
     "category": "कार्यविधि",
     "totalSections": 10,
     "totalSchedules": 2,
-    "totalRows": 12
+    "totalRows": 12,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 12,
+      "cleanUpdafas": 12,
+      "totalRows": 12,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 16,
+      "completedDetectedUpdafas": 16,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 6,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/९. भुमि समस्या समाधान समिति/सुकुम्बासी समस्या समाधान आयोगका कार्यादेशको संगालो, २०७७-०१-०१.pdf",
@@ -413,7 +940,24 @@
     "category": "अन्य",
     "totalSections": 4,
     "totalSchedules": 22,
-    "totalRows": 26
+    "totalRows": 26,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 26,
+      "cleanUpdafas": 26,
+      "totalRows": 26,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.१. भुमि आयोग कानुन संगालो/सुकुम्बासी समस्या समाधान आयोगका कार्यादेशको संगालो, २०७७-०१-०१.pdf",
@@ -426,7 +970,24 @@
     "category": "अन्य",
     "totalSections": 4,
     "totalSchedules": 22,
-    "totalRows": 26
+    "totalRows": 26,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 26,
+      "cleanUpdafas": 26,
+      "totalRows": 26,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०१-२०.pdf",
@@ -439,7 +1000,24 @@
     "category": "अध्यादेश",
     "totalSections": 30,
     "totalSchedules": 0,
-    "totalRows": 30
+    "totalRows": 30,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 30,
+      "cleanUpdafas": 30,
+      "totalRows": 30,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 72,
+      "completedDetectedUpdafas": 72,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 19,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/गुठी संस्थान (दोस्रो संसोधन २०४९ ) ऐन २०३३, २०४९-१०-०५.pdf",
@@ -452,7 +1030,24 @@
     "category": "ऐन",
     "totalSections": 23,
     "totalSchedules": 0,
-    "totalRows": 23
+    "totalRows": 23,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 23,
+      "cleanUpdafas": 23,
+      "totalRows": 23,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 49,
+      "completedDetectedUpdafas": 49,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 12,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/जग्गा उपलब्ध गराउने सम्बन्धि कार्यविधि, २०८३-०३-०२.pdf",
@@ -465,7 +1060,24 @@
     "category": "कार्यविधि",
     "totalSections": 14,
     "totalSchedules": 12,
-    "totalRows": 26
+    "totalRows": 26,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 26,
+      "cleanUpdafas": 26,
+      "totalRows": 26,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 37,
+      "completedDetectedUpdafas": 37,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 9,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/जग्गा नापजाँच (आठौँ संसोधन २०५६) ऐन २०१९,२०५७-०३-०७.pdf",
@@ -478,7 +1090,24 @@
     "category": "ऐन",
     "totalSections": 21,
     "totalSchedules": 0,
-    "totalRows": 21
+    "totalRows": 21,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 21,
+      "cleanUpdafas": 21,
+      "totalRows": 21,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 59,
+      "completedDetectedUpdafas": 59,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 11,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भुमि आयोग गठन आदेश, २०८१-०६-१४.pdf",
@@ -491,7 +1120,24 @@
     "category": "गठन आदेश",
     "totalSections": 30,
     "totalSchedules": 3,
-    "totalRows": 33
+    "totalRows": 33,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 33,
+      "cleanUpdafas": 33,
+      "totalRows": 33,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 108,
+      "completedDetectedUpdafas": 108,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 23,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भुमि सम्बन्धि (आठौ संसोधन) ऐन २०२१, २०७६-१०-२८.pdf",
@@ -504,7 +1150,24 @@
     "category": "ऐन",
     "totalSections": 75,
     "totalSchedules": 2,
-    "totalRows": 77
+    "totalRows": 77,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 77,
+      "cleanUpdafas": 77,
+      "totalRows": 77,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 125,
+      "completedDetectedUpdafas": 125,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 35,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भुमि सम्बन्धि (आठौ संसोधन)(भुमि आयोग प्रयोजन) ऐन २०२१, २०७६-१०-२८.pdf",
@@ -517,7 +1180,24 @@
     "category": "अन्य",
     "totalSections": 15,
     "totalSchedules": 0,
-    "totalRows": 15
+    "totalRows": 15,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": false,
+      "cleanDafas": 15,
+      "cleanUpdafas": 0,
+      "totalRows": 15,
+      "pendingDafas": 0,
+      "pendingUpdafas": 15,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": false,
+      "isPartial": true
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूउपयोग ऐन २०७६, २०७६-०५-०६.pdf",
@@ -530,7 +1210,24 @@
     "category": "ऐन",
     "totalSections": 34,
     "totalSchedules": 0,
-    "totalRows": 34
+    "totalRows": 34,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 34,
+      "cleanUpdafas": 34,
+      "totalRows": 34,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 72,
+      "completedDetectedUpdafas": 72,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 17,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि प्रशासन ( तेस्रो संसोधन २०८२) निर्देशिका २०८१, २०८२-१२-०६.pdf",
@@ -543,7 +1240,24 @@
     "category": "निर्देशिका",
     "totalSections": 436,
     "totalSchedules": 64,
-    "totalRows": 500
+    "totalRows": 500,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 500,
+      "cleanUpdafas": 500,
+      "totalRows": 500,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 638,
+      "completedDetectedUpdafas": 638,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 160,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
@@ -556,7 +1270,24 @@
     "category": "नियमावली",
     "totalSections": 295,
     "totalSchedules": 64,
-    "totalRows": 359
+    "totalRows": 359,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": false,
+      "cleanDafas": 359,
+      "cleanUpdafas": 245,
+      "totalRows": 359,
+      "pendingDafas": 0,
+      "pendingUpdafas": 114,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 402,
+      "completedDetectedUpdafas": 216,
+      "pendingDetectedUpdafas": 186,
+      "sectionsWithUpdafas": 89,
+      "isComplete": false,
+      "isPartial": true
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
@@ -569,7 +1300,24 @@
     "category": "अध्यादेश",
     "totalSections": 22,
     "totalSchedules": 0,
-    "totalRows": 22
+    "totalRows": 22,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 22,
+      "cleanUpdafas": 22,
+      "totalRows": 22,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 39,
+      "completedDetectedUpdafas": 39,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 10,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमिहीन दलित भूमिहीन सुकुम्बासी र अव्यवस्थित बसोबासीको लगत सम्बन्धि निर्देशिका२०८३-०३-०२.pdf",
@@ -582,7 +1330,24 @@
     "category": "निर्देशिका",
     "totalSections": 24,
     "totalSchedules": 19,
-    "totalRows": 43
+    "totalRows": 43,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 43,
+      "cleanUpdafas": 43,
+      "totalRows": 43,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 63,
+      "completedDetectedUpdafas": 63,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 15,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमिहीन-दलित-सुकुम्बासी-पहिचान र प्रमाणीकरण- मापदण्ड २०८३-३-०२.pdf",
@@ -595,7 +1360,24 @@
     "category": "मापदण्ड",
     "totalSections": 9,
     "totalSchedules": 4,
-    "totalRows": 13
+    "totalRows": 13,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 13,
+      "cleanUpdafas": 13,
+      "totalRows": 13,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 14,
+      "completedDetectedUpdafas": 14,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 5,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/मालपोत (पाँचौ संसोधन २०५४) ऐन २०३४, २०५४-०८-२६.pdf",
@@ -608,7 +1390,24 @@
     "category": "ऐन",
     "totalSections": 36,
     "totalSchedules": 0,
-    "totalRows": 36
+    "totalRows": 36,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 36,
+      "cleanUpdafas": 36,
+      "totalRows": 36,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 70,
+      "completedDetectedUpdafas": 70,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 15,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/राष्ट्रिय निकुञ्ज तथा वन्यजन्तु संरक्षण (चौँथो संसोधन २०४९) ऐन २०२९, २०५०-०२-२७.pdf",
@@ -621,7 +1420,24 @@
     "category": "ऐन",
     "totalSections": 17,
     "totalSchedules": 1,
-    "totalRows": 18
+    "totalRows": 18,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 18,
+      "cleanUpdafas": 18,
+      "totalRows": 18,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 4,
+      "completedDetectedUpdafas": 4,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 1,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/वन ऐन २०७६, २०७६-०६-२७.pdf",
@@ -634,7 +1450,24 @@
     "category": "ऐन",
     "totalSections": 87,
     "totalSchedules": 0,
-    "totalRows": 87
+    "totalRows": 87,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 87,
+      "cleanUpdafas": 87,
+      "totalRows": 87,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 171,
+      "completedDetectedUpdafas": 171,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 41,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf",
@@ -647,7 +1480,24 @@
     "category": "नियमावली",
     "totalSections": 15,
     "totalSchedules": 2,
-    "totalRows": 17
+    "totalRows": 17,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 17,
+      "cleanUpdafas": 17,
+      "totalRows": 17,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 40,
+      "completedDetectedUpdafas": 40,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 8,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/वन सम्बन्धी केही नेपाल ऐनलाई संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
@@ -660,7 +1510,24 @@
     "category": "अध्यादेश",
     "totalSections": 25,
     "totalSchedules": 0,
-    "totalRows": 25
+    "totalRows": 25,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 25,
+      "cleanUpdafas": 25,
+      "totalRows": 25,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 46,
+      "completedDetectedUpdafas": 46,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 14,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/विगतका आयोग, समिति र कार्यदलका बाँकी काम सम्पन्न गर्ने सम्बन्धी कार्यविधि २०८३-०३-०२.pdf",
@@ -673,7 +1540,24 @@
     "category": "कार्यविधि",
     "totalSections": 10,
     "totalSchedules": 2,
-    "totalRows": 12
+    "totalRows": 12,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 12,
+      "cleanUpdafas": 12,
+      "totalRows": 12,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 16,
+      "completedDetectedUpdafas": 16,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 6,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/सुकुम्बासी समस्या समाधान आयोगका कार्यादेशको संगालो, २०७७-०१-०१.pdf",
@@ -686,7 +1570,24 @@
     "category": "अन्य",
     "totalSections": 4,
     "totalSchedules": 22,
-    "totalRows": 26
+    "totalRows": 26,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 26,
+      "cleanUpdafas": 26,
+      "totalRows": 26,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/स्थानीय सरकार संचालन ऐन २०७४,२०७४-०६-२९.pdf",
@@ -699,7 +1600,24 @@
     "category": "ऐन",
     "totalSections": 124,
     "totalSchedules": 2,
-    "totalRows": 126
+    "totalRows": 126,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 126,
+      "cleanUpdafas": 126,
+      "totalRows": 126,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 365,
+      "completedDetectedUpdafas": 365,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 68,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१. जग्गा नापजाँच (आठौँ संसोधन २०५६) ऐन २०१९,२०५७-०३-०७.pdf",
@@ -712,7 +1630,24 @@
     "category": "ऐन",
     "totalSections": 21,
     "totalSchedules": 0,
-    "totalRows": 21
+    "totalRows": 21,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 21,
+      "cleanUpdafas": 21,
+      "totalRows": 21,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 59,
+      "completedDetectedUpdafas": 59,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 11,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.२. भुमि सम्बन्धि (आठौ संसोधन) ऐन २०२१, २०७६-१०-२८.pdf",
@@ -725,7 +1660,24 @@
     "category": "ऐन",
     "totalSections": 75,
     "totalSchedules": 2,
-    "totalRows": 77
+    "totalRows": 77,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 77,
+      "cleanUpdafas": 77,
+      "totalRows": 77,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 125,
+      "completedDetectedUpdafas": 125,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 35,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.३. मालपोत (पाँचौ संसोधन २०५४) ऐन २०३४, २०५४-०८-२६.pdf",
@@ -738,7 +1690,24 @@
     "category": "ऐन",
     "totalSections": 36,
     "totalSchedules": 0,
-    "totalRows": 36
+    "totalRows": 36,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 36,
+      "cleanUpdafas": 36,
+      "totalRows": 36,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 70,
+      "completedDetectedUpdafas": 70,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 15,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.४. भूउपयोग ऐन २०७६, २०७६-०५-०६.pdf",
@@ -751,7 +1720,24 @@
     "category": "ऐन",
     "totalSections": 34,
     "totalSchedules": 0,
-    "totalRows": 34
+    "totalRows": 34,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 34,
+      "cleanUpdafas": 34,
+      "totalRows": 34,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 72,
+      "completedDetectedUpdafas": 72,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 17,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.५.  जग्गा नाप जाँच ( दोस्रो संसोधन २०८३) नियमावली २०५८, २०८३-०२-२८.pdf",
@@ -764,7 +1750,24 @@
     "category": "नियमावली",
     "totalSections": 39,
     "totalSchedules": 16,
-    "totalRows": 55
+    "totalRows": 55,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 55,
+      "cleanUpdafas": 55,
+      "totalRows": 55,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 90,
+      "completedDetectedUpdafas": 90,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 30,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.६. मालपोत (नवौं संसोधन २०८३) नियमावली २०३६, २०८३-०२-२८.pdf",
@@ -777,7 +1780,24 @@
     "category": "नियमावली",
     "totalSections": 76,
     "totalSchedules": 22,
-    "totalRows": 98
+    "totalRows": 98,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 98,
+      "cleanUpdafas": 98,
+      "totalRows": 98,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 200,
+      "completedDetectedUpdafas": 200,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 48,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.७. भूउपयोग (तेस्रो संसोधन २०८२ ) नियमावली २०७९, २०८३-०७-२७.pdf",
@@ -790,7 +1810,24 @@
     "category": "नियमावली",
     "totalSections": 29,
     "totalSchedules": 4,
-    "totalRows": 33
+    "totalRows": 33,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 33,
+      "cleanUpdafas": 33,
+      "totalRows": 33,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 114,
+      "completedDetectedUpdafas": 114,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 21,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.८. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf",
@@ -803,7 +1840,24 @@
     "category": "निर्देशिका",
     "totalSections": 53,
     "totalSchedules": 32,
-    "totalRows": 85
+    "totalRows": 85,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 85,
+      "cleanUpdafas": 85,
+      "totalRows": 85,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "ocr-needed",
+      "detectedUpdafas": 10,
+      "completedDetectedUpdafas": 10,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 5,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.९. भूमि प्रशासन ( तेस्रो संसोधन २०८२) निर्देशिका २०८१, २०८२-१२-०६.pdf",
@@ -816,7 +1870,24 @@
     "category": "निर्देशिका",
     "totalSections": 436,
     "totalSchedules": 64,
-    "totalRows": 500
+    "totalRows": 500,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 500,
+      "cleanUpdafas": 500,
+      "totalRows": 500,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 638,
+      "completedDetectedUpdafas": 638,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 160,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.१. भुमि प्रशासन निर्देशिका, २०८१/भूमि प्रशासन ( तेस्रो संसोधन २०८२) निर्देशिका २०८१, २०८२-१२-०६.pdf",
@@ -829,7 +1900,24 @@
     "category": "निर्देशिका",
     "totalSections": 436,
     "totalSchedules": 64,
-    "totalRows": 500
+    "totalRows": 500,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 500,
+      "cleanUpdafas": 500,
+      "totalRows": 500,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 638,
+      "completedDetectedUpdafas": 638,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 160,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१/जग्गा नापजाँच तथा नक्सा स्रेस्ता अध्यावधिक सम्बन्धि निर्देशिका, २०८१.pdf",
@@ -842,7 +1930,24 @@
     "category": "निर्देशिका",
     "totalSections": 53,
     "totalSchedules": 32,
-    "totalRows": 85
+    "totalRows": 85,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 85,
+      "cleanUpdafas": 85,
+      "totalRows": 85,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "ocr-needed",
+      "detectedUpdafas": 10,
+      "completedDetectedUpdafas": 10,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 5,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.२.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१/संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
@@ -855,20 +1960,24 @@
     "category": "कानूनी संगालो",
     "totalSections": 9,
     "totalSchedules": 0,
-    "totalRows": 9
-  },
-  {
-    "path": "pdfs/१०. कानुनी संगालो/१०.२.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३/संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-    "folderId": "१०.",
-    "folderName": "१०. कानुनी संगालो",
-    "subfolderId": "१०.२.२.",
-    "subfolderName": "१०.२.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३",
-    "filename": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-    "size": 949735,
-    "category": "कानूनी संगालो",
-    "totalSections": 81,
-    "totalSchedules": 23,
-    "totalRows": 104
+    "totalRows": 9,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 9,
+      "cleanUpdafas": 9,
+      "totalRows": 9,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 32,
+      "completedDetectedUpdafas": 32,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 7,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.२.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
@@ -881,7 +1990,24 @@
     "category": "कानूनी संगालो",
     "totalSections": 8,
     "totalSchedules": 2,
-    "totalRows": 10
+    "totalRows": 10,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 10,
+      "cleanUpdafas": 10,
+      "totalRows": 10,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.२.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८/संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
@@ -894,7 +2020,24 @@
     "category": "कानूनी संगालो",
     "totalSections": 22,
     "totalSchedules": 7,
-    "totalRows": 29
+    "totalRows": 29,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 29,
+      "cleanUpdafas": 29,
+      "totalRows": 29,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 71,
+      "completedDetectedUpdafas": 71,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 16,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.२.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२/संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
@@ -907,7 +2050,24 @@
     "category": "कानूनी संगालो",
     "totalSections": 15,
     "totalSchedules": 15,
-    "totalRows": 30
+    "totalRows": 30,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 30,
+      "cleanUpdafas": 30,
+      "totalRows": 30,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.२.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९/संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
@@ -920,7 +2080,24 @@
     "category": "कानूनी संगालो",
     "totalSections": 14,
     "totalSchedules": 8,
-    "totalRows": 22
+    "totalRows": 22,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 22,
+      "cleanUpdafas": 22,
+      "totalRows": 22,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 58,
+      "completedDetectedUpdafas": 58,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 13,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१०. कानुनी संगालो/१०.२.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९/संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
@@ -933,7 +2110,24 @@
     "category": "कानूनी संगालो",
     "totalSections": 19,
     "totalSchedules": 0,
-    "totalRows": 19
+    "totalRows": 19,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 19,
+      "cleanUpdafas": 19,
+      "totalRows": 19,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.३.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१/संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
@@ -946,20 +2140,24 @@
     "category": "निर्देशिका",
     "totalSections": 9,
     "totalSchedules": 0,
-    "totalRows": 9
-  },
-  {
-    "path": "pdfs/५. निर्देशिका/५.३.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३/संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-    "folderId": "५.",
-    "folderName": "५. निर्देशिका",
-    "subfolderId": "५.३.२.",
-    "subfolderName": "५.३.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३",
-    "filename": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-    "size": 949735,
-    "category": "निर्देशिका",
-    "totalSections": 81,
-    "totalSchedules": 23,
-    "totalRows": 104
+    "totalRows": 9,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 9,
+      "cleanUpdafas": 9,
+      "totalRows": 9,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 32,
+      "completedDetectedUpdafas": 32,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 7,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.३.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
@@ -972,7 +2170,24 @@
     "category": "निर्देशिका",
     "totalSections": 8,
     "totalSchedules": 2,
-    "totalRows": 10
+    "totalRows": 10,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 10,
+      "cleanUpdafas": 10,
+      "totalRows": 10,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.३.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८/संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
@@ -985,7 +2200,24 @@
     "category": "निर्देशिका",
     "totalSections": 22,
     "totalSchedules": 7,
-    "totalRows": 29
+    "totalRows": 29,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 29,
+      "cleanUpdafas": 29,
+      "totalRows": 29,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 71,
+      "completedDetectedUpdafas": 71,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 16,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.३.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२/संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
@@ -998,7 +2230,24 @@
     "category": "निर्देशिका",
     "totalSections": 15,
     "totalSchedules": 15,
-    "totalRows": 30
+    "totalRows": 30,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 30,
+      "cleanUpdafas": 30,
+      "totalRows": 30,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.३.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९/संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
@@ -1011,7 +2260,24 @@
     "category": "निर्देशिका",
     "totalSections": 14,
     "totalSchedules": 8,
-    "totalRows": 22
+    "totalRows": 22,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 22,
+      "cleanUpdafas": 22,
+      "totalRows": 22,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 58,
+      "completedDetectedUpdafas": 58,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 13,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/५. निर्देशिका/५.३.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९/संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
@@ -1024,7 +2290,24 @@
     "category": "निर्देशिका",
     "totalSections": 19,
     "totalSchedules": 0,
-    "totalRows": 19
+    "totalRows": 19,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 19,
+      "cleanUpdafas": 19,
+      "totalRows": 19,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.१. संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
@@ -1037,20 +2320,24 @@
     "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
     "totalSections": 9,
     "totalSchedules": 0,
-    "totalRows": 9
-  },
-  {
-    "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.२. संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-    "folderId": "१२.",
-    "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-    "subfolderId": "",
-    "subfolderName": "",
-    "filename": "१२.१०.२. संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-    "size": 949735,
-    "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-    "totalSections": 81,
-    "totalSchedules": 23,
-    "totalRows": 104
+    "totalRows": 9,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 9,
+      "cleanUpdafas": 9,
+      "totalRows": 9,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 32,
+      "completedDetectedUpdafas": 32,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 7,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.३. संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
@@ -1063,7 +2350,24 @@
     "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
     "totalSections": 8,
     "totalSchedules": 2,
-    "totalRows": 10
+    "totalRows": 10,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 10,
+      "cleanUpdafas": 10,
+      "totalRows": 10,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.४. संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
@@ -1076,7 +2380,24 @@
     "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
     "totalSections": 22,
     "totalSchedules": 7,
-    "totalRows": 29
+    "totalRows": 29,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 29,
+      "cleanUpdafas": 29,
+      "totalRows": 29,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 71,
+      "completedDetectedUpdafas": 71,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 16,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.५. संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
@@ -1089,7 +2410,24 @@
     "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
     "totalSections": 15,
     "totalSchedules": 15,
-    "totalRows": 30
+    "totalRows": 30,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 30,
+      "cleanUpdafas": 30,
+      "totalRows": 30,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.६. संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
@@ -1102,7 +2440,24 @@
     "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
     "totalSections": 14,
     "totalSchedules": 8,
-    "totalRows": 22
+    "totalRows": 22,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 22,
+      "cleanUpdafas": 22,
+      "totalRows": 22,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 58,
+      "completedDetectedUpdafas": 58,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 13,
+      "isComplete": true,
+      "isPartial": false
+    }
   },
   {
     "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.७. संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
@@ -1115,6 +2470,23 @@
     "category": "मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
     "totalSections": 19,
     "totalSchedules": 0,
-    "totalRows": 19
+    "totalRows": 19,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": true,
+      "updafaReady": true,
+      "cleanDafas": 19,
+      "cleanUpdafas": 19,
+      "totalRows": 19,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "extracted",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": true,
+      "isPartial": false
+    }
   }
 ]

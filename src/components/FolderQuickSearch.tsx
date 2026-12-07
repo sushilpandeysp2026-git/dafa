@@ -9,15 +9,22 @@ import {
   Columns,
   Sparkles,
   GitCompare,
-  CheckCircle2,
+  BookOpen,
   AlertCircle,
   ExternalLink,
   ArrowRight,
   LogIn,
 } from 'lucide-react';
-import type { GroundingSource, LegalRow, StoredDafaSummaryRecord } from '../types';
+import type {
+  DocumentSummary,
+  GroundingSource,
+  LegalRow,
+  StoredDafaSummaryRecord,
+  StoredPdfSummaryRecord,
+} from '../types';
 import type { ThemeColor } from './UnifiedFolderView';
 import {
+  canonicalPdfKey,
   isAnusuchiRow,
   getDisplaySectionId,
   getDisplaySectionTitle,
@@ -28,34 +35,39 @@ import {
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import {
-  buildCanonicalDafaLookupIndex,
   findBestDafaRecordForRow,
+  getCachedCanonicalDafaLookupIndex,
 } from '../utils/summaryDocIds';
 import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 import {
+  buildPdfSummaryLookupByRow,
   buildRowSummarySearchText,
   deduplicateRowsCanonical,
   getMatchedSummaryDisplayText,
   hasSummaryMatch,
-  matchesPreparedLegalRow,
-  prepareLegalQuery,
-  scorePreparedLegalRowMatch,
+  LegalRowMatchMeta,
+  PdfSummarySearchResult,
+  searchLegalRowsWithFallback,
+  searchPdfSummariesRanked,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { toDevaDigits } from '../utils/summaryCoverage';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 
 interface FolderQuickSearchProps {
   folderId: string;
   folderName: string;
   themeColor: ThemeColor;
   folderRows: LegalRow[];
+  documents?: DocumentSummary[];
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
+  cachedPdfSummaries?: StoredPdfSummaryRecord[];
   onOpenModal: (row: LegalRow, contextList?: LegalRow[]) => void;
   onOpenPdf: (path: string, page: string, highlightText?: string) => void;
   onOpenMdSync?: (filename: string, page?: string) => void;
   onOpenCompare?: (row: LegalRow) => void;
+  onSummarizePdf?: (path: string, page?: string) => void;
 }
 
 interface FolderSmartAiResult {
@@ -204,15 +216,19 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   folderName,
   themeColor,
   folderRows,
+  documents,
   cachedDafaMap,
+  cachedPdfSummaries,
   onOpenModal,
   onOpenPdf,
   onOpenMdSync,
   onOpenCompare,
+  onSummarizePdf,
 }) => {
   const s = SEARCH_THEME_STYLES[themeColor];
   const {
     isSignedIn,
+    userApiKey,
     verifiedMeta,
     signInWithGoogle,
   } = useUserGeminiKeySession();
@@ -236,7 +252,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
-    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+    const canonicalIdx = getCachedCanonicalDafaLookupIndex(cachedDafaMap);
     for (const r of folderRows) {
       const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
@@ -244,39 +260,66 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     return m;
   }, [folderRows, cachedDafaMap]);
 
+  const pdfSummaryLookup = useMemo(
+    () => buildPdfSummaryLookupByRow(cachedPdfSummaries),
+    [cachedPdfSummaries]
+  );
+
+  const folderPdfKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const r of folderRows) {
+      if (r.pdf_path) keys.add(r.pdf_path);
+      const canon = canonicalPdfKey(r.pdf_name || r.pdf_path);
+      if (canon) keys.add(canon);
+    }
+    if (documents) {
+      for (const d of documents) {
+        if (d.path) keys.add(d.path);
+        const canon = canonicalPdfKey(d.filename || d.path);
+        if (canon) keys.add(canon);
+      }
+    }
+    return keys;
+  }, [folderRows, documents]);
+
   const searchResult = useMemo(() => {
     const trimmed = submittedQuery.trim();
     if (!trimmed) {
       return {
         matches: [] as LegalRow[],
+        matchMetaByRow: new Map<LegalRow, LegalRowMatchMeta>(),
+        pdfSummaryMatches: [] as PdfSummarySearchResult[],
         pdfCount: 0,
         totalMatches: 0,
       };
     }
 
-    const prepared = prepareLegalQuery(trimmed);
-    const { parsed } = prepared;
-    const scored: { row: LegalRow; score: number }[] = [];
-
-    for (const row of folderRows) {
-      if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) continue;
-      if (kindFilter === 'dafa' && isAnusuchiRow(row)) continue;
-
-      const dafaRec = rowDafaMap.get(row);
-      if (
-        !matchesPreparedLegalRow(row, prepared, dafaRec, {
-          allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
-        })
-      ) {
-        continue;
+    const { prepared, scored } = searchLegalRowsWithFallback(
+      folderRows,
+      trimmed,
+      row => rowDafaMap.get(row),
+      {
+        allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+        preFilter: row => {
+          if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) return false;
+          if (kindFilter === 'dafa' && isAnusuchiRow(row)) return false;
+          return true;
+        },
+        getPdfSummary: row =>
+          pdfSummaryLookup.byPath.get(row.pdf_path) ||
+          pdfSummaryLookup.byCanon.get(canonicalPdfKey(row.pdf_name || row.pdf_path)),
       }
-      const score = scorePreparedLegalRowMatch(row, prepared, dafaRec);
-      scored.push({ row, score });
-    }
+    );
+    const { parsed } = prepared;
 
     scored.sort(
       (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
     );
+
+    const metaMap = new Map<LegalRow, LegalRowMatchMeta>();
+    for (const item of scored) {
+      metaMap.set(item.row, item.matchMeta);
+    }
 
     let finalRows = scored.map(item => item.row);
     if (parsed.docHintTokens.length > 0 && parsed.numberTokens.length > 0 && scored.length > 0) {
@@ -285,12 +328,32 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     }
     finalRows = deduplicateRowsCanonical(finalRows);
 
+    const pdfSummaryMatches =
+      kindFilter === 'all'
+        ? searchPdfSummariesRanked(cachedPdfSummaries, documents, trimmed, {
+            preFilter: (rec, doc) => {
+              if (rec.pdfPath && folderPdfKeys.has(rec.pdfPath)) return true;
+              const canon = canonicalPdfKey(rec.pdfName || rec.pdfPath);
+              if (canon && folderPdfKeys.has(canon)) return true;
+              if (doc && doc.folderId === folderId) return true;
+              return rec.folderName === folderName;
+            },
+          })
+        : ([] as PdfSummarySearchResult[]);
+
+    const uniquePdfKeys = new Set(finalRows.map(r => r.pdf_path || r.pdf_name));
+    for (const pm of pdfSummaryMatches) {
+      uniquePdfKeys.add(pm.record.pdfPath || pm.record.pdfName);
+    }
+
     return {
       matches: finalRows,
-      pdfCount: new Set(finalRows.map(r => r.pdf_path || r.pdf_name)).size,
+      matchMetaByRow: metaMap,
+      pdfSummaryMatches,
+      pdfCount: uniquePdfKeys.size,
       totalMatches: finalRows.length,
     };
-  }, [folderRows, rowDafaMap, submittedQuery, kindFilter]);
+  }, [folderRows, rowDafaMap, pdfSummaryLookup, cachedPdfSummaries, documents, folderPdfKeys, folderId, folderName, submittedQuery, kindFilter]);
 
   const displayedMatches = useMemo(
     () => searchResult.matches.slice(0, limit),
@@ -322,55 +385,59 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     setLastAiSignature(sig);
 
     try {
-      const prepared = prepareLegalQuery(activeQuery);
-      const candidates = folderRows
-        .map(row => {
-          if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) return null;
-          if (kindFilter === 'dafa' && isAnusuchiRow(row)) return null;
-          const dafaRec = rowDafaMap.get(row);
-          if (
-            !matchesPreparedLegalRow(row, prepared, dafaRec, {
-              allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
-            })
-          ) {
-            return null;
-          }
-          return {
-            row,
-            cleanSum: buildRowSummarySearchText(dafaRec),
-            score: scorePreparedLegalRowMatch(row, prepared, dafaRec),
-          };
-        })
-        .filter((x): x is { row: LegalRow; cleanSum: string; score: number } => Boolean(x))
-        .sort((a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0))
-        .slice(0, 5)
-        .map(({ row, cleanSum }) => {
-          const isAnu = isAnusuchiRow(row);
-          const secId = getDisplaySectionId(row);
-          const secTitle = getDisplaySectionTitle(row);
-          const secPage = getDisplaySectionPage(row);
-          const anuId = formatAnusuchiIdOnly(row.anusuchi_id);
-          const anuTitle = formatAnusuchiTitleClean(row.anusuchi_title);
-          return {
-            folderName: row.folder_name,
-            subfolderName: row.subfolder_name || '',
-            pdfName: row.pdf_name,
-            pdfPath: row.pdf_path,
-            recordType: isAnu ? 'अनुसूची' : row.type || 'दफा',
-            sectionId: isAnu ? anuId : secId,
-            headerTitle: isAnu ? anuTitle || secTitle : secTitle || anuTitle,
-            page: isAnu ? row.anusuchi_print_page || secPage || '१' : secPage || '१',
-            cachedSummaryNepali: cleanSum || undefined,
-          };
-        });
+      const canReuse = activeQuery === submittedQuery.trim() && searchResult.matches.length > 0;
+      const topRows = canReuse
+        ? searchResult.matches.slice(0, 5)
+        : (() => {
+            const { scored } = searchLegalRowsWithFallback(
+              folderRows,
+              activeQuery,
+              row => rowDafaMap.get(row),
+              {
+                allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+                preFilter: row => {
+                  if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) return false;
+                  if (kindFilter === 'dafa' && isAnusuchiRow(row)) return false;
+                  return true;
+                },
+              }
+            );
+            scored.sort(
+              (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+            );
+            return scored.slice(0, 5).map(x => x.row);
+          })();
 
+      const candidates = topRows.map(row => {
+        const cleanSum = buildRowSummarySearchText(rowDafaMap.get(row));
+        const isAnu = isAnusuchiRow(row);
+        const secId = getDisplaySectionId(row);
+        const secTitle = getDisplaySectionTitle(row);
+        const secPage = getDisplaySectionPage(row);
+        const anuId = formatAnusuchiIdOnly(row.anusuchi_id);
+        const anuTitle = formatAnusuchiTitleClean(row.anusuchi_title);
+        return {
+          folderName: row.folder_name,
+          subfolderName: row.subfolder_name || '',
+          pdfName: row.pdf_name,
+          pdfPath: row.pdf_path,
+          recordType: isAnu ? 'अनुसूची' : row.type || 'दफा',
+          sectionId: isAnu ? anuId : secId,
+          headerTitle: isAnu ? anuTitle || secTitle : secTitle || anuTitle,
+          page: isAnu ? row.anusuchi_print_page || secPage || '१' : secPage || '१',
+          cachedSummaryNepali: cleanSum || undefined,
+        };
+      });
+
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/smart-search', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           query: activeQuery,
           useGoogleSearch: useExternalInternet,
           candidates,
+          userApiKey: userApiKey || undefined,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
           scopeFolderName: folderName,
@@ -755,16 +822,21 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       )}
 
       {/* Folder-Only Structure Matches Tray */}
-      {hasSubmittedQuery && (!aiResult || aiResult.mode === 'pdf-only' || searchResult.totalMatches > 0) && (
+      {hasSubmittedQuery && (!aiResult || aiResult.mode === 'pdf-only' || searchResult.totalMatches > 0 || searchResult.pdfSummaryMatches.length > 0) && (
         <div className={`rounded-lg border ${s.resultAccent} bg-white/95 p-2.5 space-y-2`}>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums">
+            <div className="flex items-center gap-1.5 font-semibold text-slate-800 tabular-nums flex-wrap">
               <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${s.scopeBadge}`}>
                 {folderId} फोल्डर मात्र
               </span>
               <span>
-                नतिजा: <strong>{toDevaDigits(searchResult.totalMatches)}</strong> रेकर्ड ·{' '}
-                <strong>{toDevaDigits(searchResult.pdfCount)}</strong> PDF
+                नतिजा: <strong>{toDevaDigits(searchResult.totalMatches)}</strong> रेकर्ड
+                {searchResult.pdfSummaryMatches.length > 0 && (
+                  <>
+                    {' '}· <strong className="text-teal-700">{toDevaDigits(searchResult.pdfSummaryMatches.length)}</strong> PDF सारांश
+                  </>
+                )}{' '}
+                · <strong>{toDevaDigits(searchResult.pdfCount)}</strong> PDF
               </span>
             </div>
             <button
@@ -776,12 +848,93 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             </button>
           </div>
 
-          {searchResult.totalMatches === 0 ? (
+          {searchResult.pdfSummaryMatches.length > 0 && (
+            <div className="space-y-1">
+              {searchResult.pdfSummaryMatches.slice(0, 3).map(pm => {
+                const pRec = pm.record;
+                const targetPath = pm.doc?.path || pRec.pdfPath;
+                const pdfTitle = (pm.doc?.filename || pRec.pdfName || '').replace(/\.pdf$/i, '');
+                return (
+                  <div
+                    key={pRec.docId || targetPath}
+                    className="rounded-lg border border-teal-200 bg-teal-50/45 p-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-900 border border-teal-300">
+                          PDF सारांश
+                        </span>
+                        {pm.totalKeywordCount >= 2 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              pm.matchedKeywordCount >= pm.totalKeywordCount
+                                ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            }`}
+                          >
+                            {toDevaDigits(pm.matchedKeywordCount)}/{toDevaDigits(pm.totalKeywordCount)} शब्द
+                          </span>
+                        )}
+                        <span className="font-bold text-slate-900 text-xs">
+                          {splitTextForHighlight(pdfTitle, submittedQuery).map((part, pIdx) =>
+                            part.match ? (
+                              <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5">
+                                {part.text}
+                              </mark>
+                            ) : (
+                              <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                            )
+                          )}
+                        </span>
+                      </div>
+                      {pm.snippet && (
+                        <div className="rounded bg-white border border-teal-100 px-2 py-1 text-[11px] text-slate-700 leading-relaxed">
+                          {splitTextForHighlight(pm.snippet, submittedQuery).map((part, pIdx) =>
+                            part.match ? (
+                              <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
+                                {part.text}
+                              </mark>
+                            ) : (
+                              <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {onSummarizePdf && targetPath && (
+                        <button
+                          type="button"
+                          onClick={() => onSummarizePdf(targetPath)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-teal-700 hover:bg-teal-600 text-white text-[10px] font-semibold cursor-pointer"
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          <span>PDF सारांश</span>
+                        </button>
+                      )}
+                      {targetPath && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPdf(targetPath, '1')}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>PDF</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {searchResult.totalMatches === 0 && searchResult.pdfSummaryMatches.length === 0 ? (
             <div className="rounded bg-slate-50 border border-slate-200 p-2.5 text-center text-[11px] text-slate-600">
               “{submittedQuery}” सँग मिल्दो सामग्री यस फोल्डरमा फेला परेन।
               {!useExternalInternet && ' बाह्य इन्टरनेटबाट पनि खोज्न "बाह्य इन्टरनेट" मा टिक लगाएर "खोज्नुहोस्" थिच्नुहोस्।'}
             </div>
-          ) : (
+          ) : searchResult.totalMatches > 0 ? (
             <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
               {displayedMatches.map((row, idx) => {
                 const isAnu = isAnusuchiRow(row);
@@ -799,6 +952,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 const displaySummaryText = getMatchedSummaryDisplayText(dafaRec, submittedQuery, 230);
                 const hasCleanSummary = Boolean(displaySummaryText);
                 const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
+                const matchMeta = searchResult.matchMetaByRow.get(row);
                 const highlightText = isAnu
                   ? [anuId, anuTitle].filter(Boolean).join(' ')
                   : [secId, secTitle].filter(Boolean).join(' ');
@@ -832,12 +986,33 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                             )
                           )}
                         </span>
-                        {summaryMatched && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            सारांशमा भेटियो
+                        {matchMeta && matchMeta.totalKeywordCount >= 2 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              matchMeta.matchedKeywordCount >= matchMeta.totalKeywordCount
+                                ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            }`}
+                          >
+                            {toDevaDigits(matchMeta.matchedKeywordCount)}/{toDevaDigits(matchMeta.totalKeywordCount)} शब्द
                           </span>
                         )}
-                        {hasCleanUpdafaSummary(dafaRec) && (
+                        {(matchMeta?.matchedIn.dafaSummary || (!matchMeta && summaryMatched)) && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            दफा सारांश
+                          </span>
+                        )}
+                        {matchMeta?.matchedIn.updafaSummary && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-900 border border-teal-300">
+                            उपदफा सारांश
+                          </span>
+                        )}
+                        {matchMeta?.matchedIn.pdfSummary && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-100 text-cyan-900 border border-cyan-200">
+                            PDF सारांश
+                          </span>
+                        )}
+                        {hasCleanUpdafaSummary(dafaRec) && !matchMeta?.matchedIn.updafaSummary && (
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
                             उपदफा ✓
                           </span>
@@ -872,7 +1047,16 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                           </>
                         )}
                         <span className="font-semibold text-rose-800">
-                          {row.pdf_name} (पृ. {toDeva(rawPage)}
+                          {splitTextForHighlight(row.pdf_name, submittedQuery).map((part, pIdx) =>
+                            part.match ? (
+                              <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5">
+                                {part.text}
+                              </mark>
+                            ) : (
+                              <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                            )
+                          )}{' '}
+                          (पृ. {toDeva(rawPage)}
                           {physPage !== devaToNum(rawPage) ? ` → PDF ${toDeva(physPage)}` : ''})
                         </span>
                       </div>
@@ -931,7 +1115,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 </div>
               )}
             </div>
-          )}
+          ) : null}
         </div>
       )}
     </div>

@@ -249,11 +249,11 @@ Rules:
   };
 
   const rawText = await runVoiceWithUserKey(
-    { userApiKey, preferredVertexai, allowServerKey, modelHint: 'gemini-3.5-transcribe', timeoutMs: 26_000 },
+    { userApiKey, preferredVertexai, allowServerKey, modelHint: 'gemini-3.5-transcribe', timeoutMs: 18_000 },
     async (ai, vertexai) => {
       const baseAttempts = userApiKey
         ? getClientAttemptsForKey(userApiKey, vertexai, preferredModel).map(a => a.model)
-        : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+        : ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
       const sttModels = vertexai ? baseAttempts : ['gemini-3.5-transcribe', ...baseAttempts];
 
       let lastErr: any = null;
@@ -363,11 +363,34 @@ export const ALLOWED_MALE_TTS_VOICES = [
 
 export type GeminiMaleVoiceName = (typeof ALLOWED_MALE_TTS_VOICES)[number];
 
-export type GeminiVoiceStylePreset =
-  | 'nepali_documentary'
-  | 'nepali_male'
-  | 'cinematic_venom'
-  | 'cinematic_hero';
+export type GeminiVoiceStylePreset = 'nepali_documentary';
+
+const TTS_SERVER_CACHE_MAX = 80;
+const TTS_SERVER_CACHE_TTL_MS = 30 * 60 * 1000;
+const ttsServerWavCache = new Map<string, { wav: string; ts: number }>();
+const ttsInFlightMap = new Map<string, Promise<string>>();
+
+function getCachedServerTtsWav(cacheKey: string): string | null {
+  const hit = ttsServerWavCache.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > TTS_SERVER_CACHE_TTL_MS) {
+    ttsServerWavCache.delete(cacheKey);
+    return null;
+  }
+  // Refresh LRU order
+  ttsServerWavCache.delete(cacheKey);
+  ttsServerWavCache.set(cacheKey, hit);
+  return hit.wav;
+}
+
+function setCachedServerTtsWav(cacheKey: string, wav: string): void {
+  if (!wav) return;
+  if (ttsServerWavCache.size >= TTS_SERVER_CACHE_MAX) {
+    const oldestKey = ttsServerWavCache.keys().next().value;
+    if (oldestKey) ttsServerWavCache.delete(oldestKey);
+  }
+  ttsServerWavCache.set(cacheKey, { wav, ts: Date.now() });
+}
 
 export async function generateSpeechTtsWithGemini(
   text: string,
@@ -389,46 +412,35 @@ export async function generateSpeechTtsWithGemini(
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceStyle: GeminiVoiceStylePreset = options?.voiceStyle || 'nepali_documentary';
+  const voiceName: GeminiMaleVoiceName = 'Sadaltager';
+  const cacheKey = `${voiceName}::${detectedLang}::${options?.ttsModel || 'lite'}::${safeText}`;
 
-  const voiceName: GeminiMaleVoiceName =
-    options?.voiceName && ALLOWED_MALE_TTS_VOICES.includes(options.voiceName)
-      ? options.voiceName
-      : voiceStyle === 'cinematic_venom'
-      ? 'Algenib'
-      : voiceStyle === 'cinematic_hero'
-      ? 'Umbriel'
-      : voiceStyle === 'nepali_male'
-      ? 'Charon'
-      : 'Sadaltager';
+  const cachedWav = getCachedServerTtsWav(cacheKey);
+  if (cachedWav) {
+    return cachedWav;
+  }
+
+  const existingInFlight = ttsInFlightMap.get(cacheKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
 
   const defaultStyle =
-    voiceStyle === 'nepali_documentary'
-      ? detectedLang === 'ne'
-        ? 'Warm, authoritative male Nepali documentary narrator, fluent natural Kathmandu accent, crisp steady pace'
-        : 'Warm, authoritative male documentary narrator, crisp fluent speech at steady pace'
-      : voiceStyle === 'cinematic_venom'
-      ? detectedLang === 'ne'
-        ? 'Deep, bold, resonant dark cinematic male baritone speaking 100% fluent, natural Kathmandu Nepali at a crisp conversational pace'
-        : 'Deep, bold, resonant dark cinematic male baritone speaking clearly at steady conversational pace'
-      : voiceStyle === 'nepali_male'
-      ? detectedLang === 'ne'
-        ? 'Polite, articulate Nepali gentleman legal expert, fluent natural Kathmandu Nepali at steady pace'
-        : 'Polite, articulate male legal presenter speaking fluent clear English'
-      : detectedLang === 'ne'
-      ? 'Deep, calm, commanding cinematic male baritone speaking fluent natural Kathmandu Nepali at steady pace'
-      : 'Deep, calm, commanding cinematic male baritone speaking clear fluent English';
+    detectedLang === 'ne'
+      ? 'Warm, fluent Nepali narrator (Sadaltager); natural Kathmandu pronunciation, crisp steady pace'
+      : 'Warm, fluent documentary narrator, clear natural pronunciation';
 
   const style = options?.style || defaultStyle;
-  const preferFlagshipVoiceDesign = options?.ttsModel !== 'gemini-3.8-flash-lite-tts';
+  // Default to low-latency gemini-3.8-flash-lite-tts unless flagship voice design is explicitly requested
+  const preferFlagshipVoiceDesign = options?.ttsModel === 'gemini-3.8-flash-tts';
 
-  return runVoiceWithUserKey(
+  const workPromise = runVoiceWithUserKey(
     {
       userApiKey: options?.userApiKey,
       preferredVertexai: options?.preferredVertexai,
       allowServerKey: options?.allowServerKey ?? true,
       modelHint: preferFlagshipVoiceDesign ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
-      timeoutMs: 28_000,
+      timeoutMs: 14_000,
       // speechMetadata & speechConfig require v1beta on @google/genai >= 3.0.0
       apiVersion: 'v1beta',
     },
@@ -446,8 +458,8 @@ export async function generateSpeechTtsWithGemini(
           ]
         : [
             { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
-            { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
             { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
+            { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
           ];
 
       let lastErr: any = null;
@@ -484,7 +496,9 @@ export async function generateSpeechTtsWithGemini(
           const audioPart = parts.find((p: any) => Boolean(p?.inlineData?.data));
           const base64Audio = audioPart?.inlineData?.data;
           if (base64Audio) {
-            return ensureWavAudioBase64(base64Audio, audioPart?.inlineData?.mimeType);
+            const wav = ensureWavAudioBase64(base64Audio, audioPart?.inlineData?.mimeType);
+            setCachedServerTtsWav(cacheKey, wav);
+            return wav;
           }
         } catch (err: any) {
           lastErr = err;
@@ -494,7 +508,12 @@ export async function generateSpeechTtsWithGemini(
       if (lastErr) throw lastErr;
       throw new GeminiServiceError(502, 'TTS generation returned no audio data.');
     }
-  );
+  ).finally(() => {
+    ttsInFlightMap.delete(cacheKey);
+  });
+
+  ttsInFlightMap.set(cacheKey, workPromise);
+  return workPromise;
 }
 
 const FOLDER_GUIDE = `
@@ -628,7 +647,7 @@ Determine the user's intent carefully:
 4. "search_dafa": User asks to find or search any section/dhara/dafa/anusuchi/topic (e.g., "संविधान धारा २५ खोज", "Search section 52 kha of Land Act", "अनुसूची ११ खोज", "नागरिकता सम्बन्धी दफा खोज", "दफा ७ के हो देखाऊ"). Set params.sectionQuery to a clean search query suitable for the portal's QuickFinder search bar, and optional params.pdfQuery.
 5. "open_summary": User asks for an AI PDF summary modal (e.g., "यो PDF को सारांश बनाऊ", "Summarize Constitution"). Set optional params.pdfQuery if they named a PDF.
 6. "explain_current": User asks what the current screen/PDF/section/anusuchi means (e.g., "यो भनेको के हो?", "What does this mean?", "यसलाई सरल भाषामा बुझाइदेऊ"). Use activePdfTextSnippet, activeRowSummary, and activeContext to give a clear, accurate explanation!
-7. "ask_question": General Nepali or English legal question (e.g., "अव्यस्थित बसोबासीलाई कति दस्तुर लाग्छ?", "What is the 2066 cutoff date for Lalpurja?", "भूमिहीन दलितको अधिकार के छ?"). Provide a clear, accurate answer in "spokenReply" (concise, fluent for voice TTS) and "displayText" (detailed, well-formatted).
+7. "ask_question": General Nepali or English legal question (e.g., "अव्यस्थित बसोबासीलाई कति दस्तुर लाग्छ?", "तायल चेकको व्यवस्था कहाँ छ?", "What is the 2066 cutoff date for Lalpurja?"). Provide a clear, accurate answer in "spokenReply" (concise, fluent for voice TTS) and "displayText" (detailed, well-formatted).
 8. "close_viewer": User says "close", "बन्द गर", "close PDF", "मोडल बन्द गर".
 
 Language & Nepali Legal Voice Reading Rules:
@@ -638,8 +657,10 @@ Language & Nepali Legal Voice Reading Rules:
 - CRITICAL FOR "spokenReply":
   1) If the source document is the Constitution (नेपालको संविधान), ALWAYS address its sections as "धारा" (e.g., "धारा १ मा यस्तो लेखिएको छ..."), NEVER "दफा", and treat 1.1 / १.१ as "धारा १".
   2) For ALL other Acts/Rules/Ordinances/Directives/PDFs, ALWAYS address sections as "दफा" (e.g., "दफा १ मा यस्तो लेखिएको छ..."), and treat 1.1 / १.१ as "दफा १".
-  3) When explaining or summarizing any section/दफा/धारा, include ALL saved उपदफा / उपधारा summaries provided in the context, not just one short sentence.
-  4) NEVER include ".pdf" extensions, "(पृ. X)", or dates/years attached after PDF titles (like "२०७२-०६-०३", "२०८३-०६-२७", "२०७६-१०-२८") inside "spokenReply".`;
+  3) When explaining or summarizing any section/दफा/धारा, include ALL saved उपदफा / उपधारा summaries provided in the context, once each without repeating them.
+  4) NEVER include ".pdf" extensions, "(पृ. X)", or dates/years attached after PDF titles (like "२०७२-०६-०३", "२०८३-०६-२७", "२०७६-१०-२८") inside "spokenReply".
+  5) NEVER repeat the same धारा, उपधारा, दफा, or उपदफा twice in "spokenReply" or "displayText"—state the section heading once and read each उपधारा / उपदफा only once.
+  6) MULTI-DOCUMENT & FOLDER 10/11/12 RULE: Folder 10, 11, and 12 contain linked/combined copies of laws from primary folders. NEVER treat a duplicate copy in Folder 10/11/12 as a separate document or repeat it. When a legal provision/topic genuinely appears in 2 or 3 (or more) DISTINCT documents in the snippets, explicitly state how many documents contain it (e.g. "यो व्यवस्था मुख्यतया २ वटा दस्तावेजमा उल्लेख छ: पहिलो, ... को दफा ... र अनुसूची ... मा; दोस्रो, ... को दफा ... मा"), give a short 1-2 sentence summary of each document's provision, and prioritize recent ordinances/amendments first.`;
 
   const executeParse = async (
     ai: GoogleGenAI,
@@ -708,7 +729,7 @@ Language & Nepali Legal Voice Reading Rules:
   }
 
   if (!parsed && canUseServer) {
-    for (const model of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']) {
+    for (const model of ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']) {
       try {
         parsed = await runWithGeminiKeyFailover(
           ai =>
@@ -718,7 +739,7 @@ Language & Nepali Legal Voice Reading Rules:
               model === 'gemini-3.1-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW
             ),
           model,
-          { timeoutMs: 18_000, budgetMs: 30_000 }
+          { timeoutMs: 14_000, budgetMs: 24_000 }
         );
         break;
       } catch (err: any) {

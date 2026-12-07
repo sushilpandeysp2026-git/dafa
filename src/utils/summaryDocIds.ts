@@ -144,6 +144,30 @@ export function buildCanonicalDafaLookupIndex<T extends {
   return { exactMap, secOnlyMap, normMap };
 }
 
+const canonicalLookupIndexCache = new WeakMap<
+  Map<string, any>,
+  CanonicalDafaLookupIndex<any>
+>();
+
+export function getCachedCanonicalDafaLookupIndex<T extends {
+  docId: string;
+  pdfName?: string;
+  pdfPath?: string;
+  sectionId?: string;
+  titleName?: string;
+  titlePage?: string;
+  anusuchiId?: string;
+  updafaSummary?: string;
+  updafaItems?: unknown[];
+}>(cachedDafaMap: Map<string, T> | undefined | null): CanonicalDafaLookupIndex<T> | undefined {
+  if (!cachedDafaMap || cachedDafaMap.size === 0) return undefined;
+  const cached = canonicalLookupIndexCache.get(cachedDafaMap);
+  if (cached) return cached as CanonicalDafaLookupIndex<T>;
+  const built = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+  canonicalLookupIndexCache.set(cachedDafaMap, built);
+  return built;
+}
+
 export function findBestDafaRecordForRow<T extends {
   docId: string;
   pdfName?: string;

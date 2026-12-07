@@ -1,8 +1,15 @@
 // Shared browser audio player & recorder helpers for Gemini Voice Assistant
 // Handles mobile/desktop autoplay unlocking, Blob WAV playback, AudioContext fallback,
-// and browser speechSynthesis fallback when network TTS fails.
+// persistent playback speed (ढिलो/छिटो), persistent Voice Lock, and browser speechSynthesis fallback.
 
-import type { VoiceStylePref } from './voicePreferences';
+import {
+  clampVoiceRate,
+  getStoredLockedBrowserVoiceUri,
+  getStoredVoiceLock,
+  getStoredVoiceRate,
+  setStoredLockedBrowserVoiceUri,
+  type VoiceStylePref,
+} from './voicePreferences';
 import { cleanSpokenNepali } from './cleanSpokenNepali';
 
 const SILENT_WAV_DATA_URI =
@@ -14,6 +21,35 @@ let sharedPlaybackCtx: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeAuxNodes: AudioNode[] = [];
 let activeCallbacks: { onEnd?: () => void } | null = null;
+let currentPlaybackRate = clampVoiceRate(getStoredVoiceRate());
+let pinnedSessionVoiceUri = getStoredLockedBrowserVoiceUri();
+
+/**
+ * Updates voice playback speed immediately—even mid-sentence on WebAudio or HTMLAudio—
+ * and updates subsequent browser SpeechSynthesis chunks.
+ */
+export function updateActiveVoicePlaybackRate(rate: number): number {
+  const next = clampVoiceRate(rate);
+  currentPlaybackRate = next;
+  if (activeBufferSource) {
+    try {
+      activeBufferSource.playbackRate.value = next;
+    } catch {
+      // ignore
+    }
+  }
+  if (sharedAudioEl) {
+    try {
+      sharedAudioEl.playbackRate = next;
+      if ('preservesPitch' in sharedAudioEl) {
+        (sharedAudioEl as any).preservesPitch = true;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return next;
+}
 
 function revokeObjectUrl() {
   if (sharedObjectUrl) {
@@ -176,113 +212,42 @@ function base64ToUint8Array(base64: string): Uint8Array {
 function connectCinematicVoiceChain(
   ctx: AudioContext,
   source: AudioBufferSourceNode,
-  voiceStyle: VoiceStylePref
+  _voiceStyle: VoiceStylePref
 ): AudioNode[] {
   const nodes: AudioNode[] = [];
-  // Keep 1.0 playbackRate for 100% fluent, natural Nepali diction (never slur or warp pitch)
-  source.playbackRate.value = 1.0;
-
-  if (voiceStyle === 'nepali_documentary') {
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 65;
-
-    const chestWarmth = ctx.createBiquadFilter();
-    chestWarmth.type = 'peaking';
-    chestWarmth.frequency.value = 115;
-    chestWarmth.gain.value = 2.2;
-    chestWarmth.Q.value = 0.9;
-
-    const clarityPeak = ctx.createBiquadFilter();
-    clarityPeak.type = 'peaking';
-    clarityPeak.frequency.value = 2800;
-    clarityPeak.gain.value = 2.2;
-    clarityPeak.Q.value = 1.0;
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -15;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 2.2;
-    compressor.attack.value = 0.004;
-    compressor.release.value = 0.12;
-
-    source.connect(highpass);
-    highpass.connect(chestWarmth);
-    chestWarmth.connect(clarityPeak);
-    clarityPeak.connect(compressor);
-    compressor.connect(ctx.destination);
-
-    nodes.push(highpass, chestWarmth, clarityPeak, compressor);
-    return nodes;
-  }
-
-  if (voiceStyle === 'nepali_male') {
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 75;
-
-    const warmPeak = ctx.createBiquadFilter();
-    warmPeak.type = 'peaking';
-    warmPeak.frequency.value = 210;
-    warmPeak.gain.value = 1.6;
-    warmPeak.Q.value = 0.9;
-
-    const clarityPeak = ctx.createBiquadFilter();
-    clarityPeak.type = 'peaking';
-    clarityPeak.frequency.value = 2850;
-    clarityPeak.gain.value = 2.0;
-    clarityPeak.Q.value = 1.0;
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -16;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 2.2;
-    compressor.attack.value = 0.005;
-    compressor.release.value = 0.12;
-
-    source.connect(highpass);
-    highpass.connect(warmPeak);
-    warmPeak.connect(clarityPeak);
-    clarityPeak.connect(compressor);
-    compressor.connect(ctx.destination);
-
-    nodes.push(highpass, warmPeak, clarityPeak, compressor);
-    return nodes;
-  }
-
-  // Cinematic Venom (Algenib) & Cinematic Hero (Umbriel):
-  // Clean deep chest bass presence + crisp Devanagari diction, ZERO distortion/fuzz
-  const isVenom = voiceStyle === 'cinematic_venom';
+  currentPlaybackRate = clampVoiceRate(getStoredVoiceRate());
+  source.playbackRate.value = currentPlaybackRate;
 
   const highpass = ctx.createBiquadFilter();
   highpass.type = 'highpass';
-  highpass.frequency.value = 55;
+  highpass.frequency.value = 65;
 
-  const chestBass = ctx.createBiquadFilter();
-  chestBass.type = 'lowshelf';
-  chestBass.frequency.value = 115;
-  chestBass.gain.value = isVenom ? 3.8 : 3.0;
+  const chestWarmth = ctx.createBiquadFilter();
+  chestWarmth.type = 'peaking';
+  chestWarmth.frequency.value = 120;
+  chestWarmth.gain.value = 2.0;
+  chestWarmth.Q.value = 0.9;
 
   const clarityPeak = ctx.createBiquadFilter();
   clarityPeak.type = 'peaking';
-  clarityPeak.frequency.value = 2750;
-  clarityPeak.gain.value = isVenom ? 2.6 : 2.2;
+  clarityPeak.frequency.value = 2850;
+  clarityPeak.gain.value = 2.2;
   clarityPeak.Q.value = 1.0;
 
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -15;
+  compressor.threshold.value = -16;
   compressor.knee.value = 12;
-  compressor.ratio.value = 2.4;
+  compressor.ratio.value = 2.2;
   compressor.attack.value = 0.004;
   compressor.release.value = 0.12;
 
   source.connect(highpass);
-  highpass.connect(chestBass);
-  chestBass.connect(clarityPeak);
+  highpass.connect(chestWarmth);
+  chestWarmth.connect(clarityPeak);
   clarityPeak.connect(compressor);
   compressor.connect(ctx.destination);
 
-  nodes.push(highpass, chestBass, clarityPeak, compressor);
+  nodes.push(highpass, chestWarmth, clarityPeak, compressor);
   return nodes;
 }
 
@@ -294,13 +259,14 @@ export async function playTtsWavBase64(
     onEnd?: () => void;
     onError?: () => void;
   }
-): Promise<'played' | 'blocked' | 'failed'> {
+): Promise<'played' | 'stopped' | 'blocked' | 'failed'> {
   if (!base64Audio) {
     callbacks?.onError?.();
     return 'failed';
   }
 
   stopAllVoicePlayback();
+  const myToken = activeSpeechToken;
   const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
 
   let wavBytes: Uint8Array;
@@ -311,15 +277,21 @@ export async function playTtsWavBase64(
     return 'failed';
   }
 
-  // Prefer Web Audio API DSP chain first for clean broadcast bass & clarity
+  // Prefer Web Audio API DSP chain first for clean broadcast bass, live speed rate, & clarity
   const ctx = getOrCreatePlaybackCtx();
   if (ctx) {
     try {
       if (ctx.state === 'suspended') {
         await ctx.resume();
       }
+      if (myToken !== activeSpeechToken) {
+        return 'stopped';
+      }
       const copyBuf = wavBytes.slice().buffer;
       const decoded = await ctx.decodeAudioData(copyBuf);
+      if (myToken !== activeSpeechToken) {
+        return 'stopped';
+      }
       const source = ctx.createBufferSource();
       source.buffer = decoded;
       const fxNodes = connectCinematicVoiceChain(ctx, source, voiceStyle);
@@ -343,8 +315,15 @@ export async function playTtsWavBase64(
       source.start(0);
       return 'played';
     } catch {
+      if (myToken !== activeSpeechToken) {
+        return 'stopped';
+      }
       // Fall through cleanly to <audio> element playback
     }
+  }
+
+  if (myToken !== activeSpeechToken) {
+    return 'stopped';
   }
 
   const blob = new Blob([wavBytes as BlobPart], { type: 'audio/wav' });
@@ -354,9 +333,10 @@ export async function playTtsWavBase64(
   const el = getOrCreateAudioEl();
   if (el) {
     try {
+      currentPlaybackRate = clampVoiceRate(getStoredVoiceRate());
       el.muted = false;
       el.volume = 1;
-      el.playbackRate = 1.0;
+      el.playbackRate = currentPlaybackRate;
       if ('preservesPitch' in el) {
         (el as any).preservesPitch = true;
       }
@@ -375,11 +355,23 @@ export async function playTtsWavBase64(
       };
       callbacks?.onStart?.();
       await el.play();
+      if (myToken !== activeSpeechToken) {
+        try {
+          el.pause();
+        } catch {
+          // ignore
+        }
+        return 'stopped';
+      }
       return 'played';
     } catch (err: any) {
       el.onended = null;
       el.onerror = null;
       activeCallbacks = null;
+      if (myToken !== activeSpeechToken) {
+        revokeObjectUrl();
+        return 'stopped';
+      }
       // Fallback to unlocked AudioContext playback if <audio> play failed
       const fallbackCtx = getOrCreatePlaybackCtx();
       if (fallbackCtx) {
@@ -387,8 +379,16 @@ export async function playTtsWavBase64(
           if (fallbackCtx.state === 'suspended') {
             await fallbackCtx.resume();
           }
+          if (myToken !== activeSpeechToken) {
+            revokeObjectUrl();
+            return 'stopped';
+          }
           const copyBuf = wavBytes.slice().buffer;
           const decoded = await fallbackCtx.decodeAudioData(copyBuf);
+          if (myToken !== activeSpeechToken) {
+            revokeObjectUrl();
+            return 'stopped';
+          }
           const source = fallbackCtx.createBufferSource();
           source.buffer = decoded;
           const fxNodes = connectCinematicVoiceChain(fallbackCtx, source, voiceStyle);
@@ -465,7 +465,8 @@ export function playTtsWavBase64AndWait(
         }
       },
     }).then(outcome => {
-      if (outcome === 'blocked') settle('blocked');
+      if (outcome === 'stopped') settle('stopped');
+      else if (outcome === 'blocked') settle('blocked');
       else if (outcome === 'failed') settle('failed');
     });
   });
@@ -512,6 +513,81 @@ export function splitSpeechChunks(text: string, maxLen = 190, maxChunks = 12): s
   return chunks.slice(0, maxChunks);
 }
 
+/**
+ * Splits text so the very first spoken chunk is compact (default ~260 chars / 1-2 sentences)
+ * for ultra-fast time-to-first-audio (< 1.2s), while remaining chunks are ~950 chars
+ * and can be prefetched in parallel during Chunk 0 playback.
+ */
+export function splitSpeechChunksProgressive(
+  text: string,
+  firstMaxLen = 260,
+  nextMaxLen = 950,
+  maxChunks = 10
+): string[] {
+  const sentences = text
+    .split(/(?<=[।.?!;\n])\s+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  if (sentences.length === 0) return [text.slice(0, firstMaxLen)];
+
+  const chunks: string[] = [];
+  let current = '';
+
+  const currentLimit = () => (chunks.length === 0 ? firstMaxLen : nextMaxLen);
+
+  for (const sent of sentences) {
+    const limit = currentLimit();
+    if (sent.length > limit) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      const nextLim = currentLimit();
+      const subParts = sent.split(/(?<=[,:-])\s+/);
+      let sub = '';
+      for (const part of subParts) {
+        if ((sub + ' ' + part).trim().length <= nextLim) {
+          sub = (sub ? sub + ' ' : '') + part;
+        } else {
+          if (sub) chunks.push(sub);
+          sub = part.length > nextLim ? part.slice(0, nextLim) : part;
+        }
+      }
+      if (sub) chunks.push(sub);
+      continue;
+    }
+
+    if ((current + ' ' + sent).trim().length <= limit) {
+      current = (current ? current + ' ' : '') + sent;
+    } else {
+      if (current) chunks.push(current);
+      current = sent;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, maxChunks);
+}
+
+const CLIENT_TTS_CACHE_MAX = 36;
+const clientTtsWavCache = new Map<string, string>();
+
+export function getCachedClientTtsAudio(key: string): string | undefined {
+  const hit = clientTtsWavCache.get(key);
+  if (!hit) return undefined;
+  clientTtsWavCache.delete(key);
+  clientTtsWavCache.set(key, hit);
+  return hit;
+}
+
+export function setCachedClientTtsAudio(key: string, base64Wav: string): void {
+  if (!key || !base64Wav) return;
+  if (clientTtsWavCache.size >= CLIENT_TTS_CACHE_MAX) {
+    const oldest = clientTtsWavCache.keys().next().value;
+    if (oldest) clientTtsWavCache.delete(oldest);
+  }
+  clientTtsWavCache.set(key, base64Wav);
+}
+
 let cachedBrowserVoices: SpeechSynthesisVoice[] = [];
 
 function refreshVoicesCache(): SpeechSynthesisVoice[] {
@@ -551,7 +627,7 @@ const FEMALE_HINTS =
 function pickBestSpeechVoice(
   lang: 'ne' | 'en',
   textSample: string,
-  voiceStyle: VoiceStylePref = 'nepali_documentary'
+  _voiceStyle: VoiceStylePref = 'nepali_documentary'
 ): SpeechSynthesisVoice | undefined {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
   let voices = refreshVoicesCache();
@@ -564,8 +640,19 @@ function pickBestSpeechVoice(
   }
   if (voices.length === 0) return undefined;
 
-  const preferMale = true;
+  const isLocked = getStoredVoiceLock();
   const hasDevanagari = /[\u0900-\u097F]/.test(textSample);
+
+  // If voice lock is enabled and we already pinned a voice URI, reuse that exact voice consistently
+  if (isLocked && (hasDevanagari || lang === 'ne')) {
+    const savedUri = pinnedSessionVoiceUri || getStoredLockedBrowserVoiceUri();
+    if (savedUri) {
+      const pinned = voices.find(v => v.voiceURI === savedUri || v.name === savedUri);
+      if (pinned) {
+        return pinned;
+      }
+    }
+  }
 
   // If text is pure English and requested lang is 'en'
   if (lang === 'en' && !hasDevanagari) {
@@ -583,7 +670,7 @@ function pickBestSpeechVoice(
 
   // Devanagari text (Nepali legal text):
   // Prioritize native Nepali male first, then any fluent native Nepali (deep pitch shifted),
-  // then Devanagari male — never use high-pitched female voice
+  // then Devanagari male — never use high-pitched female voice unless no alternative exists.
   const scored = voices.map(v => {
     const nameUri = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
     const vLang = (v.lang || '').toLowerCase();
@@ -624,7 +711,21 @@ function pickBestSpeechVoice(
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.voice;
+  const chosen = scored[0]?.voice;
+  if (chosen && isLocked && (hasDevanagari || lang === 'ne')) {
+    const id = chosen.voiceURI || chosen.name;
+    if (id) {
+      pinnedSessionVoiceUri = id;
+      setStoredLockedBrowserVoiceUri(id);
+    }
+  }
+  return chosen;
+}
+
+export function resetAndRelockBestVoice(): void {
+  pinnedSessionVoiceUri = '';
+  setStoredLockedBrowserVoiceUri('');
+  pickBestSpeechVoice('ne', 'नेपालको संविधान धारा १');
 }
 
 export function speakWithBrowserFallback(
@@ -678,50 +779,16 @@ export function speakWithBrowserFallback(
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
 
-      if (voiceStyle === 'nepali_documentary') {
-        if (isActuallyMale) {
-          utterance.pitch = 0.90;
-          utterance.rate = 0.99;
-        } else {
-          // Fluent ne-NP voice pitch-tuned toward deep warm documentary narrator without slurring
-          utterance.pitch = 0.76;
-          utterance.rate = 0.99;
-        }
-      } else if (voiceStyle === 'nepali_male') {
-        if (isActuallyMale) {
-          utterance.pitch = 0.96;
-          utterance.rate = 1.01;
-        } else {
-          // Fluent ne-NP voice pitch-tuned deeper toward warm male tone
-          utterance.pitch = 0.77;
-          utterance.rate = 0.98;
-        }
-      } else if (voiceStyle === 'cinematic_hero') {
-        if (isActuallyMale) {
-          utterance.pitch = 0.86;
-          utterance.rate = 0.95;
-        } else {
-          utterance.pitch = 0.70;
-          utterance.rate = 0.92;
-        }
-      } else if (voiceStyle === 'cinematic_venom') {
-        if (isActuallyMale) {
-          utterance.pitch = 0.68;
-          utterance.rate = 0.88;
-        } else {
-          utterance.pitch = 0.58;
-          utterance.rate = 0.86;
-        }
-      } else {
-        // Fallback default (Documentary male baritone)
-        utterance.pitch = isActuallyMale ? 0.92 : 0.76;
-        utterance.rate = 0.99;
-      }
+      // Keep locked consistent voice & live speed across every chunk
+      utterance.pitch = isActuallyMale ? 0.94 : 0.84;
+      utterance.rate = clampVoiceRate(getStoredVoiceRate());
 
       if (matchedVoice) {
         utterance.voice = matchedVoice;
         utterance.lang = matchedVoice.lang;
       }
+
+      let chunkFinished = false;
 
       utterance.onstart = () => {
         if (myToken !== activeSpeechToken) return;
@@ -731,11 +798,13 @@ export function speakWithBrowserFallback(
         }
       };
       utterance.onend = () => {
-        if (myToken !== activeSpeechToken) return;
+        if (chunkFinished || myToken !== activeSpeechToken) return;
+        chunkFinished = true;
         speakNextChunk();
       };
       utterance.onerror = () => {
-        if (myToken !== activeSpeechToken) return;
+        if (chunkFinished || myToken !== activeSpeechToken) return;
+        chunkFinished = true;
         if (idx < chunks.length) {
           speakNextChunk();
         } else {

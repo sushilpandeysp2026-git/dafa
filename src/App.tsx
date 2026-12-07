@@ -2,12 +2,10 @@ import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense, laz
 import {
   getRedirectResult,
   onAuthStateChanged,
-  signInWithPopup,
-  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
-import { auth, googleProvider } from './firebase';
+import { auth } from './firebase';
 import firebaseConfig from '../firebase-applet-config.json';
 import { Navbar } from './components/Navbar';
 import { UnifiedFolderView, ThemeColor } from './components/UnifiedFolderView';
@@ -83,9 +81,18 @@ import {
   ApprovedRepoDocumentEntry,
   ExternalAiModalTarget,
 } from './types';
-import { canonicalPdfKey, isAnusuchiRow } from './utils/urlUtils';
+import {
+  canonicalDedupDocKey,
+  canonicalPdfKey,
+  getDisplaySectionId,
+  getDisplaySectionTitle,
+  isAnusuchiRow,
+  isLinkingCompendiumFolder,
+} from './utils/urlUtils';
 import { toDeva } from './utils/markdownUtils';
 import { buildDafaSummaryDocId, findBestDafaRecordForRow } from './utils/summaryDocIds';
+import { buildSectionSpokenNepali } from './utils/cleanSpokenNepali';
+import { groupPortalSearchMatchesByDocument } from './utils/localVoiceAssistant';
 import {
   clearClientAuthRole,
   fetchAuthRoleFromServer,
@@ -100,10 +107,8 @@ import {
   buildRowSummarySearchText,
   canonicalizeRomanToken,
   foldNepaliPhonetic,
-  matchesPreparedLegalRow,
   normalizeSearchText,
   prepareLegalQuery,
-  scorePreparedLegalRowMatch,
 } from './utils/legalSearch';
 import {
   computePendingFirestoreSyncRecords,
@@ -114,7 +119,7 @@ import {
 import { computeSummaryCoverage, toDevaDigits } from './utils/summaryCoverage';
 import { useAppBackNavigation } from './utils/useAppBackNavigation';
 import { safeFetchJson } from './utils/safeFetchJson';
-import { ensureMicPermissionGranted, syncMicPermissionStatus } from './utils/micPermission';
+import { signInWithGoogleUnified } from './utils/userGeminiKeySession';
 import {
   filterUnsyncedGithubDiffs,
   markGithubPdfSyncedInStorage,
@@ -126,7 +131,7 @@ import {
 
 // Lightweight 72 KB document index for instant first paint; large datasets hydrate asynchronously
 import documentsSummaryData from './data/documents_summary.json';
-import { loadAllRowsData, loadVerifiedRepairsData } from './utils/lazyLegalDatasets';
+import { loadAllRowsData } from './utils/lazyLegalDatasets';
 
 let repoSubmissionsEndpointsMissing = false;
 
@@ -190,7 +195,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '५. निर्देशिका',
     shortLabel: '५. निर्देशिका',
     themeColor: 'teal',
-    description: '५.१. भूमि प्रशासन (तेस्रो संशोधन २०८२) निर्देशिका २०८१, ५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ र ५.३.१.–५.३.७. (संगालो–५ देखि ११ सम्मका ७ स्वतन्त्र निर्देशिका र कार्यविधिहरू)।',
+    description: '५.१. भूमि प्रशासन (तेस्रो संशोधन २०८२) निर्देशिका २०८१, ५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ र ५.३.१., ५.३.३.–५.३.७. (संगालो–५ तथा ७ देखि ११ सम्मका ६ स्वतन्त्र निर्देशिका र कार्यविधिहरू)।',
   },
   {
     id: 'folder-8',
@@ -214,7 +219,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '१०. कानुनी संगालो',
     shortLabel: '१०. कानुनी संगालो',
     themeColor: 'amber',
-    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू तथा १०.२.१.–१०.२.७. (संगालो–५ देखि संगालो–११ सम्मका ७ स्वतन्त्र नापी निर्देशिका, डिजिटल SOP र हालसाविक परिपत्र संग्रह)।',
+    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू तथा १०.२.१., १०.२.३.–१०.२.७. (संगालो–५ तथा ७ देखि ११ सम्मका ६ स्वतन्त्र नापी निर्देशिका, डिजिटल SOP र हालसाविक परिपत्र संग्रह)।',
   },
   {
     id: 'folder-11',
@@ -459,14 +464,6 @@ export default function App() {
       void loadAllRowsData()
         .then(rows => {
           if (!cancelled) setBaseRows(rows);
-        })
-        .catch(() => null);
-      void loadVerifiedRepairsData()
-        .then(repairs => {
-          if (!cancelled) {
-            setRepairedPdfs(repairs.pdfSummaries);
-            setRepairedDafas(repairs.dafaSummaries);
-          }
         })
         .catch(() => null);
     }, 0);
@@ -877,9 +874,7 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async user => {
       if (!active) return;
       setCurrentUser(user);
-      if (user) {
-        void syncMicPermissionStatus();
-      } else {
+      if (!user) {
         clearClientAuthRole();
       }
       const role = user ? await fetchAuthRoleFromServer(user) : null;
@@ -924,11 +919,6 @@ export default function App() {
       }
     });
     void getRedirectResult(auth)
-      .then(result => {
-        if (active && result?.user) {
-          void ensureMicPermissionGranted(true);
-        }
-      })
       .catch((err: any) => {
         if (!active) return;
         const code = String(err?.code || '');
@@ -999,67 +989,31 @@ export default function App() {
 
   const handleSignIn = useCallback(async (): Promise<User | null> => {
     setAuthErrorMessage('');
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      setAuthErrorMessage('');
-      if (cred.user) {
-        // Prompt and remember microphone access right after Google Sign-In so users aren't asked repeatedly
-        void ensureMicPermissionGranted(true);
-        const role = await fetchAuthRoleFromServer(cred.user);
-        const roleErr = !role ? getLastAuthRoleError() : '';
-        setIsOwner(Boolean(role?.isOwner));
-        setIsAdminOrOwner(Boolean(role?.isAdminOrOwner));
-        if (roleErr) {
-          setAuthErrorMessage(
-            `लगइन भयो (${cred.user.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
-          );
-        } else if (role) {
-          setOwnerInfo({
-            ownerEmail: role.ownerEmail,
-            ownerUidConfigured: role.ownerUidConfigured,
-            ownerEmailHint: role.ownerEmailHint,
-            ownerSource: role.ownerSource,
-            githubRepo: role.githubRepo,
-            tursoConfigured: role.tursoConfigured,
-          });
-        }
-      }
-      return cred.user;
-    } catch (err: any) {
-      const code = String(err?.code || '');
-      const host = typeof window !== 'undefined' ? window.location.hostname : '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        return null;
-      }
-      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return null;
-        } catch (redirErr: any) {
-          const rCode = String(redirErr?.code || code);
-          if (rCode === 'auth/unauthorized-domain') {
-            setAuthErrorMessage(
-              `यो डोमेन (${host}) Firebase Authentication को Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
-            );
-          } else {
-            setAuthErrorMessage(
-              `ब्राउजरले Google Sign-In पपअप ब्लक गरेको छ र Redirect पनि हुन सकेन (${rCode}): कृपया साइट सेटिङमा Pop-ups Allow गर्नुहोस्।`
-            );
-          }
-          return null;
-        }
-      }
-      if (code === 'auth/unauthorized-domain') {
+    const signedUser = await signInWithGoogleUnified({
+      onError: setAuthErrorMessage,
+      projectId: firebaseConfig.projectId,
+    });
+    if (signedUser) {
+      const role = await fetchAuthRoleFromServer(signedUser);
+      const roleErr = !role ? getLastAuthRoleError() : '';
+      setIsOwner(Boolean(role?.isOwner));
+      setIsAdminOrOwner(Boolean(role?.isAdminOrOwner));
+      if (roleErr) {
         setAuthErrorMessage(
-          `यो डोमेन (${host}) Firebase Authentication को Authorized Domains मा थपिएको छैन। Firebase Console (${firebaseConfig.projectId}) → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
+          `लगइन भयो (${signedUser.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
         );
-      } else {
-        setAuthErrorMessage(
-          `Google Sign-In असफल भयो${code ? ` (${code})` : ''}: ${err?.message || 'अज्ञात त्रुटि'}`
-        );
+      } else if (role) {
+        setOwnerInfo({
+          ownerEmail: role.ownerEmail,
+          ownerUidConfigured: role.ownerUidConfigured,
+          ownerEmailHint: role.ownerEmailHint,
+          ownerSource: role.ownerSource,
+          githubRepo: role.githubRepo,
+          tursoConfigured: role.tursoConfigured,
+        });
       }
-      return null;
     }
+    return signedUser;
   }, []);
 
   const handleSignOut = useCallback(async (): Promise<void> => {
@@ -1741,71 +1695,101 @@ export default function App() {
         cachedDafaMap.get(buildDafaSummaryDocId(activeModalRow))
       : undefined;
     const activeRowSummary = activeModalRow && activeModalRec
-      ? [
-          activeModalRec.summaryNepali || '',
-          activeModalRec.updafaSummary || '',
-          ...(Array.isArray(activeModalRec.updafaItems)
-            ? activeModalRec.updafaItems.map(
-                u => `${u.label || ''} ${u.title || ''}: ${u.summaryNepali || ''}`
-              )
-            : []),
-          ...(Array.isArray(activeModalRec.keyObligations) && activeModalRec.keyObligations.length > 0
-            ? [`मुख्य बुँदा: ${activeModalRec.keyObligations.join('; ')}`]
-            : []),
-        ]
-          .filter(Boolean)
-          .join('\n')
+      ? buildSectionSpokenNepali({
+          pdfName: activeModalRow.pdf_name,
+          pdfPath: activeModalRow.pdf_path,
+          folderName: activeModalRow.folder_name,
+          recordType: activeModalRow.type,
+          sectionId: getDisplaySectionId(activeModalRow) || activeModalRow.section_id,
+          anusuchiId: activeModalRow.anusuchi_id,
+          titleName:
+            getDisplaySectionTitle(activeModalRow) ||
+            activeModalRow.title_name ||
+            activeModalRow.anusuchi_title,
+          isAnusuchi: isAnusuchiRow(activeModalRow),
+          summaryNepali: activeModalRec.summaryNepali,
+          updafaSummary: activeModalRec.updafaSummary,
+          updafaItems: activeModalRec.updafaItems,
+          keyObligations: activeModalRec.keyObligations,
+          includeDocNamePrefix: true,
+        })
       : '';
 
     let matchedRowSnippets: string[] = [];
     const cleanTranscript = (transcript || '').trim();
     if (cleanTranscript) {
-      const prepared = prepareLegalQuery(cleanTranscript);
-      const scored: { row: LegalRow; score: number; rec?: StoredDafaSummaryRecord }[] = [];
-      for (const r of allRows) {
-        const rec =
-          findBestDafaRecordForRow(r, cachedDafaMap) ||
-          cachedDafaMap.get(buildDafaSummaryDocId(r));
-        if (!matchesPreparedLegalRow(r, prepared, rec)) continue;
-        const score = scorePreparedLegalRowMatch(r, prepared, rec);
-        scored.push({ row: r, score, rec });
-      }
-      scored.sort(
-        (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+      const { docGroups } = groupPortalSearchMatchesByDocument(
+        cleanTranscript,
+        {
+          allRows,
+          documents,
+          cachedDafaMap,
+          cachedPdfSummaries,
+        },
+        6
       );
-      matchedRowSnippets = scored.slice(0, 6).map(({ row: r, rec }) => {
-        const isAnu = isAnusuchiRow(r);
-        const isConst = /संविधान|संबिधान|constitution/i.test(
-          `${r.pdf_name || ''} ${r.pdf_path || ''} ${r.folder_name || ''}`
-        );
-        const secUnit = isConst ? 'धारा' : r.type || 'दफा';
-        const secId = isAnu ? r.anusuchi_id || 'अनुसूची' : `${secUnit} ${r.section_id || ''}`.trim();
-        const secTitle = (isAnu ? r.anusuchi_title || r.title_name : r.title_name || r.anusuchi_title || '').trim();
-        const secLabel = `${secId}${secTitle ? ` — ${secTitle}` : ''}`.trim();
-        const pg = r.title_page || r.anusuchi_print_page || '1';
-        const updafaLines = Array.isArray(rec?.updafaItems)
-          ? rec.updafaItems
-              .map(u => `${u.label || ''} ${u.title || ''}: ${u.summaryNepali || ''}`.trim())
+
+      for (const grp of docGroups.slice(0, 5)) {
+        for (const { row: r, rec } of grp.sections.slice(0, 2)) {
+          const isAnu = isAnusuchiRow(r);
+          const isConst = /संविधान|संबिधान|constitution/i.test(
+            `${r.pdf_name || ''} ${r.pdf_path || ''} ${r.folder_name || ''}`
+          );
+          const secUnit = isConst ? 'धारा' : r.type || 'दफा';
+          const secId = isAnu ? r.anusuchi_id || 'अनुसूची' : `${secUnit} ${r.section_id || ''}`.trim();
+          const secTitle = (
+            isAnu ? r.anusuchi_title || r.title_name : r.title_name || r.anusuchi_title || ''
+          ).trim();
+          const secLabel = `${secId}${secTitle ? ` — ${secTitle}` : ''}`.trim();
+          const pg = r.title_page || r.anusuchi_print_page || '1';
+          const updafaLines = Array.isArray(rec?.updafaItems)
+            ? rec.updafaItems
+                .map(u => `${u.label || ''} ${u.title || ''}: ${u.summaryNepali || ''}`.trim())
+                .filter(Boolean)
+            : [];
+          const rawSum =
+            [
+              rec?.summaryNepali || '',
+              updafaLines.length > 0 ? '' : rec?.updafaSummary || '',
+              ...updafaLines,
+              ...(rec?.keyObligations || []),
+            ]
               .filter(Boolean)
-          : [];
-        const rawSum =
-          [
-            rec?.summaryNepali || '',
-            rec?.updafaSummary || '',
-            ...updafaLines,
-            ...(rec?.keyObligations || []),
-          ]
-            .filter(Boolean)
-            .join(' | ') ||
-          buildRowSummarySearchText(rec) ||
-          'शीर्षक विवरण उपलब्ध छ।';
-        const cleanDocName = r.pdf_name
-          .replace(/\.pdf$/i, '')
-          .replace(/[\s,]*\(?[12०-२][0-9०-९]{3}[-–/][0-9०-९]{1,2}[-–/][0-9०-९]{1,2}\)?/g, '')
-          .trim();
-        return `[${r.folder_name} -> ${cleanDocName}, पृ.${pg}] ${secLabel}: ${rawSum.replace(/\s+/g, ' ').trim().slice(0, 1400)}`;
-      });
+              .join(' | ') ||
+            buildRowSummarySearchText(rec) ||
+            'शीर्षक विवरण उपलब्ध छ।';
+          matchedRowSnippets.push(
+            `[${grp.folderName || r.folder_name} -> ${grp.cleanTitle}, पृ.${pg}] ${secLabel}: ${rawSum.replace(/\s+/g, ' ').trim().slice(0, 1200)}`
+          );
+        }
+      }
     }
+
+    // Deduplicate availableDocs index (suppress Folder 10/11/12 repeats when primary folder has same doc)
+    const primaryKeys = new Set<string>();
+    for (const d of documents) {
+      if (!isLinkingCompendiumFolder(d.folderId || d.folderName || d.path)) {
+        const k = canonicalDedupDocKey(d.filename || d.path);
+        if (k) primaryKeys.add(k);
+      }
+    }
+    const seenDocIndexKeys = new Set<string>();
+    const dedupAvailableDocs = documents
+      .filter(d => {
+        const k = canonicalDedupDocKey(d.filename || d.path);
+        if (!k) return true;
+        const isLink = isLinkingCompendiumFolder(d.folderId || d.folderName || d.path);
+        if (isLink && primaryKeys.has(k)) return false;
+        if (seenDocIndexKeys.has(k)) return false;
+        seenDocIndexKeys.add(k);
+        return true;
+      })
+      .map(d => ({
+        filename: d.filename,
+        path: d.path,
+        folderId: d.folderId,
+        folderName: d.folderName,
+      }));
 
     return {
       activeTab,
@@ -1824,12 +1808,7 @@ export default function App() {
       matchedRowSnippets,
       mdSyncDoc,
       mdSyncPage,
-      availableDocs: documents.map(d => ({
-        filename: d.filename,
-        path: d.path,
-        folderId: d.folderId,
-        folderName: d.folderName,
-      })),
+      availableDocs: dedupAvailableDocs,
     };
   }, [
     activeTab,
@@ -1844,6 +1823,7 @@ export default function App() {
     documents,
     allRows,
     cachedDafaMap,
+    cachedPdfSummaries,
   ]);
 
   const handleExecuteVoiceAction = useCallback(
@@ -2087,11 +2067,14 @@ export default function App() {
         {/* Global Instant Dafa/Anusuchi-to-PDF Quick Finder */}
         <QuickFinderBar
           allRows={allRows}
+          documents={documents}
           cachedDafaMap={cachedDafaMap}
+          cachedPdfSummaries={cachedPdfSummaries}
           onOpenModal={handleOpenModal}
           onOpenPdf={handleOpenPdf}
           onOpenMdSync={handleOpenInMdSync}
           onOpenCompare={handleOpenCompare}
+          onSummarizePdf={handleOpenPdfSummary}
           externalVoiceQuery={voiceSearchTrigger}
           onSelectFolderById={fId => {
             const found = FOLDERS_CONFIG.find(f => f.folderId === fId);
@@ -2273,6 +2256,7 @@ export default function App() {
             allRows={allRows}
             documents={documents}
             cachedDafaMap={cachedDafaMap}
+            cachedPdfSummaries={cachedPdfSummaries}
             docStatusByPath={summaryCoverage.docStatusByPath}
             folderStatus={
               summaryCoverage.folderStatusByName.get(activeFolderConfig.folderName) ||

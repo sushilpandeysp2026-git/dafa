@@ -63,7 +63,9 @@ import {
 import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
 import { toDevaDigits } from '../utils/summaryCoverage';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { findApplicableOrdinances, findSectionAmendmentsForPdf } from '../utils/ordinanceMatcher';
+import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
 
 interface MarkdownPdfSyncViewProps {
   documents: DocumentSummary[];
@@ -161,7 +163,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
   const [readingTheme, setReadingTheme] = useState<'light' | 'dark' | 'sepia'>('light');
 
   // Sidebar / TOC & Strict Individual-PDF Smart Search state
-  const { isSignedIn, verifiedMeta, signInWithGoogle } = useUserGeminiKeySession();
+  const { isSignedIn, userApiKey, verifiedMeta, signInWithGoogle } = useUserGeminiKeySession();
   const [showToc, setShowToc] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [submittedSearchQuery, setSubmittedSearchQuery] = useState<string>('');
@@ -507,13 +509,15 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
         };
       });
 
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/smart-search', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           query: activeQuery,
           useGoogleSearch: false,
           candidates,
+          userApiKey: userApiKey || undefined,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
           scopeFolderName: activeDoc.folderName,
@@ -617,6 +621,43 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
     }
   };
 
+  // Ordinance section amendments for active PDF
+  const matchingOrdinances = useMemo(() => {
+    if (!activeDoc?.filename) return [];
+    return findApplicableOrdinances({
+      targetPdfName: activeDoc.filename,
+      allRows,
+      cachedDafaMap,
+    });
+  }, [activeDoc, allRows, cachedDafaMap]);
+
+  const sectionAmendments = useMemo(() => {
+    if (!activeDoc?.filename) return [];
+    return findSectionAmendmentsForPdf({
+      targetPdfName: activeDoc.filename,
+      targetPdfPath: pdfRelativePath,
+      allRows,
+      cachedDafaMap,
+    });
+  }, [activeDoc, pdfRelativePath, allRows, cachedDafaMap]);
+
+  const handleOpenOrdinancePdf = (ordPath: string, ordPage?: string, ordHighlight?: string) => {
+    const match = findMatchingDoc(documents, ordPath) || findMatchingDoc(documents, ordPath.split('/').pop());
+    if (!match) return;
+    const targetNum = devaToNum(ordPage || '1');
+    setSelectedDocPath(match.path);
+    setCustomMdContent(null);
+    setTotalPdfPages(0);
+    setSyncedDataPage(targetNum);
+    setSyncedPage(toPhysicalPdfPage(match.path, targetNum));
+    setSyncedHighlightQuery(ordHighlight || '');
+    setSyncedSectionTitle(ordHighlight || match.filename);
+    setSearchQuery('');
+    setSubmittedSearchQuery('');
+    setAiSearchResult(null);
+    setAiSearchError('');
+  };
+
   // Theme classes
   const themeClasses = {
     light: 'bg-white text-slate-800 border-slate-200',
@@ -644,7 +685,7 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
       {/* Main Control Banner */}
       <FontSizeScope
         windowId="md-sync-toolbar"
-        className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5"
+        className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 flex-1 min-w-0">
@@ -1241,9 +1282,16 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
                     <FileText className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <h4 className="font-bold text-xs sm:text-sm text-white truncate">
-                      {activeDoc?.filename}
-                    </h4>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h4 className="font-bold text-xs sm:text-sm text-white truncate max-w-[240px]">
+                        {activeDoc?.filename}
+                      </h4>
+                      <OrdinanceHoverBadge
+                        placement="bottom"
+                        ordinances={matchingOrdinances}
+                        onOpenPdf={(p, pg, hl) => handleOpenOrdinancePdf(p, pg, hl)}
+                      />
+                    </div>
                     <p className="text-[11px] text-slate-400 font-mono truncate">
                       {formatDualPageLabel(pdfRelativePath, syncedPage, totalPdfPages)}
                     </p>
@@ -1314,6 +1362,8 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
                   page={syncedPage}
                   title={activeDoc?.filename || 'PDF Document'}
                   highlightText={syncedHighlightQuery}
+                  ordinanceAmendments={sectionAmendments}
+                  onOpenOrdinancePdf={handleOpenOrdinancePdf}
                   suspended={suspended || miniPdfOpen}
                   allowDownload={isAdminOrOwner}
                   onNumPages={setTotalPdfPages}
@@ -1467,6 +1517,8 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
               page={syncedPage}
               title={activeDoc?.filename || 'PDF Document'}
               highlightText={syncedHighlightQuery}
+              ordinanceAmendments={sectionAmendments}
+              onOpenOrdinancePdf={handleOpenOrdinancePdf}
               allowDownload={isAdminOrOwner}
               compact
               onNumPages={setTotalPdfPages}

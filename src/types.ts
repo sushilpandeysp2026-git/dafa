@@ -17,6 +17,24 @@ export interface LegalRow {
   order_index?: number;
 }
 
+export interface DocumentBaselineCoverage {
+  pdfReady: boolean;
+  dafaReady: boolean;
+  updafaReady: boolean;
+  cleanDafas: number;
+  cleanUpdafas: number;
+  totalRows: number;
+  pendingDafas: number;
+  pendingUpdafas: number;
+  updafaScanStatus: UpdafaScanStatus;
+  detectedUpdafas: number;
+  completedDetectedUpdafas: number;
+  pendingDetectedUpdafas: number;
+  sectionsWithUpdafas: number;
+  isComplete: boolean;
+  isPartial: boolean;
+}
+
 export interface DocumentSummary {
   path: string;
   folderId: string;
@@ -29,6 +47,7 @@ export interface DocumentSummary {
   totalSections: number;
   totalSchedules: number;
   totalRows: number;
+  baselineCoverage?: DocumentBaselineCoverage;
 }
 
 export type PdfSummaryMode = 'executive' | 'sections' | 'compliance' | 'page_range';

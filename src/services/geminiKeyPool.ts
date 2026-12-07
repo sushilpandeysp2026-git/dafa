@@ -12,8 +12,8 @@ const RATE_LIMIT_COOLDOWN_MS = 65_000;
 const TRANSIENT_COOLDOWN_MS = 90_000;
 const INVALID_KEY_COOLDOWN_MS = 10 * 60_000;
 const MODEL_OVERLOAD_COOLDOWN_MS = 60_000;
-const DEFAULT_ATTEMPT_TIMEOUT_MS = 10_800;
-const DEFAULT_FAILOVER_BUDGET_MS = 18_000;
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 11_500;
+const DEFAULT_FAILOVER_BUDGET_MS = 38_000;
 
 export interface FailoverOptions {
   timeoutMs?: number;
@@ -439,7 +439,7 @@ export async function runWithGeminiKeyFailover<T>(
   for (const { key: apiKey, slotLabel } of candidateSlots) {
     if (attempts >= maxAttempts) break;
     const elapsedTotal = Date.now() - startedAllAt;
-    if (lastError && (elapsedTotal >= failoverBudgetMs || failoverBudgetMs - elapsedTotal < 10_500)) {
+    if (lastError && (elapsedTotal >= failoverBudgetMs || failoverBudgetMs - elapsedTotal < 2_000)) {
       break;
     }
     attempts++;

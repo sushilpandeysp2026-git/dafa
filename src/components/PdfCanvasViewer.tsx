@@ -13,10 +13,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Printer,
+  ShieldAlert,
+  X,
 } from 'lucide-react';
 import { toGitHubRawUrl, getPdfCandidateUrls, toStaticPdfUrl } from '../utils/urlUtils';
 import { formatDualPageLabel } from '../utils/pdfPageMap';
 import { toDeva } from '../utils/markdownUtils';
+import type { OrdinanceSectionAmendment } from '../utils/ordinanceMatcher';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -38,6 +41,8 @@ interface PdfCanvasViewerProps {
   page: number;
   title?: string;
   highlightText?: string;
+  ordinanceAmendments?: OrdinanceSectionAmendment[];
+  onOpenOrdinancePdf?: (pdfPath: string, page?: string, highlight?: string) => void;
   suspended?: boolean;
   allowDownload?: boolean;
   compact?: boolean;
@@ -335,11 +340,181 @@ function selectHeaderItemsOnLine(line: PdfVisualLine, parsed: ParsedHighlightQue
   return items.slice(0, Math.min(items.length, 6));
 }
 
+interface PageAmendmentOverlay {
+  amendment: OrdinanceSectionAmendment;
+  topPx: number;
+  leftPx: number;
+  maxWidthPx: number;
+  isStruck: boolean;
+}
+
+function normalizeSectionKeyAscii(s: string): string {
+  return devaToAsciiDigits(stripZeroWidth(s).normalize('NFC'))
+    .replace(/\s+/g, '')
+    .trim();
+}
+
+function isPreambleOrFootnoteLine(rawLine: string): boolean {
+  const ascii = devaToAsciiDigits(stripZeroWidth(rawLine).normalize('NFC'));
+  if (/२०[१-९][०-९][।.\s/-]\d{1,2}[।.\s/-]\d{1,2}/.test(ascii)) return true;
+  if (/(?:संशोधन|संिोधन|प्रमाणीकरण|सुदृढीकरण|एकीकरण|सुधार)\s*(?:\([^)]+\))?\s*ऐन/.test(ascii)) {
+    return true;
+  }
+  if (/^(?:मिमत|मिति)\s*२०/.test(ascii.trim())) return true;
+  return false;
+}
+
+function extractVisualSectionCandidate(rawLine: string): {
+  digits: string;
+  suffix: string;
+  isConsonantSuffix: boolean;
+  exactKey: string;
+  cleanText: string;
+  hasHeadingColon: boolean;
+} | null {
+  const clean = devaToAsciiDigits(stripZeroWidth(rawLine).normalize('NFC'))
+    .replace(/^[\s\uF000-\uF8FF•●\-–—*]+/g, '')
+    .replace(/^(?:दफा|धारा)\s+/i, '')
+    .trim();
+  if (!clean) return null;
+
+  // Handle kerning spaces inside section digits e.g. "2 8 ." or "5 2 ख :" -> "28 ." / "52ख :"
+  const compactDigitsHead = clean.replace(/^([0-9])\s+([0-9])(?:\s+([0-9]))?(?=\s*[^\d])/, (_, a, b, c) =>
+    `${a}${b}${c || ''}`
+  );
+
+  const m = compactDigitsHead.match(
+    /^([0-9]{1,3})\s*([^\s0-9().,:ः\uF03A\-–—]{1,2})?\s*(?:\([०-९0-9क-ह]+\))?\s*[.:ः\uF03A–-]/
+  );
+  if (m) {
+    const digits = m[1];
+    const suffix = (m[2] || '').trim();
+    const isConsonantSuffix = Boolean(suffix && /^[क-ह]$/.test(suffix));
+    return {
+      digits,
+      suffix,
+      isConsonantSuffix,
+      exactKey: `${digits}${suffix}`,
+      cleanText: compactDigitsHead,
+      hasHeadingColon: /[:ः\uF03A]/.test(compactDigitsHead),
+    };
+  }
+  return null;
+}
+
+function locateOrdinanceBlocksOnLines(
+  visualLines: PdfVisualLine[],
+  amendments: OrdinanceSectionAmendment[],
+  viewportWidth: number,
+  viewportHeight: number
+): {
+  strikeSpans: { item: PositionedPdfItem; isInsertAnchor: boolean }[];
+  overlays: PageAmendmentOverlay[];
+} {
+  const overlays: PageAmendmentOverlay[] = [];
+  const strikeSpans: { item: PositionedPdfItem; isInsertAnchor: boolean }[] = [];
+
+  for (const am of amendments) {
+    if (am.actionType === 'word_replace') continue;
+    const rawTarget = am.anchorAfterSection || am.targetSectionNum;
+    const targetKey = normalizeSectionKeyAscii(rawTarget);
+    if (!targetKey) continue;
+    const targetMatch = targetKey.match(/^([0-9]{1,3})([क-ह]?)(?:[0-9]*)$/);
+    const targetDigits = targetMatch?.[1] || targetKey;
+    const targetLetter = targetMatch?.[2] || '';
+
+    let matchedLineIdx = -1;
+    let bestLineScore = 0;
+
+    for (let i = 0; i < visualLines.length; i++) {
+      const line = visualLines[i];
+      if (isPreambleOrFootnoteLine(line.rawText)) continue;
+      const cand = extractVisualSectionCandidate(line.rawText);
+      if (!cand) continue;
+
+      let lineScore = 0;
+      if (cand.exactKey === targetKey) {
+        lineScore = 100 + (cand.hasHeadingColon ? 20 : 0);
+      } else if (cand.digits === targetDigits) {
+        // Reject if target expects a letter suffix (e.g. '32ख') and line has NO suffix ('32.') or a different consonant ('32क.')
+        if (targetLetter && (!cand.suffix || (cand.isConsonantSuffix && cand.suffix !== targetLetter))) {
+          continue;
+        }
+        const ctxText = `${line.rawText} ${visualLines[i + 1]?.rawText || ''}`;
+        const termHits = (am.matchTerms || []).filter(t => ctxText.includes(t)).length;
+        if (termHits > 0) {
+          lineScore = 60 + termHits * 15 + (cand.hasHeadingColon ? 15 : 0);
+        } else if (!targetLetter && !cand.suffix && cand.hasHeadingColon) {
+          lineScore = 50;
+        }
+      }
+
+      if (lineScore > bestLineScore) {
+        bestLineScore = lineScore;
+        matchedLineIdx = i;
+      }
+    }
+
+    if (matchedLineIdx < 0) continue;
+
+    const headLine = visualLines[matchedLineIdx];
+    const isInsertAnchor = am.actionType === 'insert_after';
+    const blockLines: PdfVisualLine[] = [headLine];
+
+    // Collect up to 3 continuation lines for the struck clause until next section heading or large gap
+    if (!isInsertAnchor) {
+      for (let j = matchedLineIdx + 1; j < Math.min(visualLines.length, matchedLineIdx + 5); j++) {
+        const prev = visualLines[j - 1];
+        const curr = visualLines[j];
+        if (curr.y - prev.y > Math.max(prev.avgH, 12) * 2.6) break;
+        if (extractVisualSectionCandidate(curr.rawText)) break;
+        blockLines.push(curr);
+      }
+    }
+
+    for (const bl of blockLines) {
+      for (const it of bl.items) {
+        strikeSpans.push({ item: it, isInsertAnchor });
+      }
+    }
+
+    const lastLine = blockLines[blockLines.length - 1];
+    const minLeft = Math.min(...headLine.items.map(it => it.x));
+    const leftPx = Math.max(8, Math.min(Math.max(12, viewportWidth - 230), minLeft));
+    const maxWidthPx = Math.max(180, Math.min(540, viewportWidth - leftPx - 10));
+    const rawTop = Math.max(
+      6,
+      Math.min(Math.max(20, viewportHeight - 64), lastLine.y + lastLine.avgH * 0.45)
+    );
+
+    overlays.push({
+      amendment: am,
+      topPx: rawTop,
+      leftPx,
+      maxWidthPx,
+      isStruck: !isInsertAnchor,
+    });
+  }
+
+  // Cascade overlapping overlay cards cleanly so multiple amendments on one page stay readable
+  overlays.sort((a, b) => a.topPx - b.topPx);
+  for (let i = 1; i < overlays.length; i++) {
+    const prev = overlays[i - 1];
+    if (overlays[i].topPx < prev.topPx + 66) {
+      overlays[i].topPx = Math.min(Math.max(20, viewportHeight - 54), prev.topPx + 66);
+    }
+  }
+
+  return { strikeSpans, overlays };
+}
+
 export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   pdfPath,
   page,
   title,
   highlightText,
+  ordinanceAmendments = [],
+  onOpenOrdinancePdf,
   suspended = false,
   allowDownload = false,
   compact = false,
@@ -389,11 +564,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [activePdfUrl, setActivePdfUrl] = useState<string>('');
   const [printingPage, setPrintingPage] = useState<boolean>(false);
-  const [activeHighlightBadge, setActiveHighlightBadge] = useState<{
-    label: string;
-    matchedOnPage: boolean;
-    isScanned?: boolean;
-  } | null>(null);
+  const [pageAmendmentOverlays, setPageAmendmentOverlays] = useState<PageAmendmentOverlay[]>([]);
+  const [inspectedAmendment, setInspectedAmendment] = useState<OrdinanceSectionAmendment | null>(null);
+  const [showActWideNotice, setShowActWideNotice] = useState<boolean>(false);
 
   const zoomScaleRef = useRef<number>(zoomScale);
   zoomScaleRef.current = zoomScale;
@@ -434,6 +607,8 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     userTouchedScrollRef.current = false;
     autoScrolledKeyRef.current = '';
     pendingScrollAnchorRef.current = null;
+    setPageAmendmentOverlays([]);
+    setInspectedAmendment(null);
   }, [pdfPath, page, highlightText]);
 
   // Observe container width for crisp responsive portrait sizing
@@ -819,17 +994,19 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         return;
       }
 
-      // Highlight ONLY the single best matching header in RED deterministically before settling render state
+      // Highlight ONLY the single best matching header in RED deterministically + draw non-destructive ordinance strikethroughs
       let firstHighlightTop: number | null = null;
       const parsedQuery = highlightText
         ? parseHighlightQuery(highlightText)
         : { leadingId: '', titleNorm: '', softTitleNorm: '', tokens: [], softTokens: [] };
       const hasQuery = Boolean(parsedQuery.leadingId || parsedQuery.tokens.length > 0);
+      const hasOrdinances = Array.isArray(ordinanceAmendments) && ordinanceAmendments.length > 0;
       let didHighlightOnCanvas = false;
       let isScannedPage = false;
       let matchedLineRawText = '';
+      let nextPageOverlays: PageAmendmentOverlay[] = [];
 
-      if (hasQuery && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
+      if ((hasQuery || hasOrdinances) && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
         try {
           const textContent = await pdfPage.getTextContent();
           if (mySeq !== renderSeqRef.current) {
@@ -840,42 +1017,62 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           const fullDevaCount = (rawItems.map(it => it?.str || '').join('').match(/[\u0900-\u097F]/g) || []).length;
           isScannedPage = fullDevaCount < 20;
           const visualLines = buildVisualLines(rawItems, viewport.transform, finalScale, parsedQuery);
-          const bestLine = pickBestHeaderLine(visualLines, parsedQuery);
 
-          if (bestLine) {
-            const headerItems = selectHeaderItemsOnLine(bestLine, parsedQuery);
-            const boxesToDraw: { x: number; y: number; w: number; h: number }[] = [];
+          // 1. Non-destructive red strikethroughs for ordinance-amended sections (skip TOC / legacy non-Unicode pages)
+          if (hasOrdinances && !isScannedPage && ctx) {
+            const tocDotCount = rawItems.filter(it => /\.\.\.\.|……/.test(it?.str || '')).length;
+            if (tocDotCount < 4) {
+              const located = locateOrdinanceBlocksOnLines(
+                visualLines,
+                ordinanceAmendments,
+                viewport.width,
+                viewport.height
+              );
+              nextPageOverlays = located.overlays;
 
-            if (headerItems.length > 0) {
-              const minX = Math.min(...headerItems.map(it => it.x));
-              const maxX = Math.max(...headerItems.map(it => it.x + it.w));
-              const minY = Math.min(...headerItems.map(it => it.y - it.h * 0.92));
-              const maxY = Math.max(...headerItems.map(it => it.y + it.h * 0.36));
-              boxesToDraw.push({
-                x: Math.max(0, minX - 6),
-                y: Math.max(0, minY - 3),
-                w: maxX - minX + 12,
-                h: maxY - minY + 6,
-              });
+              if (located.strikeSpans.length > 0) {
+                ctx.save();
+                for (const span of located.strikeSpans) {
+                  const it = span.item;
+                  if (span.isInsertAnchor) {
+                    ctx.strokeStyle = 'rgba(225, 29, 72, 0.85)';
+                    ctx.lineWidth = 1.4;
+                    ctx.setLineDash([4, 3]);
+                    ctx.beginPath();
+                    ctx.moveTo(it.x, it.y + it.h * 0.25);
+                    ctx.lineTo(it.x + it.w, it.y + it.h * 0.25);
+                    ctx.stroke();
+                  } else {
+                    ctx.setLineDash([]);
+                    ctx.fillStyle = 'rgba(239, 68, 68, 0.06)';
+                    ctx.fillRect(it.x - 1, it.y - it.h * 0.85, it.w + 2, it.h * 1.1);
+                    ctx.strokeStyle = 'rgba(220, 38, 38, 0.92)';
+                    ctx.lineWidth = Math.max(1.5, it.h * 0.11);
+                    const strikeY = it.y - it.h * 0.3;
+                    ctx.beginPath();
+                    ctx.moveTo(it.x - 1, strikeY);
+                    ctx.lineTo(it.x + it.w + 1, strikeY);
+                    ctx.stroke();
+                  }
+                }
+                ctx.restore();
+              }
             }
+          }
 
-            const bestIdx = visualLines.indexOf(bestLine);
-            const nextLine = bestIdx >= 0 ? visualLines[bestIdx + 1] : undefined;
-            if (
-              nextLine &&
-              !bestLine.rawText.includes('ः') &&
-              !bestLine.rawText.includes(':') &&
-              !nextLine.lineId &&
-              !/^\([०-९0-9]+\)/.test(nextLine.rawText.trim()) &&
-              nextLine.y - bestLine.y <= bestLine.avgH * 2.2 &&
-              parsedQuery.softTokens.some(t => nextLine.softText.includes(t))
-            ) {
-              const contItems = selectHeaderItemsOnLine(nextLine, parsedQuery);
-              if (contItems.length > 0) {
-                const minX = Math.min(...contItems.map(it => it.x));
-                const maxX = Math.max(...contItems.map(it => it.x + it.w));
-                const minY = Math.min(...contItems.map(it => it.y - it.h * 0.92));
-                const maxY = Math.max(...contItems.map(it => it.y + it.h * 0.36));
+          // 2. Red box highlight for the clicked Title / Dafa (preserved as requested)
+          if (hasQuery) {
+            const bestLine = pickBestHeaderLine(visualLines, parsedQuery);
+
+            if (bestLine) {
+              const headerItems = selectHeaderItemsOnLine(bestLine, parsedQuery);
+              const boxesToDraw: { x: number; y: number; w: number; h: number }[] = [];
+
+              if (headerItems.length > 0) {
+                const minX = Math.min(...headerItems.map(it => it.x));
+                const maxX = Math.max(...headerItems.map(it => it.x + it.w));
+                const minY = Math.min(...headerItems.map(it => it.y - it.h * 0.92));
+                const maxY = Math.max(...headerItems.map(it => it.y + it.h * 0.36));
                 boxesToDraw.push({
                   x: Math.max(0, minX - 6),
                   y: Math.max(0, minY - 3),
@@ -883,51 +1080,77 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                   h: maxY - minY + 6,
                 });
               }
-            }
 
-            if (boxesToDraw.length > 0 && ctx) {
-              ctx.save();
-              ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
-              ctx.strokeStyle = 'rgba(220, 38, 38, 0.98)';
-              ctx.lineWidth = 2.5;
-              for (const box of boxesToDraw) {
-                ctx.fillRect(box.x, box.y, box.w, box.h);
-                ctx.strokeRect(box.x, box.y, box.w, box.h);
-                // Bold left margin crimson bar for unmistakable direct dafa focus
-                ctx.fillStyle = 'rgba(220, 38, 38, 0.98)';
-                ctx.fillRect(Math.max(0, box.x - 4), box.y, 4, box.h);
-                ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
-                if (firstHighlightTop === null || box.y < firstHighlightTop) {
-                  firstHighlightTop = box.y;
+              const bestIdx = visualLines.indexOf(bestLine);
+              const nextLine = bestIdx >= 0 ? visualLines[bestIdx + 1] : undefined;
+              if (
+                nextLine &&
+                !bestLine.rawText.includes('ः') &&
+                !bestLine.rawText.includes(':') &&
+                !nextLine.lineId &&
+                !/^\([०-९0-9]+\)/.test(nextLine.rawText.trim()) &&
+                nextLine.y - bestLine.y <= bestLine.avgH * 2.2 &&
+                parsedQuery.softTokens.some(t => nextLine.softText.includes(t))
+              ) {
+                const contItems = selectHeaderItemsOnLine(nextLine, parsedQuery);
+                if (contItems.length > 0) {
+                  const minX = Math.min(...contItems.map(it => it.x));
+                  const maxX = Math.max(...contItems.map(it => it.x + it.w));
+                  const minY = Math.min(...contItems.map(it => it.y - it.h * 0.92));
+                  const maxY = Math.max(...contItems.map(it => it.y + it.h * 0.36));
+                  boxesToDraw.push({
+                    x: Math.max(0, minX - 6),
+                    y: Math.max(0, minY - 3),
+                    w: maxX - minX + 12,
+                    h: maxY - minY + 6,
+                  });
                 }
               }
-              ctx.restore();
-              didHighlightOnCanvas = true;
-              matchedLineRawText = bestLine.rawText;
-            }
-          } else if (fullDevaCount >= 40 && onPageChange) {
-            const probeKey = `${pdfPath}::${highlightText}`;
-            if (probedQueryRef.current !== probeKey) {
-              probedQueryRef.current = probeKey;
-              const offsets = [
-                1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10, -10, 12, -12,
-              ];
-              const minNonToc = safePage >= 6 ? 3 : 1;
-              for (const delta of offsets) {
-                const candidate = safePage + delta;
-                if (candidate < minNonToc || candidate > doc.numPages) continue;
-                if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) break;
-                const probePage = await doc.getPage(candidate);
-                try {
-                  const ptc = await probePage.getTextContent();
-                  const pVisual = buildVisualLines(ptc.items as any[], null, 1, parsedQuery);
-                  const matchedLine = pickBestHeaderLine(pVisual, parsedQuery);
-                  if (matchedLine && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
-                    onPageChange(candidate);
-                    break;
+
+              if (boxesToDraw.length > 0 && ctx) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+                ctx.strokeStyle = 'rgba(220, 38, 38, 0.98)';
+                ctx.lineWidth = 2.5;
+                for (const box of boxesToDraw) {
+                  ctx.fillRect(box.x, box.y, box.w, box.h);
+                  ctx.strokeRect(box.x, box.y, box.w, box.h);
+                  // Bold left margin crimson bar for unmistakable direct dafa focus
+                  ctx.fillStyle = 'rgba(220, 38, 38, 0.98)';
+                  ctx.fillRect(Math.max(0, box.x - 4), box.y, 4, box.h);
+                  ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+                  if (firstHighlightTop === null || box.y < firstHighlightTop) {
+                    firstHighlightTop = box.y;
                   }
-                } finally {
-                  probePage.cleanup();
+                }
+                ctx.restore();
+                didHighlightOnCanvas = true;
+                matchedLineRawText = bestLine.rawText;
+              }
+            } else if (fullDevaCount >= 40 && onPageChange) {
+              const probeKey = `${pdfPath}::${highlightText}`;
+              if (probedQueryRef.current !== probeKey) {
+                probedQueryRef.current = probeKey;
+                const offsets = [
+                  1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10, -10, 12, -12,
+                ];
+                const minNonToc = safePage >= 6 ? 3 : 1;
+                for (const delta of offsets) {
+                  const candidate = safePage + delta;
+                  if (candidate < minNonToc || candidate > doc.numPages) continue;
+                  if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) break;
+                  const probePage = await doc.getPage(candidate);
+                  try {
+                    const ptc = await probePage.getTextContent();
+                    const pVisual = buildVisualLines(ptc.items as any[], null, 1, parsedQuery);
+                    const matchedLine = pickBestHeaderLine(pVisual, parsedQuery);
+                    if (matchedLine && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
+                      onPageChange(candidate);
+                      break;
+                    }
+                  } finally {
+                    probePage.cleanup();
+                  }
                 }
               }
             }
@@ -939,15 +1162,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
       if (mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
         setRenderingPage(false);
-        setActiveHighlightBadge(
-          hasQuery && highlightText
-            ? {
-                label: matchedLineRawText || highlightText,
-                matchedOnPage: didHighlightOnCanvas,
-                isScanned: isScannedPage,
-              }
-            : null
-        );
+        setPageAmendmentOverlays(nextPageOverlays);
         onHighlightMatchRef.current?.({
           matched: didHighlightOnCanvas || (hasQuery && isScannedPage),
           isScannedPage: !didHighlightOnCanvas && hasQuery && isScannedPage,
@@ -1005,7 +1220,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         setRenderingPage(false);
       }
     }
-  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerWidth, compact, zoomScale, highlightText, onPageChange]);
+  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerWidth, compact, zoomScale, highlightText, ordinanceAmendments, onPageChange]);
 
   useEffect(() => {
     onHighlightMatchRef.current?.({
@@ -1269,27 +1484,21 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               </div>
             )}
 
-            {!loadingDoc && !errorMsg && activeHighlightBadge && (
-              <div
-                className={`sticky top-1.5 mx-auto z-10 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-[10px] sm:text-[11px] font-semibold shadow-md mb-1.5 max-w-[92%] truncate w-fit ${
-                  activeHighlightBadge.matchedOnPage
-                    ? 'bg-rose-950/95 border-rose-500/70 text-rose-100'
-                    : 'bg-amber-950/95 border-amber-500/60 text-amber-100'
-                }`}
-                title={activeHighlightBadge.label}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    activeHighlightBadge.matchedOnPage ? 'bg-rose-400' : 'bg-amber-400'
-                  }`}
-                />
-                <span className="truncate">
-                  {activeHighlightBadge.matchedOnPage
-                    ? `लक्षित हाइलाइट: ${activeHighlightBadge.label}`
-                    : activeHighlightBadge.isScanned
-                      ? `लक्षित (स्क्यान): ${activeHighlightBadge.label}`
-                      : `लक्षित: ${activeHighlightBadge.label}`}
-                </span>
+            {!loadingDoc && !errorMsg && ordinanceAmendments.some(a => a.actionType === 'word_replace') && (
+              <div className="mb-1.5 mx-auto w-fit max-w-[96%] rounded-md bg-amber-950/90 border border-amber-500/50 px-2 py-0.5 text-[10px] text-amber-100 flex items-center gap-1.5 shadow">
+                <ShieldAlert className="w-3 h-3 text-amber-400 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setShowActWideNotice(v => !v)}
+                  className="text-left hover:underline cursor-pointer truncate"
+                >
+                  {ordinanceAmendments.find(a => a.actionType === 'word_replace')?.displaySectionLabel}
+                </button>
+                {showActWideNotice && (
+                  <span className="text-[10px] text-amber-200/90 hidden sm:inline">
+                    — {ordinanceAmendments.find(a => a.actionType === 'word_replace')?.shortOverlayText}
+                  </span>
+                )}
               </div>
             )}
 
@@ -1333,16 +1542,129 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               </div>
             ) : (
               <div className="relative min-w-full w-fit flex items-center justify-center m-auto">
-                {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
-                <canvas
-                  ref={canvasRef}
-                  onDoubleClick={e => {
-                    const nextZoom = zoomScaleRef.current < 1.55 ? 2.0 : 1.0;
-                    applyZoomAnchoredAtClientPoint(nextZoom, e.clientX, e.clientY);
-                  }}
-                  onContextMenu={allowDownload ? undefined : e => e.preventDefault()}
-                  className="shadow-2xl rounded bg-white block transition-opacity duration-200 ease-out"
-                />
+                <div className="relative w-fit">
+                  {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
+                  <canvas
+                    ref={canvasRef}
+                    onDoubleClick={e => {
+                      const nextZoom = zoomScaleRef.current < 1.55 ? 2.0 : 1.0;
+                      applyZoomAnchoredAtClientPoint(nextZoom, e.clientX, e.clientY);
+                    }}
+                    onContextMenu={allowDownload ? undefined : e => e.preventDefault()}
+                    className="shadow-2xl rounded bg-white block transition-opacity duration-200 ease-out"
+                  />
+
+                  {/* Non-destructive Ordinance Amendment Overlay Cards fitted at struck/inserted sections */}
+                  {!loadingDoc &&
+                    !errorMsg &&
+                    pageAmendmentOverlays.map(ov => (
+                      <div
+                        key={ov.amendment.id}
+                        style={{
+                          top: `${ov.topPx}px`,
+                          left: `${ov.leftPx}px`,
+                          maxWidth: `${ov.maxWidthPx}px`,
+                        }}
+                        className={`absolute z-10 rounded-md border px-2 py-1 shadow-md backdrop-blur-xs text-[9.5px] sm:text-[10.5px] leading-snug ${
+                          ov.isStruck
+                            ? 'bg-rose-50/95 border-rose-500/90 text-rose-950'
+                            : 'bg-emerald-50/95 border-emerald-600/80 text-emerald-950'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5 font-bold text-[9px] sm:text-[10px]">
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <ShieldAlert className="w-3 h-3 text-rose-600 shrink-0" />
+                            <span className="truncate">
+                              {ov.isStruck ? 'अध्यादेश संशोधन' : 'नयाँ थप'} · {ov.amendment.displaySectionLabel}
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setInspectedAmendment(ov.amendment);
+                              }}
+                              className="px-1.5 py-0.2 rounded bg-white/90 hover:bg-white border border-rose-300 text-rose-800 font-semibold cursor-pointer"
+                            >
+                              पूरा पाठ
+                            </button>
+                            {onOpenOrdinancePdf && (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onOpenOrdinancePdf(
+                                    ov.amendment.ordinancePdfPath,
+                                    ov.amendment.ordinancePage,
+                                    ov.amendment.displaySectionLabel
+                                  );
+                                }}
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-rose-700 hover:bg-rose-600 text-white font-semibold cursor-pointer"
+                              >
+                                <span>अध्यादेश</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-0.5 text-[9.5px] sm:text-[10.5px] font-medium line-clamp-2">
+                          {ov.amendment.shortOverlayText}
+                        </p>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Modal overlay when clicking "पूरा पाठ" on an inline ordinance annotation */}
+            {inspectedAmendment && (
+              <div
+                className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-3"
+                onClick={() => setInspectedAmendment(null)}
+              >
+                <div
+                  className="bg-white text-slate-900 rounded-xl border border-rose-300 shadow-2xl max-w-lg w-full p-4 space-y-2.5 text-xs"
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-2 border-b border-rose-100 pb-2">
+                    <div>
+                      <div className="text-[11px] font-bold text-rose-700">
+                        {inspectedAmendment.ordinanceRefLabel}
+                      </div>
+                      <h4 className="font-bold text-sm text-slate-900">
+                        {inspectedAmendment.targetActKey} — {inspectedAmendment.displaySectionLabel}
+                      </h4>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInspectedAmendment(null)}
+                      className="p-1 rounded hover:bg-slate-100 text-slate-500 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-slate-800 leading-relaxed whitespace-pre-line">
+                    {inspectedAmendment.fullAmendmentText}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                    <span className="truncate">{inspectedAmendment.ordinancePdfName} (पृ. {inspectedAmendment.ordinancePage})</span>
+                    {onOpenOrdinancePdf && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = inspectedAmendment;
+                          setInspectedAmendment(null);
+                          onOpenOrdinancePdf(target.ordinancePdfPath, target.ordinancePage, target.displaySectionLabel);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-600 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        <span>अध्यादेश PDF खोल्नुहोस्</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>

@@ -28,14 +28,12 @@ import {
   extractMatchedSummarySnippet,
   getMatchedSummaryDisplayText,
   hasSummaryMatch,
-  matchesPreparedLegalRow,
-  prepareLegalQuery,
-  scorePreparedLegalRowMatch,
+  searchLegalRowsWithFallback,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import {
-  buildCanonicalDafaLookupIndex,
   findBestDafaRecordForRow,
+  getCachedCanonicalDafaLookupIndex,
 } from '../utils/summaryDocIds';
 import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 
@@ -175,7 +173,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
-    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+    const canonicalIdx = getCachedCanonicalDafaLookupIndex(cachedDafaMap);
     for (const r of rows) {
       const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
@@ -200,9 +198,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
   // Filtered rows sorted serially (or by relevance score when submittedSearchTerm is active)
   const filteredRows = useMemo(() => {
     const trimmedSearch = submittedSearchTerm.trim();
-    const prepared = trimmedSearch ? prepareLegalQuery(trimmedSearch) : null;
-
-    const res = rows.filter(r => {
+    const matchesBaseFilters = (r: LegalRow): boolean => {
       if (folderFilter !== 'all') {
         const targetId = folderNameToId.get(folderFilter) || '';
         if (!rowBelongsToFolder(r, targetId, folderFilter)) return false;
@@ -223,26 +219,31 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
         if (typeFilter === 'निर्देशन' && r.type !== 'निर्देशन') return false;
         if (typeFilter === 'बुँदा' && (r.type !== 'बुँदा' && r.type !== 'महल')) return false;
       }
+      return true;
+    };
 
-      if (!prepared) return true;
-      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r), {
-        allowAnusuchiOnDottedNumber: typeFilter === 'अनुसूची',
-      });
-    });
-
-    if (prepared) {
-      res.sort((a, b) => {
-        const diff =
-          scorePreparedLegalRowMatch(b, prepared, rowDafaMap.get(b)) -
-          scorePreparedLegalRowMatch(a, prepared, rowDafaMap.get(a));
-        return diff !== 0 ? diff : compareLegalRows(a, b);
-      });
-      return folderFilter === 'all' ? deduplicateRowsCanonical(res) : res;
+    if (!trimmedSearch) {
+      const res = rows.filter(matchesBaseFilters);
+      res.sort(compareLegalRows);
+      return res;
     }
 
-    // Ensure serial sorting: Folder ID -> Subfolder ID -> PDF numeric prefix -> Sections before Schedules -> Section/Schedule numeric parts
-    res.sort(compareLegalRows);
-    return res;
+    const { scored } = searchLegalRowsWithFallback(
+      rows,
+      trimmedSearch,
+      r => rowDafaMap.get(r),
+      {
+        allowAnusuchiOnDottedNumber: typeFilter === 'अनुसूची',
+        preFilter: matchesBaseFilters,
+      }
+    );
+
+    scored.sort((a, b) => {
+      const diff = b.score - a.score;
+      return diff !== 0 ? diff : compareLegalRows(a.row, b.row);
+    });
+    const res = scored.map(item => item.row);
+    return folderFilter === 'all' ? deduplicateRowsCanonical(res) : res;
   }, [rows, rowDafaMap, folderFilter, folderNameToId, docFilter, hasExactDocMatch, typeFilter, submittedSearchTerm]);
 
   // Group filtered rows by folder serially for unified master table

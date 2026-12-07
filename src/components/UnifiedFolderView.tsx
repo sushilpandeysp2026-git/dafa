@@ -3,7 +3,7 @@ import {
   FileText, Search, Download, FileSpreadsheet, Eye,
   Sparkles, Columns, ArrowRight, FolderTree, RefreshCw, CheckCircle2, X
 } from 'lucide-react';
-import { LegalRow, DocumentSummary, StoredDafaSummaryRecord, ExternalAiModalTarget } from '../types';
+import { LegalRow, DocumentSummary, StoredDafaSummaryRecord, StoredPdfSummaryRecord, ExternalAiModalTarget } from '../types';
 import type { DocSummaryCoverage, FolderSummaryCoverage } from '../utils/summaryCoverage';
 import { FolderQuickSearch } from './FolderQuickSearch';
 import { DocumentCardQuickSearch } from './DocumentCardQuickSearch';
@@ -11,6 +11,7 @@ import {
   matchesDocName,
   rowBelongsToFolder,
   isAnusuchiRow,
+  canonicalPdfKey,
   compareLegalRows,
   compareNumericPrefixes,
   formatAnusuchiIdOnly,
@@ -25,18 +26,17 @@ import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
 import { AdSlot } from './AdSlot';
 import {
+  buildPdfSummaryLookupByRow,
   buildRowSummarySearchText,
   extractMatchedSummarySnippet,
   getMatchedSummaryDisplayText,
   hasSummaryMatch,
-  matchesPreparedLegalRow,
-  prepareLegalQuery,
-  scorePreparedLegalRowMatch,
+  searchLegalRowsWithFallback,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import {
-  buildCanonicalDafaLookupIndex,
   findBestDafaRecordForRow,
+  getCachedCanonicalDafaLookupIndex,
 } from '../utils/summaryDocIds';
 import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 import { Folder11LawIntelligencePanel } from './Folder11LawIntelligencePanel';
@@ -179,6 +179,7 @@ export interface UnifiedFolderViewProps {
   allRows: LegalRow[];
   documents: DocumentSummary[];
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
+  cachedPdfSummaries?: StoredPdfSummaryRecord[];
   docStatusByPath?: Map<string, DocSummaryCoverage>;
   folderStatus?: FolderSummaryCoverage;
   onOpenPdf: (path: string, page: string, highlightText?: string) => void;
@@ -199,6 +200,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   allRows,
   documents,
   cachedDafaMap,
+  cachedPdfSummaries,
   docStatusByPath,
   folderStatus,
   onOpenPdf,
@@ -211,6 +213,11 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   onOpenExternalAiModal,
 }) => {
   const styles = themeMap[themeColor] || themeMap.indigo;
+
+  const pdfSummaryLookup = useMemo(
+    () => buildPdfSummaryLookupByRow(cachedPdfSummaries),
+    [cachedPdfSummaries]
+  );
 
   // Filter all rows strictly for this folder and sort serially (so १.२ precedes १.३, sections sort numerically, etc.)
   const folderRows = useMemo(() => {
@@ -267,7 +274,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
-    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+    const canonicalIdx = getCachedCanonicalDafaLookupIndex(cachedDafaMap);
     for (const r of folderRows) {
       const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
@@ -338,43 +345,43 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   // Filtered rows (searches titles + सारांश, ranked by relevance when searching)
   const filteredRows = useMemo(() => {
     const trimmedSearch = submittedSearchTerm.trim();
-    const prepared = trimmedSearch ? prepareLegalQuery(trimmedSearch) : null;
-
-    const matched = folderRows.filter(r => {
-      // Subfolder filter
+    const matchesBaseFilters = (r: LegalRow): boolean => {
       if (selectedSubfolder !== 'all' && r.subfolder_name !== selectedSubfolder && r.subfolder_id !== selectedSubfolder) {
         return false;
       }
-
-      // Document filter
       if (selectedDoc !== 'all') {
         if (!matchesDocName(r.pdf_name, selectedDoc)) return false;
       }
-
-      // Type filter
       if (typeFilter !== 'all') {
         if (typeFilter === 'अनुसूची' && !isAnusuchiRow(r)) return false;
         if (typeFilter === 'दफा' && isAnusuchiRow(r)) return false;
       }
+      return true;
+    };
 
-      // Search term (title + metadata + सारांश)
-      if (!prepared) return true;
-      return matchesPreparedLegalRow(r, prepared, rowDafaMap.get(r), {
-        allowAnusuchiOnDottedNumber: typeFilter === 'अनुसूची',
-      });
-    });
-
-    if (prepared) {
-      matched.sort((a, b) => {
-        const diff =
-          scorePreparedLegalRowMatch(b, prepared, rowDafaMap.get(b)) -
-          scorePreparedLegalRowMatch(a, prepared, rowDafaMap.get(a));
-        return diff !== 0 ? diff : compareLegalRows(a, b);
-      });
+    if (!trimmedSearch) {
+      return folderRows.filter(matchesBaseFilters);
     }
 
-    return matched;
-  }, [folderRows, rowDafaMap, selectedSubfolder, selectedDoc, typeFilter, submittedSearchTerm]);
+    const { scored } = searchLegalRowsWithFallback(
+      folderRows,
+      trimmedSearch,
+      r => rowDafaMap.get(r),
+      {
+        allowAnusuchiOnDottedNumber: typeFilter === 'अनुसूची',
+        preFilter: matchesBaseFilters,
+        getPdfSummary: r =>
+          pdfSummaryLookup.byPath.get(r.pdf_path) ||
+          pdfSummaryLookup.byCanon.get(canonicalPdfKey(r.pdf_name || r.pdf_path)),
+      }
+    );
+
+    scored.sort((a, b) => {
+      const diff = b.score - a.score;
+      return diff !== 0 ? diff : compareLegalRows(a.row, b.row);
+    });
+    return scored.map(item => item.row);
+  }, [folderRows, rowDafaMap, pdfSummaryLookup, selectedSubfolder, selectedDoc, typeFilter, submittedSearchTerm]);
 
   React.useEffect(() => {
     setCurrentPage(1);
@@ -726,11 +733,14 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                   folderName={folderName}
                   themeColor={themeColor}
                   folderRows={folderRows}
+                  documents={folderDocs}
                   cachedDafaMap={cachedDafaMap}
+                  cachedPdfSummaries={cachedPdfSummaries}
                   onOpenModal={onOpenModal}
                   onOpenPdf={onOpenPdf}
                   onOpenMdSync={onOpenMdSync}
                   onOpenCompare={onOpenCompare}
+                  onSummarizePdf={onSummarizePdf}
                 />
               </div>
             </div>
@@ -962,10 +972,16 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                     themeColor={themeColor}
                     docRows={docRows}
                     cachedDafaMap={cachedDafaMap}
+                    pdfSummary={
+                      pdfSummaryLookup.byPath.get(doc.path) ||
+                      pdfSummaryLookup.byCanon.get(canonicalPdfKey(doc.filename || doc.path)) ||
+                      null
+                    }
                     onOpenPdf={onOpenPdf}
                     onOpenModal={onOpenModal}
                     onOpenMdSync={onOpenMdSync}
                     onOpenCompare={onOpenCompare}
+                    onSummarizePdf={onSummarizePdf}
                   />
                 </div>
 

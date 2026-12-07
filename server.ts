@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'url';
 
 // Lightweight zero-dependency .env loader (never overwrites existing runtime/AI Studio Secrets)
@@ -88,6 +89,175 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const port = 3000;
+
+// HTTP Brotli / Gzip response compression for JSON, JS, CSS, HTML, and SVG assets
+app.use((req, res, next) => {
+  if (req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  if (
+    req.path.startsWith('/api/pdf-proxy') ||
+    req.path.startsWith('/api/pdf-submissions/staging-file') ||
+    req.path.endsWith('.pdf')
+  ) {
+    return next();
+  }
+  const ae = String(req.headers['accept-encoding'] || '').toLowerCase();
+  const enc: 'br' | 'gzip' | null = /\bbr\b/.test(ae)
+    ? 'br'
+    : /\bgzip\b/.test(ae)
+    ? 'gzip'
+    : null;
+  if (!enc) return next();
+
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  const origWriteHead = res.writeHead.bind(res);
+
+  let decided = false;
+  let compStream: zlib.BrotliCompress | zlib.Gzip | null = null;
+  let ended = false;
+  let downstreamFull = false;
+  let pendingEndCb: (() => void) | undefined;
+
+  const shouldCompress = (explicitLen?: number): boolean => {
+    if (res.statusCode < 200 || res.statusCode === 204 || res.statusCode === 304) return false;
+    if (res.getHeader('content-encoding')) return false;
+    const cc = String(res.getHeader('cache-control') || '');
+    if (/no-transform/i.test(cc)) return false;
+    const ct = String(res.getHeader('content-type') || '');
+    if (
+      !/(?:text\/|application\/(?:json|javascript|xml|x-javascript|wasm)|image\/svg\+xml)/i.test(ct)
+    ) {
+      return false;
+    }
+    if (ct.includes('text/event-stream')) return false;
+    const headerLen = res.getHeader('content-length');
+    const len = explicitLen ?? (headerLen !== undefined ? Number(headerLen) : NaN);
+    if (!Number.isNaN(len) && len < 1024) return false;
+    return true;
+  };
+
+  const initCompression = (explicitLen?: number) => {
+    if (decided) return;
+    decided = true;
+    res.vary('Accept-Encoding');
+    if (!shouldCompress(explicitLen)) return;
+    res.removeHeader('Content-Length');
+    res.setHeader('Content-Encoding', enc);
+    compStream =
+      enc === 'br'
+        ? zlib.createBrotliCompress({
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 2 },
+          })
+        : zlib.createGzip({ level: 4 });
+
+    compStream.on('data', (chunk: Buffer) => {
+      if (origWrite(chunk) === false) {
+        downstreamFull = true;
+        compStream?.pause();
+      }
+    });
+    compStream.on('drain', () => {
+      if (!downstreamFull) {
+        res.emit('drain');
+      }
+    });
+    res.on('drain', () => {
+      if (downstreamFull) {
+        downstreamFull = false;
+        compStream?.resume();
+      }
+    });
+    compStream.on('end', () => {
+      ended = true;
+      if (pendingEndCb) {
+        const cb = pendingEndCb;
+        pendingEndCb = undefined;
+        origEnd(cb);
+      } else {
+        origEnd();
+      }
+    });
+    compStream.on('error', () => {
+      compStream = null;
+    });
+    res.on('close', () => {
+      compStream?.destroy();
+    });
+  };
+
+  res.writeHead = function (
+    statusCode: number,
+    statusMessageOrHeaders?: any,
+    maybeHeaders?: any
+  ) {
+    res.statusCode = statusCode;
+    const hdrs =
+      typeof statusMessageOrHeaders === 'object' && statusMessageOrHeaders !== null
+        ? statusMessageOrHeaders
+        : typeof maybeHeaders === 'object' && maybeHeaders !== null
+        ? maybeHeaders
+        : null;
+    if (hdrs) {
+      for (const [k, v] of Object.entries(hdrs)) {
+        if (v !== undefined) res.setHeader(k, v as any);
+      }
+    }
+    initCompression();
+    if (typeof statusMessageOrHeaders === 'string') {
+      return origWriteHead(statusCode, statusMessageOrHeaders);
+    }
+    return origWriteHead(statusCode);
+  } as any;
+
+  res.write = function (chunk: any, encoding?: any, cb?: any): boolean {
+    if (!decided) initCompression();
+    if (compStream) {
+      if (typeof encoding === 'function') {
+        return compStream.write(chunk, encoding);
+      }
+      return compStream.write(chunk, encoding, cb);
+    }
+    return origWrite(chunk, encoding, cb);
+  } as any;
+
+  res.end = function (chunk?: any, encoding?: any, cb?: any): any {
+    let data = chunk;
+    let encArg = encoding;
+    let cbArg = cb;
+    if (typeof data === 'function') {
+      cbArg = data;
+      data = undefined;
+      encArg = undefined;
+    } else if (typeof encArg === 'function') {
+      cbArg = encArg;
+      encArg = undefined;
+    }
+    if (!decided) {
+      const byteLen =
+        data !== undefined && data !== null
+          ? Buffer.isBuffer(data)
+            ? data.length
+            : Buffer.byteLength(String(data), encArg || 'utf8')
+          : 0;
+      initCompression(byteLen);
+    }
+    if (compStream && !ended) {
+      pendingEndCb = cbArg;
+      if (data !== undefined && data !== null) {
+        compStream.end(data, encArg);
+      } else {
+        compStream.end();
+      }
+      return res;
+    }
+    if (data !== undefined && data !== null) {
+      return origEnd(data, encArg, cbArg);
+    }
+    return origEnd(cbArg);
+  } as any;
+
+  next();
+});
 
 // Dedicated large JSON limit ONLY for authenticated PDF upload staging
 app.post('/api/pdf-submissions/upload', express.json({ limit: '38mb' }), async (req, res) => {
@@ -195,11 +365,11 @@ app.post('/api/gemini/validate-user-key', async (req, res) => {
   }
 });
 
-// 0c. Dual-Mode Smart Legal Search using User's Signed-In / Validated Gemini API Key
+// 0c. Dual-Mode Smart Legal Search using User's Signed-In / Validated Gemini API Key or Live External Web Fallback
 app.post('/api/gemini/smart-search', async (req, res) => {
   try {
     const body = req.body || {};
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const creds = await resolveUserGeminiCredentials(req, body, true);
     const result = await runSmartLegalSearchWithUserKey({
       query: String(body.query || ''),
       userApiKey: creds.userApiKey || '',
@@ -240,7 +410,8 @@ function sendGeminiErrorJson(res: express.Response, err: any, fallbackMessage: s
 
 async function resolveUserGeminiCredentials(
   req: express.Request,
-  body: Record<string, any> = {}
+  body: Record<string, any> = {},
+  allowPublicServerPool = false
 ): Promise<{
   userApiKey?: string;
   preferredModel?: string;
@@ -257,7 +428,7 @@ async function resolveUserGeminiCredentials(
       userApiKey: bodyKey,
       preferredModel: bodyModel,
       preferredVertexai: bodyVertex,
-      allowServerKey: false,
+      allowServerKey: allowPublicServerPool,
     };
   }
 
@@ -279,10 +450,10 @@ async function resolveUserGeminiCredentials(
           preferredModel: bodyModel || saved.preferredModel,
           preferredVertexai:
             bodyVertex !== undefined ? bodyVertex : saved.preferredVertexai,
-          allowServerKey: isPrivileged,
+          allowServerKey: isPrivileged || allowPublicServerPool,
         };
       }
-      if (!isPrivileged) {
+      if (!isPrivileged && !allowPublicServerPool) {
         throw new GeminiServiceError(
           403,
           'Owner को सर्भर Gemini Key सामान्य प्रयोगकर्ताका लागि प्रयोग हुँदैन। Google Sign-In बाट प्रयोगकर्ताको व्यक्तिगत Gemini API Key स्वतः प्राप्त गर्न नसकिने भएकाले AI जवाफ केवल अधिकृत (Owner/Admin) खाताबाट मात्र उपलब्ध छ।'
@@ -299,7 +470,7 @@ async function resolveUserGeminiCredentials(
   return {
     preferredModel: bodyModel,
     preferredVertexai: bodyVertex,
-    allowServerKey: false,
+    allowServerKey: allowPublicServerPool,
   };
 }
 
@@ -374,12 +545,12 @@ app.post('/api/_maintenance/repair-titles', async (req, res) => {
   }
 });
 
-// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (uses signed-in user's own Gemini API key)
+// 3b. Gemini Multi-Turn Legal Chatbot Endpoint (uses user key or public pool + live web fallback)
 app.post('/api/gemini/chat', async (req, res) => {
   try {
     const body = req.body || {};
     const { history, message, taskMode, enableSearch, activeContext } = body;
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const creds = await resolveUserGeminiCredentials(req, body, true);
     const result = await chatWithLegalAssistant({
       history: Array.isArray(history) ? history : [],
       message: String(message || ''),
@@ -397,12 +568,12 @@ app.post('/api/gemini/chat', async (req, res) => {
   }
 });
 
-// 3c. Gemini Google Search Grounding Endpoint (uses signed-in user's Google session)
+// 3c. Gemini Google Search Grounding Endpoint (supports live external web fallback)
 app.post('/api/gemini/search-grounding', async (req, res) => {
   try {
     const body = req.body || {};
     const { query, contextTitle } = body;
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const creds = await resolveUserGeminiCredentials(req, body, true);
     const result = await searchLegalUpdatesWithGrounding({
       query: String(query || ''),
       contextTitle: contextTitle ? String(contextTitle) : undefined,
@@ -421,7 +592,7 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
 app.post('/api/gemini/tts', async (req, res) => {
   try {
     const body = req.body || {};
-    const { text, style, language, voiceName, voiceStyle, ttsModel } = body;
+    const { text, style, language, ttsModel } = body;
     let ttsCreds = {
       userApiKey: body?.userApiKey ? String(body.userApiKey).trim() : undefined,
       preferredModel: body?.preferredModel ? String(body.preferredModel) : undefined,
@@ -435,33 +606,8 @@ app.post('/api/gemini/tts', async (req, res) => {
     } catch {
       // Fall back to server key for public TTS narration
     }
-    const allowedVoices = [
-      'Charon',
-      'Fenrir',
-      'Puck',
-      'Orus',
-      'Alnilam',
-      'Enceladus',
-      'Umbriel',
-      'Schedar',
-      'Sadaltager',
-      'Algenib',
-      'Achird',
-      'Iapetus',
-      'Rasalgethi',
-      'Zubenelgenubi',
-    ] as const;
-    type MaleVoice = (typeof allowedVoices)[number];
-    const safeVoice: MaleVoice = allowedVoices.includes(String(voiceName || '') as MaleVoice)
-      ? (voiceName as MaleVoice)
-      : 'Sadaltager';
-    const safeStyle =
-      voiceStyle === 'nepali_documentary' ||
-      voiceStyle === 'nepali_male' ||
-      voiceStyle === 'cinematic_venom' ||
-      voiceStyle === 'cinematic_hero'
-        ? voiceStyle
-        : 'nepali_documentary';
+    const safeVoice = 'Sadaltager' as const;
+    const safeStyle = 'nepali_documentary' as const;
     const safeTtsModel =
       ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
         ? ttsModel
@@ -1050,7 +1196,20 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   return next(err);
 });
 
-app.use(express.static(path.resolve(__dirname, 'public')));
+app.use(
+  express.static(path.resolve(__dirname, 'public'), {
+    etag: true,
+    lastModified: true,
+    maxAge: '10m',
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('.json')) {
+        res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+      } else if (filePath.endsWith('.pdf')) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      }
+    },
+  })
+);
 
 // Never serve SPA index.html (200 text/html) for missing /pdfs/* asset requests
 app.use('/pdfs', (_req, res) => {
@@ -1060,7 +1219,18 @@ app.use('/pdfs', (_req, res) => {
 let httpServer: ReturnType<typeof app.listen>;
 
 if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.resolve(__dirname, 'dist')));
+  app.use(
+    express.static(path.resolve(__dirname, 'dist'), {
+      etag: true,
+      lastModified: true,
+      maxAge: '1h',
+      setHeaders(res, filePath) {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    })
+  );
   app.get('*', (req, res) => {
     res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
   });

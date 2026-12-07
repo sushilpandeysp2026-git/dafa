@@ -43,7 +43,8 @@ async function readJsonBodySafe(req: any, maxBytes = 10 * 1024 * 1024): Promise<
 
 async function resolveUserGeminiCredentials(
   req: any,
-  body: Record<string, any> = {}
+  body: Record<string, any> = {},
+  allowPublicServerPool = false
 ): Promise<{
   userApiKey?: string;
   preferredModel?: string;
@@ -60,7 +61,7 @@ async function resolveUserGeminiCredentials(
       userApiKey: bodyKey,
       preferredModel: bodyModel,
       preferredVertexai: bodyVertex,
-      allowServerKey: false,
+      allowServerKey: allowPublicServerPool,
     };
   }
 
@@ -82,10 +83,10 @@ async function resolveUserGeminiCredentials(
           preferredModel: bodyModel || saved.preferredModel,
           preferredVertexai:
             bodyVertex !== undefined ? bodyVertex : saved.preferredVertexai,
-          allowServerKey: isPrivileged,
+          allowServerKey: isPrivileged || allowPublicServerPool,
         };
       }
-      if (!isPrivileged) {
+      if (!isPrivileged && !allowPublicServerPool) {
         throw new GeminiServiceError(
           403,
           'Owner को सर्भर Gemini Key सामान्य प्रयोगकर्ताका लागि प्रयोग हुँदैन। Google Sign-In बाट प्रयोगकर्ताको व्यक्तिगत Gemini API Key स्वतः प्राप्त गर्न नसकिने भएकाले AI जवाफ केवल अधिकृत (Owner/Admin) खाताबाट मात्र उपलब्ध छ।'
@@ -102,7 +103,7 @@ async function resolveUserGeminiCredentials(
   return {
     preferredModel: bodyModel,
     preferredVertexai: bodyVertex,
-    allowServerKey: false,
+    allowServerKey: allowPublicServerPool,
   };
 }
 
@@ -161,34 +162,9 @@ export default async function handler(req: any, res: any) {
         // Fall back to server key for public TTS narration
       }
 
-      const { text, style, language, voiceName, voiceStyle, ttsModel } = body;
-      const allowedVoices = [
-        'Charon',
-        'Fenrir',
-        'Puck',
-        'Orus',
-        'Alnilam',
-        'Enceladus',
-        'Umbriel',
-        'Schedar',
-        'Sadaltager',
-        'Algenib',
-        'Achird',
-        'Iapetus',
-        'Rasalgethi',
-        'Zubenelgenubi',
-      ] as const;
-      type MaleVoice = (typeof allowedVoices)[number];
-      const safeVoice: MaleVoice = allowedVoices.includes(String(voiceName || '') as MaleVoice)
-        ? (voiceName as MaleVoice)
-        : 'Sadaltager';
-      const safeStyle =
-        voiceStyle === 'nepali_documentary' ||
-        voiceStyle === 'nepali_male' ||
-        voiceStyle === 'cinematic_venom' ||
-        voiceStyle === 'cinematic_hero'
-          ? voiceStyle
-          : 'nepali_documentary';
+      const { text, style, language, ttsModel } = body;
+      const safeVoice = 'Sadaltager' as const;
+      const safeStyle = 'nepali_documentary' as const;
       const safeTtsModel =
         ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
           ? ttsModel
@@ -206,7 +182,9 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ success: true, audioBase64 });
     }
 
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const isPublicSearchAction =
+      action === 'smart-search' || action === 'search-grounding' || action === 'chat';
+    const creds = await resolveUserGeminiCredentials(req, body, isPublicSearchAction);
 
     if (action === 'transcribe') {
       const result = await transcribeAudioWithGemini(
@@ -224,34 +202,8 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === 'tts') {
-      const allowedVoices = [
-        'Charon',
-        'Fenrir',
-        'Puck',
-        'Orus',
-        'Alnilam',
-        'Enceladus',
-        'Umbriel',
-        'Schedar',
-        'Sadaltager',
-        'Algenib',
-        'Achird',
-        'Iapetus',
-        'Rasalgethi',
-        'Zubenelgenubi',
-      ] as const;
-      type MaleVoice = (typeof allowedVoices)[number];
-      const safeVoice: MaleVoice = allowedVoices.includes(String(body.voiceName || '') as MaleVoice)
-        ? (body.voiceName as MaleVoice)
-        : 'Sadaltager';
-      const vs = body.voiceStyle;
-      const safeStyle =
-        vs === 'nepali_documentary' ||
-        vs === 'nepali_male' ||
-        vs === 'cinematic_venom' ||
-        vs === 'cinematic_hero'
-          ? vs
-          : 'nepali_documentary';
+      const safeVoice = 'Sadaltager' as const;
+      const safeStyle = 'nepali_documentary' as const;
       const safeTtsModel =
         body.ttsModel === 'gemini-3.8-flash-tts' || body.ttsModel === 'gemini-3.8-flash-lite-tts'
           ? body.ttsModel

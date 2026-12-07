@@ -10,8 +10,9 @@ import {
   GitCompare,
   FileText,
   LogIn,
+  BookOpen,
 } from 'lucide-react';
-import type { LegalRow, StoredDafaSummaryRecord } from '../types';
+import type { LegalRow, StoredDafaSummaryRecord, StoredPdfSummaryRecord } from '../types';
 import type { ThemeColor } from './UnifiedFolderView';
 import {
   isAnusuchiRow,
@@ -24,22 +25,23 @@ import {
 import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import {
-  buildCanonicalDafaLookupIndex,
   findBestDafaRecordForRow,
+  getCachedCanonicalDafaLookupIndex,
 } from '../utils/summaryDocIds';
 import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
 import {
   buildRowSummarySearchText,
+  evaluatePreparedLegalRow,
   getMatchedSummaryDisplayText,
   hasSummaryMatch,
-  matchesPreparedLegalRow,
-  prepareLegalQuery,
-  scorePreparedLegalRowMatch,
+  LegalRowMatchMeta,
+  searchLegalRowsWithFallback,
+  searchPdfSummariesRanked,
   splitTextForHighlight,
 } from '../utils/legalSearch';
 import { toDevaDigits } from '../utils/summaryCoverage';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 
 interface DocumentCardQuickSearchProps {
   folderName: string;
@@ -48,10 +50,12 @@ interface DocumentCardQuickSearchProps {
   themeColor: ThemeColor;
   docRows: LegalRow[];
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
+  pdfSummary?: StoredPdfSummaryRecord | null;
   onOpenPdf: (path: string, page: string, highlightText?: string) => void;
   onOpenModal: (row: LegalRow, contextList?: LegalRow[]) => void;
   onOpenMdSync?: (filename: string, page?: string) => void;
   onOpenCompare?: (row: LegalRow) => void;
+  onSummarizePdf?: (path: string, page?: string) => void;
 }
 
 interface PdfSmartAiResult {
@@ -85,13 +89,15 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   themeColor,
   docRows,
   cachedDafaMap,
+  pdfSummary,
   onOpenPdf,
   onOpenModal,
   onOpenMdSync,
   onOpenCompare,
+  onSummarizePdf,
 }) => {
   const styles = MINI_THEME_STYLES[themeColor] || MINI_THEME_STYLES.indigo;
-  const { verifiedMeta, isSignedIn, signInWithGoogle } = useUserGeminiKeySession();
+  const { verifiedMeta, isSignedIn, userApiKey, signInWithGoogle } = useUserGeminiKeySession();
 
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -110,7 +116,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
   const rowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
     if (!cachedDafaMap) return m;
-    const canonicalIdx = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+    const canonicalIdx = getCachedCanonicalDafaLookupIndex(cachedDafaMap);
     for (const r of docRows) {
       const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
@@ -118,33 +124,33 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     return m;
   }, [docRows, cachedDafaMap]);
 
-  // Searches strictly inside THIS PDF's rows ONLY (runs on Enter / खोज्नुहोस् / Clear)
-  const matches = useMemo(() => {
+  // Searches strictly inside THIS PDF's rows + PDF सारांश ONLY (runs on Enter / खोज्नुहोस् / Clear)
+  const { matches, matchMetaByRow, pdfSummaryHit } = useMemo(() => {
     const trimmed = submittedQuery.trim();
-    if (!trimmed) return [] as LegalRow[];
+    if (!trimmed) {
+      return {
+        matches: [] as LegalRow[],
+        matchMetaByRow: new Map<LegalRow, LegalRowMatchMeta>(),
+        pdfSummaryHit: null as ReturnType<typeof searchPdfSummariesRanked>[number] | null,
+      };
+    }
 
-    const prepared = prepareLegalQuery(trimmed);
-    const runPass = (activePrepared: typeof prepared) => {
-      const scored: { row: LegalRow; score: number }[] = [];
-      for (const row of docRows) {
-        if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) continue;
-        if (kindFilter === 'dafa' && isAnusuchiRow(row)) continue;
-
-        const dafaRec = rowDafaMap.get(row);
-        if (
-          !matchesPreparedLegalRow(row, activePrepared, dafaRec, {
-            allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
-          })
-        ) {
-          continue;
-        }
-        const score = scorePreparedLegalRowMatch(row, activePrepared, dafaRec);
-        scored.push({ row, score });
-      }
-      return scored;
+    const preFilter = (row: LegalRow) => {
+      if (kindFilter === 'anusuchi' && !isAnusuchiRow(row) && !row.anusuchi_id) return false;
+      if (kindFilter === 'dafa' && isAnusuchiRow(row)) return false;
+      return true;
     };
 
-    let scored = runPass(prepared);
+    let { prepared, scored } = searchLegalRowsWithFallback(
+      docRows,
+      trimmed,
+      row => rowDafaMap.get(row),
+      {
+        allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+        preFilter,
+        pdfSummary,
+      }
+    );
 
     // Within a single PDF, if user typed e.g. "dafa 5" inside Constitution (धारा) or Rules (नियम),
     // gracefully fall back to matching number/topic inside this same PDF when strict kindHint yields 0.
@@ -155,24 +161,52 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
       prepared.parsed.kindHint !== 'अनुसूची' &&
       prepared.parsed.numberTokens.length > 0
     ) {
-      scored = runPass({
+      const relaxed = {
         ...prepared,
         kindHintNorm: '',
         parsed: { ...prepared.parsed, kindHint: null },
-      });
+      };
+      const relaxedHits: typeof scored = [];
+      for (const row of docRows) {
+        if (!preFilter(row)) continue;
+        const dafaRec = rowDafaMap.get(row);
+        const ev = evaluatePreparedLegalRow(row, relaxed, dafaRec, { pdfSummary });
+        if (!ev.matched) continue;
+        relaxedHits.push({ row, score: ev.score, matchMeta: ev.matchMeta });
+      }
+      scored = relaxedHits;
     }
 
     scored.sort(
       (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
     );
 
-    if (prepared.parsed.numberTokens.length > 0 && scored.length > 0) {
-      const topScore = scored[0].score;
-      return scored.filter(item => item.score >= topScore - 40).map(item => item.row);
+    const metaMap = new Map<LegalRow, LegalRowMatchMeta>();
+    for (const item of scored) {
+      metaMap.set(item.row, item.matchMeta);
     }
 
-    return scored.map(item => item.row);
-  }, [docRows, rowDafaMap, submittedQuery, kindFilter]);
+    const pdfSumHits =
+      pdfSummary && kindFilter === 'all'
+        ? searchPdfSummariesRanked([pdfSummary], undefined, trimmed)
+        : [];
+    const pdfSummaryHit = pdfSumHits[0] || null;
+
+    if (prepared.parsed.numberTokens.length > 0 && scored.length > 0) {
+      const topScore = scored[0].score;
+      return {
+        matches: scored.filter(item => item.score >= topScore - 40).map(item => item.row),
+        matchMetaByRow: metaMap,
+        pdfSummaryHit,
+      };
+    }
+
+    return {
+      matches: scored.map(item => item.row),
+      matchMetaByRow: metaMap,
+      pdfSummaryHit,
+    };
+  }, [docRows, rowDafaMap, pdfSummary, submittedQuery, kindFilter]);
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,20 +236,20 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     setLastAiSig(sig);
 
     try {
-      const prepared = prepareLegalQuery(activeQuery);
-      const localScored: { row: LegalRow; score: number }[] = [];
-      for (const r of docRows) {
-        if (kindFilter === 'anusuchi' && !isAnusuchiRow(r) && !r.anusuchi_id) continue;
-        if (kindFilter === 'dafa' && isAnusuchiRow(r)) continue;
-        const rec = rowDafaMap.get(r);
-        if (
-          matchesPreparedLegalRow(r, prepared, rec, {
-            allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
-          })
-        ) {
-          localScored.push({ row: r, score: scorePreparedLegalRowMatch(r, prepared, rec) });
+      const { scored: localScored } = searchLegalRowsWithFallback(
+        docRows,
+        activeQuery,
+        r => rowDafaMap.get(r),
+        {
+          allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
+          preFilter: r => {
+            if (kindFilter === 'anusuchi' && !isAnusuchiRow(r) && !r.anusuchi_id) return false;
+            if (kindFilter === 'dafa' && isAnusuchiRow(r)) return false;
+            return true;
+          },
+          pdfSummary,
         }
-      }
+      );
       localScored.sort((a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0));
       const candidates = localScored.slice(0, 4).map(({ row }) => {
         const dafaRec = rowDafaMap.get(row);
@@ -239,13 +273,15 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
         };
       });
 
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/smart-search', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           query: activeQuery,
           useGoogleSearch: false,
           candidates,
+          userApiKey: userApiKey || undefined,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
           scopeFolderName: folderName,
@@ -496,11 +532,49 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
             </div>
           </div>
 
-          {matches.length === 0 ? (
-            <div className="text-[10px] text-slate-500 py-1.5 px-1 text-center">
-              यस PDF भित्र मिल्दो दफा/शीर्षक भेटिएन।
+          {pdfSummaryHit && pdfSummaryHit.snippet && (
+            <div className="rounded border border-teal-200 bg-teal-50/50 p-1.5 space-y-1 text-[10px]">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-teal-100 text-teal-900 border border-teal-300">
+                    PDF सारांशमा भेटियो
+                  </span>
+                  {pdfSummaryHit.totalKeywordCount >= 2 && (
+                    <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
+                      {toDevaDigits(pdfSummaryHit.matchedKeywordCount)}/{toDevaDigits(pdfSummaryHit.totalKeywordCount)} शब्द
+                    </span>
+                  )}
+                </div>
+                {onSummarizePdf && (
+                  <button
+                    type="button"
+                    onClick={() => onSummarizePdf(pdfPath)}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-teal-700 text-white text-[9px] font-semibold cursor-pointer shrink-0"
+                  >
+                    <BookOpen className="w-2.5 h-2.5" />
+                    <span>सारांश</span>
+                  </button>
+                )}
+              </div>
+              <div className="text-slate-700 leading-snug bg-white rounded border border-teal-100 px-1.5 py-0.5">
+                {splitTextForHighlight(pdfSummaryHit.snippet, submittedQuery).map((part, pIdx) =>
+                  part.match ? (
+                    <mark key={pIdx} className="bg-amber-200/80 text-slate-950 rounded px-0.5">
+                      {part.text}
+                    </mark>
+                  ) : (
+                    <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                  )
+                )}
+              </div>
             </div>
-          ) : (
+          )}
+
+          {matches.length === 0 && !pdfSummaryHit ? (
+            <div className="text-[10px] text-slate-500 py-1.5 px-1 text-center">
+              यस PDF भित्र मिल्दो दफा/शीर्षक/सारांश भेटिएन।
+            </div>
+          ) : matches.length > 0 ? (
             <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
               {shownMatches.map((row, idx) => {
                 const isAnu = isAnusuchiRow(row);
@@ -525,6 +599,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                 const cleanSumText = buildRowSummarySearchText(dafaRec);
                 const displaySummary = getMatchedSummaryDisplayText(dafaRec, submittedQuery, 180);
                 const summaryMatched = Boolean(cleanSumText && hasSummaryMatch(submittedQuery, cleanSumText));
+                const matchMeta = matchMetaByRow.get(row);
 
                 return (
                   <div
@@ -550,12 +625,28 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                               )
                             )}
                           </span>
-                          {summaryMatched && (
-                            <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                              सारांश
+                          {matchMeta && matchMeta.totalKeywordCount >= 2 && (
+                            <span
+                              className={`px-1 py-0.2 rounded text-[9px] font-bold border shrink-0 ${
+                                matchMeta.matchedKeywordCount >= matchMeta.totalKeywordCount
+                                  ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                  : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                              }`}
+                            >
+                              {toDevaDigits(matchMeta.matchedKeywordCount)}/{toDevaDigits(matchMeta.totalKeywordCount)} शब्द
                             </span>
                           )}
-                          {hasCleanUpdafaSummary(dafaRec) && (
+                          {(matchMeta?.matchedIn.dafaSummary || (!matchMeta && summaryMatched)) && (
+                            <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                              दफा सारांश
+                            </span>
+                          )}
+                          {matchMeta?.matchedIn.updafaSummary && (
+                            <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-teal-100 text-teal-900 border border-teal-300 shrink-0">
+                              उपदफा सारांश
+                            </span>
+                          )}
+                          {hasCleanUpdafaSummary(dafaRec) && !matchMeta?.matchedIn.updafaSummary && (
                             <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-teal-50 text-teal-800 border border-teal-200 shrink-0">
                               उपदफा ✓
                             </span>
@@ -637,7 +728,7 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                 </button>
               )}
             </div>
-          )}
+          ) : null}
         </div>
       )}
     </div>

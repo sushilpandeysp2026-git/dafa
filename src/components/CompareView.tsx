@@ -49,7 +49,7 @@ import {
   scorePreparedLegalRowMatch,
 } from '../utils/legalSearch';
 import { safeFetchJson } from '../utils/safeFetchJson';
-import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import { PdfCanvasViewer, type PdfHighlightMatchInfo } from './PdfCanvasViewer';
 import { HighlightedPdfSummaryBar } from './HighlightedPdfSummaryBar';
 import { LegalDisclaimerNotice } from './LegalDisclaimerNotice';
@@ -182,6 +182,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
 
   const {
     isSignedIn,
+    userApiKey,
     verifiedMeta,
     signInWithGoogle,
   } = useUserGeminiKeySession();
@@ -594,13 +595,15 @@ ${rightPageState.text ? `मूल पृष्ठ अंश:\n${rightPageState.
 ३. अधिकार, समयसीमा वा दण्ड सजायमा प्रभाव
 ४. व्यावहारिक निष्कर्ष`;
 
+      const authHeaders = await getFirebaseAuthHeaders();
       const { ok, data } = await safeFetchJson('/api/gemini/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           message: prompt,
           taskMode: 'fast',
           enableSearch: false,
+          userApiKey: userApiKey || undefined,
           preferredModel: verifiedMeta.model,
           preferredVertexai: verifiedMeta.vertexai,
         }),
