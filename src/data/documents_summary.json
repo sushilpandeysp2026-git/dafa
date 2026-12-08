@@ -990,6 +990,36 @@
     }
   },
   {
+    "path": "pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
+    "folderId": "१०.",
+    "folderName": "१०. कानुनी संगालो",
+    "subfolderId": "१०.२.",
+    "subfolderName": "१०.२. भूमि शब्दकोश २०७७",
+    "filename": "भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
+    "size": 1634547,
+    "category": "कानूनी संगालो",
+    "totalSections": 0,
+    "totalSchedules": 0,
+    "totalRows": 0,
+    "baselineCoverage": {
+      "pdfReady": true,
+      "dafaReady": false,
+      "updafaReady": false,
+      "cleanDafas": 0,
+      "cleanUpdafas": 0,
+      "totalRows": 0,
+      "pendingDafas": 0,
+      "pendingUpdafas": 0,
+      "updafaScanStatus": "none",
+      "detectedUpdafas": 0,
+      "completedDetectedUpdafas": 0,
+      "pendingDetectedUpdafas": 0,
+      "sectionsWithUpdafas": 0,
+      "isComplete": false,
+      "isPartial": true
+    }
+  },
+  {
     "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०१-२०.pdf",
     "folderId": "११.",
     "folderName": "११. जोड्नु पर्ने कानुन",

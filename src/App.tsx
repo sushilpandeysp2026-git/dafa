@@ -119,7 +119,7 @@ import {
 import { computeSummaryCoverage, toDevaDigits } from './utils/summaryCoverage';
 import { useAppBackNavigation } from './utils/useAppBackNavigation';
 import { safeFetchJson } from './utils/safeFetchJson';
-import { signInWithGoogleUnified } from './utils/userGeminiKeySession';
+import { AUTH_ERROR_EVENT, signInWithGoogleUnified } from './utils/userGeminiKeySession';
 import {
   filterUnsyncedGithubDiffs,
   markGithubPdfSyncedInStorage,
@@ -219,7 +219,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '१०. कानुनी संगालो',
     shortLabel: '१०. कानुनी संगालो',
     themeColor: 'amber',
-    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू तथा १०.२.१., १०.२.३.–१०.२.७. (संगालो–५ तथा ७ देखि ११ सम्मका ६ स्वतन्त्र नापी निर्देशिका, डिजिटल SOP र हालसाविक परिपत्र संग्रह)।',
+    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू, १०.२. भूमि शब्दकोश (तेस्रो संशोधन २०७७) तथा १०.२.१., १०.२.३.–१०.२.७. (संगालो–५ तथा ७ देखि ११ सम्मका ६ स्वतन्त्र नापी निर्देशिका, डिजिटल SOP र हालसाविक परिपत्र संग्रह)।',
   },
   {
     id: 'folder-11',
@@ -918,6 +918,14 @@ export default function App() {
         void refreshSubmissionsAndApproved(user, authorized);
       }
     });
+    const onGlobalAuthError = (ev: Event) => {
+      if (!active) return;
+      const msg = String((ev as CustomEvent<string>).detail || '').trim();
+      if (msg) {
+        setAuthErrorMessage(msg);
+      }
+    };
+    window.addEventListener(AUTH_ERROR_EVENT, onGlobalAuthError);
     void getRedirectResult(auth)
       .catch((err: any) => {
         if (!active) return;
@@ -926,6 +934,10 @@ export default function App() {
         if (code === 'auth/unauthorized-domain') {
           setAuthErrorMessage(
             `यो डोमेन (${host}) Firebase Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
+          );
+        } else if (code === 'auth/network-request-failed') {
+          setAuthErrorMessage(
+            'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन (auth/network-request-failed)। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
           );
         } else if (code && code !== 'auth/popup-closed-by-user') {
           setAuthErrorMessage(
@@ -938,6 +950,7 @@ export default function App() {
     return () => {
       active = false;
       unsub();
+      window.removeEventListener(AUTH_ERROR_EVENT, onGlobalAuthError);
     };
   }, [refreshMasterStore]);
 
@@ -2605,11 +2618,13 @@ export default function App() {
             }}
             target={externalAiTarget}
             currentUser={currentUser}
+            documents={documents}
             allRows={allRows}
             cachedDafaSummaries={cachedDafaSummaries}
             updafaInventory={updafaInventory}
             onRowsSaved={handleExternalAiRowsSaved}
             onDafasSaved={handleDafasSaved}
+            onPdfSaved={handlePdfsSaved}
           />
         </Suspense>
       )}

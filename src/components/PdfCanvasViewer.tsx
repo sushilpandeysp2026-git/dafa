@@ -23,6 +23,14 @@ import type { OrdinanceSectionAmendment } from '../utils/ordinanceMatcher';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+const PDFJS_RESOURCE_OPTS = {
+  cMapUrl: '/pdfjs/cmaps/',
+  cMapPacked: true,
+  standardFontDataUrl: '/pdfjs/standard_fonts/',
+  wasmUrl: '/pdfjs/wasm/',
+  useSystemFonts: true,
+} as const;
+
 // Global coordinator: ensures strictly 1 PDF document is loaded in browser RAM at any time
 let currentActiveOwner: symbol | null = null;
 let currentActiveCleanup: (() => void) | null = null;
@@ -530,6 +538,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const probedQueryRef = useRef<string>('');
   const onHighlightMatchRef = useRef(onHighlightMatch);
   onHighlightMatchRef.current = onHighlightMatch;
+  const onNumPagesRef = useRef(onNumPages);
+  onNumPagesRef.current = onNumPages;
+  const onPageChangeRef = useRef(onPageChange);
+  onPageChangeRef.current = onPageChange;
 
   // Preserve user pan/scroll position — never snap back after lifting finger or zooming
   const userTouchedScrollRef = useRef<boolean>(false);
@@ -559,8 +571,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [renderingPage, setRenderingPage] = useState<boolean>(false);
   const [totalPages, setTotalPages] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit container width cleanly
-  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit portrait page cleanly
+  const [pcFitMode, setPcFitMode] = useState<'page' | 'width'>('page');
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [activePdfUrl, setActivePdfUrl] = useState<string>('');
   const [printingPage, setPrintingPage] = useState<boolean>(false);
@@ -615,16 +631,19 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     setInspectedAmendment(null);
   }, [pdfPath, page, highlightText]);
 
-  // Observe container width for crisp responsive portrait sizing
+  // Observe container width & height for crisp responsive portrait sizing (full page on PC, full width on mobile)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const updateWidth = () => {
+    const updateSize = () => {
       const w = el.clientWidth;
-      if (w > 0) setContainerWidth(w);
+      const h = el.clientHeight;
+      if (w > 0) {
+        setContainerSize(prev => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
     };
-    updateWidth();
-    const ro = new ResizeObserver(updateWidth);
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
     ro.observe(el);
     return () => ro.disconnect();
   }, [suspended, viewerMode]);
@@ -850,7 +869,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       setActivePdfUrl(sourceUrl);
       setTotalPages(doc.numPages);
       setLoadingDoc(false);
-      onNumPages?.(doc.numPages);
+      onNumPagesRef.current?.(doc.numPages);
     };
 
     // Pass 2 fallback: direct fetch -> ArrayBuffer -> pdfjs (bypasses proxy Range/206/stream glitches on mobile or shared proxies)
@@ -875,7 +894,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           destroyPendingTask();
           loadingTask = pdfjsLib.getDocument({
             data: new Uint8Array(buf),
-            useSystemFonts: true,
+            ...PDFJS_RESOURCE_OPTS,
           });
           const doc = await loadingTask.promise;
           onDocLoaded(doc, fallbackUrl);
@@ -910,7 +929,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         rangeChunkSize: 65536, // 64 KB byte-range chunks -> minimal browser & server RAM
         disableAutoFetch: true, // Fetch only active pages instead of preloading entire document
         disableStream: false,
-        useSystemFonts: true,
+        ...PDFJS_RESOURCE_OPTS,
       });
 
       loadingTask.promise
@@ -937,21 +956,26 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     if (!doc || !canvas || loadingDoc || suspended || viewerMode !== 'canvas') return;
 
     const safePage = Math.max(1, Math.min(doc.numPages || 1, page || 1));
-    if (safePage !== page && onPageChange) {
-      onPageChange(safePage);
-    }
-
-    if (renderTaskRef.current) {
-      try {
-        renderTaskRef.current.cancel();
-      } catch {
-        // ignore
-      }
-      renderTaskRef.current = null;
+    if (safePage !== page && onPageChangeRef.current) {
+      onPageChangeRef.current(safePage);
     }
 
     const mySeq = ++renderSeqRef.current;
     setRenderingPage(true);
+
+    if (renderTaskRef.current) {
+      const prevTask = renderTaskRef.current;
+      renderTaskRef.current = null;
+      try {
+        prevTask.cancel();
+      } catch {
+        // ignore
+      }
+      await prevTask.promise.catch(() => undefined);
+      if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) {
+        return;
+      }
+    }
 
     try {
       const pdfPage = await doc.getPage(safePage);
@@ -961,7 +985,8 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       }
 
       const containerElForSize = containerRef.current;
-      const rawContainerWidth = containerWidth || containerElForSize?.clientWidth || 340;
+      const rawContainerWidth = containerSize.width || containerElForSize?.clientWidth || 340;
+      const rawContainerHeight = containerSize.height || containerElForSize?.clientHeight || 0;
       const computedStyle =
         containerElForSize && typeof window !== 'undefined'
           ? window.getComputedStyle(containerElForSize)
@@ -971,14 +996,29 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         : compact
           ? 16
           : 24;
+      const padY = computedStyle
+        ? (parseFloat(computedStyle.paddingTop) || 0) + (parseFloat(computedStyle.paddingBottom) || 0)
+        : compact
+          ? 12
+          : 24;
       const baseViewport = pdfPage.getViewport({ scale: 1 });
-      const availWidth = Math.max(160, rawContainerWidth - padX - 6);
-      const fitScale = availWidth / baseViewport.width;
+      const availWidth = Math.max(160, rawContainerWidth - padX - 8);
+      const availHeight = rawContainerHeight > 0 ? Math.max(200, rawContainerHeight - padY - 8) : 0;
+      const isDesktopLandscape = availWidth >= 640 && availHeight >= 240 && availWidth > availHeight;
+      const widthFitScale = availWidth / baseViewport.width;
+      const pageFitScale = availHeight > 0 ? Math.min(widthFitScale, availHeight / baseViewport.height) : widthFitScale;
+      const fitScale = isDesktopLandscape && pcFitMode === 'page' ? pageFitScale : widthFitScale;
       const finalScale = Math.max(0.15, Math.min(3.8, fitScale * zoomScale));
 
-      // Cap devicePixelRatio at 2 to prevent huge canvas bitmap RAM allocation on high-DPI mobile screens
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Cap devicePixelRatio at 2 and canvas dimensions at 4096px to guarantee crisp rendering without GPU/RAM failures
+      const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
       const viewport = pdfPage.getViewport({ scale: finalScale });
+      const maxBitmapScale = Math.min(
+        rawDpr,
+        4096 / Math.max(1, viewport.width),
+        4096 / Math.max(1, viewport.height)
+      );
+      const dpr = Math.max(0.5, maxBitmapScale);
 
       const ctx = canvas.getContext('2d', { alpha: false });
       if (!ctx) {
@@ -987,10 +1027,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         return;
       }
 
-      canvas.width = Math.floor(viewport.width * dpr);
-      canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+      canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
+      canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+      canvas.style.width = `${Math.max(1, Math.floor(viewport.width))}px`;
+      canvas.style.height = `${Math.max(1, Math.floor(viewport.height))}px`;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = '#ffffff';
@@ -998,16 +1038,22 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
       const renderTask = pdfPage.render({
         canvas,
-        canvasContext: ctx,
         viewport,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
       });
       renderTaskRef.current = renderTask;
 
       await renderTask.promise;
+      if (renderTaskRef.current === renderTask) {
+        renderTaskRef.current = null;
+      }
       if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) {
         pdfPage.cleanup();
         return;
       }
+
+      // Restore logical CSS-pixel DPR transform before drawing highlight / ordinance overlays
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       // Highlight ONLY the single best matching header in RED deterministically + draw non-destructive ordinance strikethroughs
       let firstHighlightTop: number | null = null;
@@ -1142,7 +1188,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 didHighlightOnCanvas = true;
                 matchedLineRawText = bestLine.rawText;
               }
-            } else if (fullDevaCount >= 40 && onPageChange) {
+            } else if (fullDevaCount >= 40 && onPageChangeRef.current) {
               const probeKey = `${pdfPath}::${highlightText}`;
               if (probedQueryRef.current !== probeKey) {
                 probedQueryRef.current = probeKey;
@@ -1160,7 +1206,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                     const pVisual = buildVisualLines(ptc.items as any[], null, 1, parsedQuery);
                     const matchedLine = pickBestHeaderLine(pVisual, parsedQuery);
                     if (matchedLine && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
-                      onPageChange(candidate);
+                      onPageChangeRef.current?.(candidate);
                       break;
                     }
                   } finally {
@@ -1238,7 +1284,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       }
 
       pdfPage.cleanup();
-      void doc.cleanup().catch(() => undefined);
     } catch (err: any) {
       if (err?.name !== 'RenderingCancelledException' && !String(err?.message || '').includes('cancel')) {
         setErrorMsg(err?.message || 'पृष्ठ रेन्डर गर्न समस्या भयो।');
@@ -1248,7 +1293,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         setRenderingPage(false);
       }
     }
-  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerWidth, compact, zoomScale, highlightText, ordinanceAmendments, onPageChange]);
+  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, pcFitMode, highlightText, ordinanceAmendments]);
 
   useEffect(() => {
     onHighlightMatchRef.current?.({
@@ -1284,7 +1329,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             ctx.fillRect(0, 0, offscreen.width, offscreen.height);
             await pdfPage.render({
               canvas: offscreen,
-              canvasContext: ctx,
               viewport: printViewport,
             }).promise;
             dataUrl = offscreen.toDataURL('image/png');
@@ -1390,6 +1434,20 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
+              {containerSize.width >= 640 && containerSize.width > containerSize.height && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPcFitMode(m => (m === 'page' ? 'width' : 'page'));
+                    setZoomScale(1);
+                    userTouchedScrollRef.current = false;
+                  }}
+                  className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 border border-indigo-600/60 font-semibold cursor-pointer shrink-0"
+                  title="PC मा पूर्ण पोर्ट्रेट पृष्ठ वा चौडाइ फिट छान्नुहोस्"
+                >
+                  {pcFitMode === 'page' ? 'पूर्ण पृष्ठ' : 'चौडाइ फिट'}
+                </button>
+              )}
             </>
           )}
           {totalPages > 0 && (
