@@ -572,7 +572,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [totalPages, setTotalPages] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit portrait page cleanly
-  const [pcFitMode, setPcFitMode] = useState<'page' | 'width'>('page');
+  const [fitMode, setFitMode] = useState<'auto' | 'page' | 'width'>('auto');
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -621,6 +621,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
   useEffect(() => {
     setZoomScale(1);
+    setFitMode('auto');
   }, [pdfPath]);
 
   useEffect(() => {
@@ -1002,12 +1003,24 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           ? 12
           : 24;
       const baseViewport = pdfPage.getViewport({ scale: 1 });
+      const hasWordReplaceBar = ordinanceAmendments.some(a => a.actionType === 'word_replace');
+      const extraHeaderReserve = hasWordReplaceBar ? 30 : 0;
       const availWidth = Math.max(160, rawContainerWidth - padX - 8);
-      const availHeight = rawContainerHeight > 0 ? Math.max(200, rawContainerHeight - padY - 8) : 0;
-      const isDesktopLandscape = availWidth >= 640 && availHeight >= 240 && availWidth > availHeight;
+      const availHeight =
+        rawContainerHeight > 0
+          ? Math.max(120, rawContainerHeight - padY - 8 - extraHeaderReserve)
+          : 0;
+      const isWideViewport = availWidth >= 640;
+      const hasVoiceOrSectionHighlight = Boolean((highlightText || '').trim());
+      const effectiveFitMode: 'page' | 'width' =
+        fitMode === 'auto'
+          ? isWideViewport || hasVoiceOrSectionHighlight
+            ? 'page'
+            : 'width'
+          : fitMode;
       const widthFitScale = availWidth / baseViewport.width;
       const pageFitScale = availHeight > 0 ? Math.min(widthFitScale, availHeight / baseViewport.height) : widthFitScale;
-      const fitScale = isDesktopLandscape && pcFitMode === 'page' ? pageFitScale : widthFitScale;
+      const fitScale = effectiveFitMode === 'page' ? pageFitScale : widthFitScale;
       const finalScale = Math.max(0.15, Math.min(3.8, fitScale * zoomScale));
 
       // Cap devicePixelRatio at 2 and canvas dimensions at 4096px to guarantee crisp rendering without GPU/RAM failures
@@ -1254,11 +1267,14 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           });
         });
       } else if (containerEl && !userTouchedScrollRef.current) {
+        const overflowsVertically = containerEl.scrollHeight > containerEl.clientHeight + 6;
         const shouldAutoScrollHighlight =
-          firstHighlightTop !== null && autoScrolledKeyRef.current !== targetKey;
+          overflowsVertically &&
+          firstHighlightTop !== null &&
+          autoScrolledKeyRef.current !== targetKey;
         const targetScrollTop = shouldAutoScrollHighlight
           ? Math.max(0, firstHighlightTop! - containerEl.clientHeight * 0.25)
-          : null;
+          : 0;
         if (shouldAutoScrollHighlight) {
           autoScrolledKeyRef.current = targetKey;
         }
@@ -1268,7 +1284,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             0,
             Math.round((containerEl.scrollWidth - containerEl.clientWidth) / 2)
           );
-          if (targetScrollTop !== null) {
+          if (shouldAutoScrollHighlight) {
             containerEl.scrollTo({
               top: targetScrollTop,
               left: centeredLeft,
@@ -1276,6 +1292,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             });
           } else {
             containerEl.scrollLeft = centeredLeft;
+            if (!overflowsVertically) {
+              containerEl.scrollTop = 0;
+            }
           }
           window.setTimeout(() => {
             isProgrammaticScrollRef.current = false;
@@ -1293,7 +1312,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         setRenderingPage(false);
       }
     }
-  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, pcFitMode, highlightText, ordinanceAmendments]);
+  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, fitMode, highlightText, ordinanceAmendments]);
 
   useEffect(() => {
     onHighlightMatchRef.current?.({
@@ -1434,20 +1453,26 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
-              {containerSize.width >= 640 && containerSize.width > containerSize.height && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPcFitMode(m => (m === 'page' ? 'width' : 'page'));
-                    setZoomScale(1);
-                    userTouchedScrollRef.current = false;
-                  }}
-                  className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 border border-indigo-600/60 font-semibold cursor-pointer shrink-0"
-                  title="PC मा पूर्ण पोर्ट्रेट पृष्ठ वा चौडाइ फिट छान्नुहोस्"
-                >
-                  {pcFitMode === 'page' ? 'पूर्ण पृष्ठ' : 'चौडाइ फिट'}
-                </button>
-              )}
+              {(() => {
+                const isWide = containerSize.width >= 640;
+                const hasHighlight = Boolean((highlightText || '').trim());
+                const curMode: 'page' | 'width' =
+                  fitMode === 'auto' ? (isWide || hasHighlight ? 'page' : 'width') : fitMode;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFitMode(curMode === 'page' ? 'width' : 'page');
+                      setZoomScale(1);
+                      userTouchedScrollRef.current = false;
+                    }}
+                    className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 border border-indigo-600/60 font-semibold cursor-pointer shrink-0 text-[10px] sm:text-[11px]"
+                    title="पूर्ण पोर्ट्रेट पृष्ठ वा चौडाइ फिट छान्नुहोस्"
+                  >
+                    {curMode === 'page' ? 'पूर्ण पृष्ठ' : 'चौडाइ फिट'}
+                  </button>
+                );
+              })()}
             </>
           )}
           {totalPages > 0 && (
@@ -1562,7 +1587,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             } flex flex-col relative`}
           >
             {(loadingDoc || renderingPage) && !errorMsg && (
-              <div className="sticky top-1.5 left-0 right-0 mx-auto z-20 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700 text-[11px] sm:text-xs text-slate-200 shadow-lg mb-1.5 w-fit">
+              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700 text-[11px] sm:text-xs text-slate-200 shadow-lg w-fit">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                 <span>
                   {loadingDoc ? 'PDF कागजात लोड हुँदैछ...' : `पृष्ठ ${toDeva(page)} रेन्डर हुँदैछ...`}

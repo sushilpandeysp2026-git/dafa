@@ -80,6 +80,7 @@ import {
   GitHubRepoPdfDiffItem,
   ApprovedRepoDocumentEntry,
   ExternalAiModalTarget,
+  SabdakoshEntry,
 } from './types';
 import {
   canonicalDedupDocKey,
@@ -102,6 +103,7 @@ import {
   listCachedUpdafaInventory,
   migrateSummariesAndMetadataToTurso,
   triggerUpdafaInventoryScan,
+  fetchSabdakoshFromTursoOrStatic,
 } from './services/tursoSummaryStore';
 import {
   buildRowSummarySearchText,
@@ -476,6 +478,7 @@ export default function App() {
   const [rawFirestorePdfSummaries, setRawFirestorePdfSummaries] = useState<StoredPdfSummaryRecord[]>([]);
   const [rawFirestoreDafaSummaries, setRawFirestoreDafaSummaries] = useState<StoredDafaSummaryRecord[]>([]);
   const [updafaInventory, setUpdafaInventory] = useState<PdfUpdafaInventoryRecord[]>([]);
+  const [sabdakoshEntries, setSabdakoshEntries] = useState<SabdakoshEntry[]>([]);
   const [scanningUpdafaInventory, setScanningUpdafaInventory] = useState<boolean>(false);
   const [syncingToFirestore, setSyncingToFirestore] = useState<boolean>(false);
   const [recoveringFromFirestore, setRecoveringFromFirestore] = useState<boolean>(false);
@@ -548,9 +551,25 @@ export default function App() {
         setUpdafaInventory(inventory);
         return inventory;
       });
+      const sabdakoshPromise = fetchSabdakoshFromTursoOrStatic({
+        forceRefresh,
+        onBackgroundUpdate: updatedEntries => setSabdakoshEntries(updatedEntries),
+      }).then(res => {
+        setSabdakoshEntries(res.entries);
+        return res.entries;
+      });
 
-      const [pdfs, dafas] = await Promise.all([pdfPromise, dafaPromise, invPromise]);
-      return { pdfsCount: pdfs.length, dafasCount: dafas.length };
+      const [pdfs, dafas, _, sabdakosh] = await Promise.all([
+        pdfPromise,
+        dafaPromise,
+        invPromise,
+        sabdakoshPromise,
+      ]);
+      return {
+        pdfsCount: pdfs.length,
+        dafasCount: dafas.length,
+        sabdakoshCount: sabdakosh.length,
+      };
     } catch {
       // Gracefully ignore offline/initial transient read failures
       return null;
@@ -586,12 +605,12 @@ export default function App() {
   const handleRecoverFromFirestore = useCallback(async () => {
     if (recoveringFromFirestore) return;
     setRecoveringFromFirestore(true);
-    setFirestoreSyncStatus('Turso + GitHub बाट सबै PDF र दफा सारांश रिकभर हुँदैछ...');
+    setFirestoreSyncStatus('Turso + GitHub बाट सबै PDF, दफा र शब्दकोश सारांश रिकभर हुँदैछ...');
     try {
       const res = await refreshMasterStore(true);
       if (res) {
         setFirestoreSyncStatus(
-          `Turso + GitHub बाट ${toDevaDigits(res.pdfsCount)} PDF सारांश र ${toDevaDigits(res.dafasCount)} दफा सारांश सफलतापूर्वक रिकभर गरियो!`
+          `Turso + GitHub बाट ${toDevaDigits(res.pdfsCount)} PDF सारांश, ${toDevaDigits(res.dafasCount)} दफा सारांश र ${toDevaDigits(res.sabdakoshCount)} शब्दकोश शब्द सफलतापूर्वक रिकभर गरियो!`
         );
       } else {
         setFirestoreSyncStatus('Turso + GitHub बाट सारांश रिकभर गर्न सकिएन — कृपया एकछिन पछि पुन: प्रयास गर्नुहोस्।');
@@ -2083,6 +2102,7 @@ export default function App() {
           documents={documents}
           cachedDafaMap={cachedDafaMap}
           cachedPdfSummaries={cachedPdfSummaries}
+          sabdakoshEntries={sabdakoshEntries}
           onOpenModal={handleOpenModal}
           onOpenPdf={handleOpenPdf}
           onOpenMdSync={handleOpenInMdSync}
@@ -2270,6 +2290,7 @@ export default function App() {
             documents={documents}
             cachedDafaMap={cachedDafaMap}
             cachedPdfSummaries={cachedPdfSummaries}
+            sabdakoshEntries={sabdakoshEntries}
             docStatusByPath={summaryCoverage.docStatusByPath}
             folderStatus={
               summaryCoverage.folderStatusByName.get(activeFolderConfig.folderName) ||
@@ -2433,6 +2454,10 @@ export default function App() {
                   }}
                   onScanUpdafaInventory={handleScanUpdafaInventory}
                   scanningUpdafaInventory={scanningUpdafaInventory}
+                  sabdakoshEntries={sabdakoshEntries}
+                  onRefreshSabdakosh={async (force = true) => {
+                    await refreshMasterStore(force);
+                  }}
                 />
               </Suspense>
             )}

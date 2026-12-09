@@ -78,6 +78,7 @@ import saveSummaryApiHandler from './api/save-summary.js';
 import dailyBackupApiHandler from './api/daily-backup.js';
 import userGeminiKeyApiHandler from './api/user-gemini-key.js';
 import updafaInventoryApiHandler from './api/updafa-inventory.js';
+import sabdakoshApiHandler from './api/sabdakosh.js';
 import {
   getUserSavedGeminiKeySecret,
   verifyFirebaseTokenAndResolveRole,
@@ -1178,6 +1179,14 @@ app.post('/api/updafa-inventory/scan', async (req, res) => {
         : 500;
     return res.status(status).json({ success: false, error: msg });
   }
+});
+
+// 4g. Sabdakosh Dictionary Endpoints (Turso + JSON + GitHub Sync + External AI Extractor)
+app.all('/api/sabdakosh', async (req, res) => {
+  return sabdakoshApiHandler(req, res);
+});
+app.all('/api/sabdakosh/*', async (req, res) => {
+  return sabdakoshApiHandler(req, res);
 });
 
 // Ensure unmatched /api/* routes never fall back to HTML

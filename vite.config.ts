@@ -31,7 +31,7 @@ function copyRepoDataToPublicPlugin(): Plugin {
   const syncFiles = () => {
     const dataDir = path.resolve(__dirname, 'data');
     const publicDataDir = path.resolve(__dirname, 'public', 'data');
-    for (const fileName of ['summaries.json', 'pdfs.json', 'updafa_inventory.json']) {
+    for (const fileName of ['summaries.json', 'pdfs.json', 'updafa_inventory.json', 'sabdakosh.json']) {
       const src = path.join(dataDir, fileName);
       const dest = path.join(publicDataDir, fileName);
       try {
