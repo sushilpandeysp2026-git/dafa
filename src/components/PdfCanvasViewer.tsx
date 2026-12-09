@@ -1045,9 +1045,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       canvas.style.width = `${Math.max(1, Math.floor(viewport.width))}px`;
       canvas.style.height = `${Math.max(1, Math.floor(viewport.height))}px`;
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, viewport.width, viewport.height);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       const renderTask = pdfPage.render({
         canvas,
