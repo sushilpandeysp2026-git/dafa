@@ -2179,6 +2179,31 @@
       "createdAt": "2026-12-08T12:14:15.237Z",
       "updatedAt": "2026-12-08T12:14:15.237Z",
       "repoSynced": true
+    },
+    {
+      "path": "pdfs/१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf",
+      "folderId": "१०.",
+      "folderName": "१०. कानुनी संगालो",
+      "subfolderId": "१०.३.",
+      "subfolderName": "१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा",
+      "filename": "नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf",
+      "size": 15600000,
+      "category": "१०. कानुनी संगालो",
+      "totalSections": 10,
+      "totalSchedules": 1,
+      "totalRows": 11,
+      "description": "नेपाली बृहत् शब्दकोश - नेपाल प्रज्ञा-प्रतिष्ठान",
+      "amendmentLabel": "",
+      "issueDateBs": "",
+      "sourceUrl": "",
+      "submissionId": "",
+      "submissionType": "new_pdf",
+      "approvedAtIso": "",
+      "githubSha": "",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-09T03:30:35.174Z",
+      "updatedAt": "2026-12-09T03:30:35.174Z",
+      "repoSynced": true
     }
   ]
 }
