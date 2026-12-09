@@ -14,13 +14,18 @@ import {
   runSmartLegalSearchWithUserKey,
   validateUserGeminiKey,
 } from '../../src/services/geminiSmartSearchService.js';
+import {
+  analyzeUploadedDocumentForLaws,
+  generateStructuredLegalReport,
+  locatePdfHighlightInScannedPage,
+} from '../../src/services/geminiReportAnalyzerService.js';
 import { getGeminiPoolStatus } from '../../src/services/geminiKeyPool.js';
 import {
   getUserSavedGeminiKeySecret,
   verifyFirebaseTokenAndResolveRole,
 } from '../../src/services/tursoGitHubStore.js';
 
-async function readJsonBodySafe(req: any, maxBytes = 10 * 1024 * 1024): Promise<Record<string, any>> {
+async function readJsonBodySafe(req: any, maxBytes = 18 * 1024 * 1024): Promise<Record<string, any>> {
   if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
     return req.body as Record<string, any>;
   }
@@ -163,7 +168,7 @@ export default async function handler(req: any, res: any) {
       }
 
       const { text, style, language, ttsModel } = body;
-      const safeVoice = 'Sadaltager' as const;
+      const safeVoice = 'Charon' as const;
       const safeStyle = 'nepali_documentary' as const;
       const safeTtsModel =
         ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
@@ -183,7 +188,11 @@ export default async function handler(req: any, res: any) {
     }
 
     const isPublicSearchAction =
-      action === 'smart-search' || action === 'search-grounding' || action === 'chat';
+      action === 'smart-search' ||
+      action === 'search-grounding' ||
+      action === 'chat' ||
+      action === 'analyze-document' ||
+      action === 'generate-report';
     const creds = await resolveUserGeminiCredentials(req, body, isPublicSearchAction);
 
     if (action === 'transcribe') {
@@ -199,26 +208,6 @@ export default async function handler(req: any, res: any) {
         creds.allowServerKey
       );
       return res.status(200).json({ success: true, text: result.transcript, language: result.language });
-    }
-
-    if (action === 'tts') {
-      const safeVoice = 'Sadaltager' as const;
-      const safeStyle = 'nepali_documentary' as const;
-      const safeTtsModel =
-        body.ttsModel === 'gemini-3.8-flash-tts' || body.ttsModel === 'gemini-3.8-flash-lite-tts'
-          ? body.ttsModel
-          : undefined;
-      const audioBase64 = await generateSpeechTtsWithGemini(String(body.text || '').slice(0, 3200), {
-        language: body.language === 'ne' || body.language === 'en' ? body.language : undefined,
-        voiceName: safeVoice,
-        voiceStyle: safeStyle,
-        style: body.style ? String(body.style) : undefined,
-        ttsModel: safeTtsModel,
-        userApiKey: creds.userApiKey,
-        preferredVertexai: creds.preferredVertexai,
-        allowServerKey: true,
-      });
-      return res.status(200).json({ success: true, audioBase64 });
     }
 
     if (action === 'voice-command') {
@@ -309,6 +298,53 @@ export default async function handler(req: any, res: any) {
         }
       );
       return res.status(200).json({ success: true, results });
+    }
+
+    if (action === 'analyze-document') {
+      const result = await analyzeUploadedDocumentForLaws({
+        fileName: String(body.fileName || 'document'),
+        mimeType: String(body.mimeType || 'text/plain'),
+        fileBase64: body.fileBase64 ? String(body.fileBase64) : undefined,
+        pastedText: body.pastedText ? String(body.pastedText) : undefined,
+        question: body.question ? String(body.question) : undefined,
+        candidates: Array.isArray(body.candidates) ? body.candidates : [],
+        userApiKey: creds.userApiKey,
+        preferredModel: creds.preferredModel,
+        preferredVertexai: creds.preferredVertexai,
+        allowServerKey: creds.allowServerKey,
+      });
+      return res.status(200).json({ success: true, result });
+    }
+
+    if (action === 'generate-report') {
+      const report = await generateStructuredLegalReport({
+        topic: String(body.topic || ''),
+        templateType: body.templateType,
+        factsOrNotes: body.factsOrNotes ? String(body.factsOrNotes) : undefined,
+        officeOrAuthority: body.officeOrAuthority ? String(body.officeOrAuthority) : undefined,
+        useGoogleSearch: Boolean(body.useGoogleSearch),
+        candidates: Array.isArray(body.candidates) ? body.candidates : [],
+        userApiKey: creds.userApiKey,
+        preferredModel: creds.preferredModel,
+        preferredVertexai: creds.preferredVertexai,
+        allowServerKey: creds.allowServerKey,
+      });
+      return res.status(200).json({ success: true, report });
+    }
+
+    if (action === 'locate-highlight') {
+      const result = await locatePdfHighlightInScannedPage({
+        imageBase64: String(body.imageBase64 || ''),
+        mimeType: body.mimeType ? String(body.mimeType) : 'image/jpeg',
+        highlightText: String(body.highlightText || ''),
+        pdfName: body.pdfName ? String(body.pdfName) : undefined,
+        pageNumber: body.pageNumber ? Number(body.pageNumber) : undefined,
+        userApiKey: creds.userApiKey,
+        preferredModel: creds.preferredModel,
+        preferredVertexai: creds.preferredVertexai,
+        allowServerKey: creds.allowServerKey,
+      });
+      return res.status(200).json({ success: true, ...result });
     }
 
     if (action === 'folder11-research') {

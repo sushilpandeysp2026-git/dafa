@@ -24,6 +24,7 @@ import {
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
 } from '../utils/summaryDocIds';
+import { hydrateSabdakoshEntries } from '../utils/sabdakoshSearch';
 
 export interface ClientAuthRoleState {
   uid: string;
@@ -1765,6 +1766,23 @@ export async function triggerDailyBackupViaServer(): Promise<{
 // Sabdakosh Dictionary Client Store (Turso + GitHub Sync + IDB Cache)
 // ---------------------------------------------------------------------------
 
+const SABDAKOSH_STATIC_SIG_KEY = 'sabdakosh_static_sig_v2';
+
+function mergeSabdakoshWithTursoDelta(
+  baseEntries: SabdakoshEntry[],
+  tursoEntries: SabdakoshEntry[]
+): SabdakoshEntry[] {
+  if (!tursoEntries || tursoEntries.length === 0) return baseEntries;
+  const byId = new Map<string, SabdakoshEntry>();
+  for (const b of baseEntries) {
+    if (b?.id) byId.set(b.id, b);
+  }
+  for (const t of tursoEntries) {
+    if (t?.id) byId.set(t.id, t);
+  }
+  return hydrateSabdakoshEntries(Array.from(byId.values()));
+}
+
 async function fetchStaticSabdakoshSnapshot(): Promise<SabdakoshEntry[] | null> {
   if (typeof window === 'undefined') return null;
   try {
@@ -1776,11 +1794,18 @@ async function fetchStaticSabdakoshSnapshot(): Promise<SabdakoshEntry[] | null> 
     if (!ct.includes('application/json') && !ct.includes('text/plain')) return null;
     const json = (await staticRes.json()) as SabdakoshDataset;
     if (Array.isArray(json?.entries) && json.entries.length > 0) {
+      const hydrated = hydrateSabdakoshEntries(json.entries);
+      const sig = `${json.totalEntries || hydrated.length}:${json.updatedAt || ''}`;
+      try {
+        localStorage.setItem(SABDAKOSH_STATIC_SIG_KEY, sig);
+      } catch {
+        // ignore storage quota
+      }
       await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
-        records: json.entries,
+        records: hydrated,
         fetchedAt: Date.now(),
       }).catch(() => null);
-      return json.entries;
+      return hydrated;
     }
     return null;
   } catch {
@@ -1802,49 +1827,74 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
     IDB_SABDAKOSH_CACHE_KEY
   ).catch(() => null);
 
-  if (!options?.forceRefresh && cachedIdb?.records && cachedIdb.records.length > 0) {
+  let prevSig = '';
+  try {
+    prevSig = localStorage.getItem(SABDAKOSH_STATIC_SIG_KEY) || '';
+  } catch {
+    prevSig = '';
+  }
+
+  if (
+    !options?.forceRefresh &&
+    prevSig &&
+    cachedIdb?.records &&
+    cachedIdb.records.length >= 60000
+  ) {
+    const hydratedCached = hydrateSabdakoshEntries(cachedIdb.records);
     const isFresh = Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 10;
-    if (!isFresh) {
-      void (async () => {
+    void (async () => {
+      let currentBase = hydratedCached;
+      if (!isFresh) {
         const staticEntries = await fetchStaticSabdakoshSnapshot();
         if (staticEntries && staticEntries.length > 0) {
-          options?.onBackgroundUpdate?.(staticEntries);
+          currentBase = staticEntries;
+          if (staticEntries.length !== hydratedCached.length) {
+            options?.onBackgroundUpdate?.(staticEntries);
+          }
         }
-        const { ok, data } = await safeFetchJson('/api/sabdakosh');
-        if (ok && data?.success && Array.isArray(data.entries)) {
+        const { ok, data } = await safeFetchJson('/api/sabdakosh?tursoOnly=1');
+        if (ok && data?.success && Array.isArray(data.entries) && data.entries.length > 0) {
+          const merged = mergeSabdakoshWithTursoDelta(currentBase, data.entries);
           await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
-            records: data.entries,
+            records: merged,
             fetchedAt: Date.now(),
           }).catch(() => null);
-          options?.onBackgroundUpdate?.(data.entries);
+          options?.onBackgroundUpdate?.(merged);
         }
-      })();
-    }
+      }
+    })();
     return {
-      entries: cachedIdb.records,
+      entries: hydratedCached,
       source: 'github',
-      totalEntries: cachedIdb.records.length,
+      totalEntries: hydratedCached.length,
     };
   }
 
-  // 1. First fast paint from static JSON
+  // 1. First fast paint / full static snapshot from /data/sabdakosh.json
   const staticData = await fetchStaticSabdakoshSnapshot();
 
-  // 2. Fetch fresh from server / Turso
+  // 2. Fetch Turso delta (when static exists) or full fallback if static failed
   try {
-    const { ok, data } = await safeFetchJson('/api/sabdakosh');
+    const endpoint = staticData && staticData.length > 0 ? '/api/sabdakosh?tursoOnly=1' : '/api/sabdakosh';
+    const { ok, data } = await safeFetchJson(endpoint);
     if (ok && data?.success && Array.isArray(data.entries)) {
-      await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
-        records: data.entries,
-        fetchedAt: Date.now(),
-      }).catch(() => null);
-      return {
-        entries: data.entries,
-        source: data.source || 'turso',
-        totalEntries: Number(data.totalEntries || data.entries.length),
-        sourcePdfName: data.sourcePdfName,
-        sourcePdfPath: data.sourcePdfPath,
-      };
+      const finalEntries =
+        staticData && staticData.length > 0
+          ? mergeSabdakoshWithTursoDelta(staticData, data.entries)
+          : hydrateSabdakoshEntries(data.entries);
+      if (finalEntries.length > 0) {
+        await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
+          records: finalEntries,
+          fetchedAt: Date.now(),
+        }).catch(() => null);
+        return {
+          entries: finalEntries,
+          source: data.source || 'turso',
+          totalEntries: finalEntries.length,
+          sourcePdfName: data.sourcePdfName,
+          sourcePdfPath: data.sourcePdfPath,
+        };
+      }
     }
   } catch {
     // Fall back to static
@@ -1958,6 +2008,7 @@ export async function extractSabdakoshPdfPagesViaServer(params: {
   startPage?: number;
   endPage?: number;
   maxPages?: number;
+  outputFormat?: 'text' | 'json';
 }): Promise<{
   totalPages: number;
   extractedPages: Array<{ pageNumber: number; text: string }>;

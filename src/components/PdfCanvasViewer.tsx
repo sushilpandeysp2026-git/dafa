@@ -20,6 +20,19 @@ import { toGitHubRawUrl, getPdfCandidateUrls, toStaticPdfUrl } from '../utils/ur
 import { formatDualPageLabel } from '../utils/pdfPageMap';
 import { toDeva } from '../utils/markdownUtils';
 import type { OrdinanceSectionAmendment } from '../utils/ordinanceMatcher';
+import { safeFetchJson } from '../utils/safeFetchJson';
+import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import {
+  devaToAsciiDigits,
+  stripZeroWidth,
+  parseHighlightQuery,
+  buildVisualLines,
+  pickBestHeaderLine,
+  selectHeaderItemsOnLine,
+  isPreambleOrFootnoteLine,
+  type PositionedPdfItem,
+  type PdfVisualLine,
+} from '../utils/pdfHighlightMatcher';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -59,295 +72,6 @@ interface PdfCanvasViewerProps {
   onHighlightMatch?: (info: PdfHighlightMatchInfo) => void;
 }
 
-function devaToAsciiDigits(s: string): string {
-  return (s || '').replace(/[०-९]/g, d => String('०१२३४५६७८९'.indexOf(d)));
-}
-
-function stripZeroWidth(s: string): string {
-  return (s || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
-}
-
-function normalizeHighlightStr(s: string): string {
-  return devaToAsciiDigits(stripZeroWidth(s).normalize('NFC'))
-    .replace(/[()[\]{}.,।:;ः'"`\-–—/]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-}
-
-function softDevaNormalize(s: string): string {
-  return normalizeHighlightStr(s)
-    .replace(/ी/g, 'ि')
-    .replace(/ू/g, 'ु')
-    .replace(/[शष]/g, 'स')
-    .replace(/ँ/g, 'ं')
-    .replace(/व/g, 'ब');
-}
-
-interface ParsedHighlightQuery {
-  leadingId: string;
-  titleNorm: string;
-  softTitleNorm: string;
-  tokens: string[];
-  softTokens: string[];
-}
-
-function parseHighlightQuery(query: string): ParsedHighlightQuery {
-  const clean = devaToAsciiDigits(stripZeroWidth(query).normalize('NFC')).trim();
-  if (!clean) {
-    return { leadingId: '', titleNorm: '', softTitleNorm: '', tokens: [], softTokens: [] };
-  }
-
-  let leadingId = '';
-  const schM = clean.match(/अनुसूची[\s–-]*([0-9]+[क-ह]?)/);
-  if (schM) {
-    leadingId = `अनुसूची-${schM[1]}`;
-  } else {
-    const cleanedPrefix = clean.replace(/^(?:दफा|धारा|नियम|निर्देशन|बुँदा|महल)\s+/i, '');
-    const secM = cleanedPrefix.match(/^([0-9]+[क-ह]?(?:\([0-9क-ह]+\))?)\s*(?:\)|\.|:|ः|–|-)?/);
-    if (secM) leadingId = secM[1];
-  }
-
-  const titleOnly = clean
-    .replace(/^(?:अनुसूची[\s–-]*[0-9]+[क-ह]?\s*[:.\-–—]*\s*)+/, '')
-    .replace(
-      /^(?:(?:दफा|धारा|नियम|निर्देशन|बुँदा|महल)\s+)?[0-9]+[क-ह]?(?:\([0-9क-ह]+\))?\s*[.):ः–—-]*\s*/,
-      ''
-    )
-    .trim();
-
-  const titleNorm = normalizeHighlightStr(titleOnly);
-  const softTitleNorm = softDevaNormalize(titleOnly);
-  const stopWords = new Set([
-    'धारा', 'दफा', 'नियम', 'निर्देशन', 'बुँदा', 'महल', 'अनुसूची',
-    'को', 'का', 'की', 'र', 'तथा', 'वा', 'मा', 'सम्बन्धी', 'सम्बन्धि', 'गर्ने', 'हुने', 'लागि',
-  ]);
-  const tokens = titleNorm
-    .split(' ')
-    .filter(t => t.length >= 2 && !stopWords.has(t))
-    .slice(0, 8);
-  const softTokens = tokens.map(t => softDevaNormalize(t));
-
-  return { leadingId, titleNorm, softTitleNorm, tokens, softTokens };
-}
-
-function extractLineSectionId(rawLine: string): string {
-  const s = devaToAsciiDigits(stripZeroWidth(rawLine).normalize('NFC')).trim();
-  const schM = s.match(/^अनुसूची[\s–-]*([0-9]+[क-ह]?)/);
-  if (schM) return `अनुसूची-${schM[1]}`;
-
-  const labeledM = s.match(
-    /^(?:दफा|धारा|नियम|निर्देशन|बुँदा|महल)\s*([0-9]+[क-ह]?)(?:\s*\(([0-9क-ह]+)\))?(?:\s|[.:ः)–-]|$)/
-  );
-  if (labeledM) return labeledM[2] ? `${labeledM[1]}(${labeledM[2]})` : labeledM[1];
-
-  const secM = s.match(/^([0-9]+[क-ह]?)\s*(?:\(([0-9क-ह]+)\))?\s*[.):ः–-]/);
-  if (secM) return secM[2] ? `${secM[1]}(${secM[2]})` : secM[1];
-  return '';
-}
-
-interface PositionedPdfItem {
-  item: any;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  str: string;
-}
-
-interface PdfVisualLine {
-  y: number;
-  avgH: number;
-  items: PositionedPdfItem[];
-  rawText: string;
-  normText: string;
-  softText: string;
-  lineId: string;
-  score: number;
-}
-
-function buildVisualLines(
-  rawItems: any[],
-  viewportTransform: number[] | null,
-  finalScale: number,
-  parsed: ParsedHighlightQuery
-): PdfVisualLine[] {
-  const positioned: PositionedPdfItem[] = [];
-  for (const it of rawItems) {
-    if (typeof it?.str !== 'string' || !it.str.trim() || !Array.isArray(it.transform)) continue;
-    let x: number;
-    let y: number;
-    let h: number;
-    let w: number;
-    if (viewportTransform) {
-      const tx = pdfjsLib.Util.transform(viewportTransform, it.transform);
-      x = tx[4];
-      y = tx[5];
-      h = Math.max(10, Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 12);
-      w = Math.max(
-        10,
-        typeof it.width === 'number' && it.width > 0 ? it.width * finalScale : h * it.str.length * 0.5
-      );
-    } else {
-      x = it.transform[4];
-      y = -it.transform[5]; // invert PDF bottom-up Y to top-down order
-      h = Math.max(10, Math.hypot(it.transform[2], it.transform[3]) || Math.hypot(it.transform[0], it.transform[1]) || 12);
-      w = Math.max(10, typeof it.width === 'number' && it.width > 0 ? it.width : h * it.str.length * 0.5);
-    }
-    positioned.push({ item: it, x, y, w, h, str: it.str });
-  }
-
-  positioned.sort((a, b) => a.y - b.y || a.x - b.x);
-
-  const lines: { y: number; avgH: number; items: PositionedPdfItem[] }[] = [];
-  for (const p of positioned) {
-    const existing = lines.find(l => Math.abs(l.y - p.y) <= Math.max(6, l.avgH * 0.55));
-    if (existing) {
-      existing.items.push(p);
-      existing.y = (existing.y * (existing.items.length - 1) + p.y) / existing.items.length;
-    } else {
-      lines.push({ y: p.y, avgH: p.h, items: [p] });
-    }
-  }
-
-  const scoredLines: PdfVisualLine[] = [];
-  for (const line of lines) {
-    line.items.sort((a, b) => a.x - b.x);
-    const rawText = line.items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim();
-    if (
-      !rawText ||
-      rawText.includes('....') ||
-      rawText.includes('. . .') ||
-      rawText.includes('……') ||
-      /^www\.[a-z0-9.-]+/i.test(rawText) ||
-      /^[०-९0-9]+$/.test(rawText)
-    ) {
-      continue;
-    }
-
-    const normText = normalizeHighlightStr(rawText);
-    const softText = softDevaNormalize(rawText);
-    const lineId = extractLineSectionId(rawText);
-    let score = 0;
-
-    if (parsed.leadingId) {
-      const parsedBaseId = parsed.leadingId.split('(')[0];
-      const lineBaseId = lineId.split('(')[0];
-      if (lineId === parsed.leadingId) {
-        score += 120;
-      } else if (lineId && lineBaseId === parsedBaseId) {
-        score += 80;
-      } else if (lineId) {
-        score -= 200; // Strictly reject neighbor sections/headers with different numbers
-      }
-    }
-
-    if (parsed.titleNorm && parsed.titleNorm.length >= 3) {
-      if (normText.includes(parsed.titleNorm)) {
-        score += 95;
-      } else if (parsed.softTitleNorm && softText.includes(parsed.softTitleNorm)) {
-        score += 80;
-      }
-    }
-
-    let exactTokenHits = 0;
-    for (let ti = 0; ti < parsed.tokens.length; ti++) {
-      const tok = parsed.tokens[ti];
-      const softTok = parsed.softTokens[ti] || tok;
-      if (normText.includes(tok)) {
-        score += 30;
-        exactTokenHits++;
-      } else if (softText.includes(softTok)) {
-        score += 24;
-        exactTokenHits++;
-      } else if (tok.length >= 4 && softText.includes(softTok.slice(0, 3))) {
-        score += 10;
-      }
-    }
-    if (parsed.tokens.length > 0 && exactTokenHits === parsed.tokens.length) {
-      score += 35;
-    }
-
-    if (/[ः:]/.test(rawText)) {
-      score += 14;
-    }
-    // Penalize amendment date/title footnotes like "... २०८२।०१।०४" when a real clause heading is present
-    if (/२०[७८९][०-९]।\d{2}।\d{2}\s*$/.test(devaToAsciiDigits(rawText))) {
-      score -= 25;
-    }
-
-    scoredLines.push({
-      y: line.y,
-      avgH: line.avgH,
-      items: line.items,
-      rawText,
-      normText,
-      softText,
-      lineId,
-      score,
-    });
-  }
-
-  return scoredLines;
-}
-
-function pickBestHeaderLine(lines: PdfVisualLine[], parsed: ParsedHighlightQuery): PdfVisualLine | null {
-  if (lines.length === 0) return null;
-  let best: PdfVisualLine | null = null;
-  for (const line of lines) {
-    if (!best || line.score > best.score) {
-      best = line;
-    }
-  }
-  if (!best) return null;
-  const minThreshold = parsed.leadingId ? 70 : parsed.tokens.length <= 1 ? 24 : 45;
-  return best.score >= minThreshold ? best : null;
-}
-
-function selectHeaderItemsOnLine(line: PdfVisualLine, parsed: ParsedHighlightQuery): PositionedPdfItem[] {
-  const items = line.items;
-  if (items.length <= 2) return items;
-
-  // Locate where the heading ends (usually `ः` or `:`, or right before subclause `(१)` / `(क)`)
-  const maxScan = Math.min(items.length, Math.max(5, parsed.tokens.length + 5));
-  let endIdx = -1;
-  for (let i = 0; i < items.length; i++) {
-    const s = items[i].str.trim();
-    if (i > 0 && /^\([०-९0-9क-ह]+\)$/.test(s)) {
-      endIdx = i - 1;
-      break;
-    }
-    if (i < maxScan && /[ः:]\s*$/.test(s)) {
-      endIdx = i;
-      break;
-    }
-  }
-
-  if (endIdx >= 0) {
-    return items.slice(0, Math.max(1, endIdx + 1));
-  }
-
-  // Fallback for headers without `ः`/`:` — capture from start (if line starts with ID) up to last matched token item
-  let firstMatchIdx = line.lineId ? 0 : -1;
-  let lastMatchIdx = line.lineId ? 0 : -1;
-  for (let i = 0; i < items.length; i++) {
-    const itemNorm = normalizeHighlightStr(items[i].str);
-    if (!itemNorm) continue;
-    const matchesToken = parsed.tokens.some(
-      tok => itemNorm.includes(tok) || (tok.length >= 4 && itemNorm.includes(tok.slice(0, 3)))
-    );
-    if (matchesToken) {
-      if (firstMatchIdx === -1) firstMatchIdx = i;
-      lastMatchIdx = i;
-    }
-  }
-
-  if (firstMatchIdx >= 0 && lastMatchIdx >= firstMatchIdx) {
-    return items.slice(firstMatchIdx, lastMatchIdx + 1);
-  }
-  return items.slice(0, Math.min(items.length, 6));
-}
-
 interface PageAmendmentOverlay {
   amendment: OrdinanceSectionAmendment;
   topPx: number;
@@ -360,16 +84,6 @@ function normalizeSectionKeyAscii(s: string): string {
   return devaToAsciiDigits(stripZeroWidth(s).normalize('NFC'))
     .replace(/\s+/g, '')
     .trim();
-}
-
-function isPreambleOrFootnoteLine(rawLine: string): boolean {
-  const ascii = devaToAsciiDigits(stripZeroWidth(rawLine).normalize('NFC'));
-  if (/२०[१-९][०-९][।.\s/-]\d{1,2}[।.\s/-]\d{1,2}/.test(ascii)) return true;
-  if (/(?:संशोधन|संिोधन|प्रमाणीकरण|सुदृढीकरण|एकीकरण|सुधार)\s*(?:\([^)]+\))?\s*ऐन/.test(ascii)) {
-    return true;
-  }
-  if (/^(?:मिमत|मिति)\s*२०/.test(ascii.trim())) return true;
-  return false;
 }
 
 function extractVisualSectionCandidate(rawLine: string): {
@@ -516,6 +230,64 @@ function locateOrdinanceBlocksOnLines(
   return { strikeSpans, overlays };
 }
 
+function drawHighlightBoxes(
+  ctx: CanvasRenderingContext2D,
+  boxes: Array<{ x: number; y: number; w: number; h: number }>
+): number | null {
+  if (!boxes || boxes.length === 0) return null;
+  let firstTop: number | null = null;
+  ctx.save();
+  ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+  ctx.strokeStyle = 'rgba(220, 38, 38, 0.98)';
+  ctx.lineWidth = 2.5;
+  for (const box of boxes) {
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    // Bold left margin crimson bar for unmistakable direct dafa focus
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.98)';
+    ctx.fillRect(Math.max(0, box.x - 4), box.y, 4, box.h);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+    if (firstTop === null || box.y < firstTop) {
+      firstTop = box.y;
+    }
+  }
+  ctx.restore();
+  return firstTop;
+}
+
+function snapshotCanvasForLocate(sourceCanvas: HTMLCanvasElement): string | null {
+  if (!sourceCanvas || sourceCanvas.width <= 0 || sourceCanvas.height <= 0) return null;
+  const maxWidth = 960;
+  const ratio = sourceCanvas.width > maxWidth ? maxWidth / sourceCanvas.width : 1;
+  const w = Math.max(120, Math.round(sourceCanvas.width * ratio));
+  const h = Math.max(120, Math.round(sourceCanvas.height * ratio));
+  const snap = document.createElement('canvas');
+  snap.width = w;
+  snap.height = h;
+  const sCtx = snap.getContext('2d', { alpha: false });
+  if (!sCtx) return null;
+  sCtx.fillStyle = '#ffffff';
+  sCtx.fillRect(0, 0, w, h);
+  sCtx.drawImage(sourceCanvas, 0, 0, w, h);
+  const dataUrl = snap.toDataURL('image/jpeg', 0.82);
+  snap.width = 0;
+  snap.height = 0;
+  return dataUrl;
+}
+
+function box2dToCanvasBox(
+  box2d: [number, number, number, number],
+  logicalWidth: number,
+  logicalHeight: number
+): { x: number; y: number; w: number; h: number } {
+  const [ymin, xmin, ymax, xmax] = box2d;
+  const x = Math.max(0, (xmin / 1000) * logicalWidth - 4);
+  const y = Math.max(0, (ymin / 1000) * logicalHeight - 3);
+  const w = Math.max(28, ((xmax - xmin) / 1000) * logicalWidth + 8);
+  const h = Math.max(16, ((ymax - ymin) / 1000) * logicalHeight + 6);
+  return { x, y, w, h };
+}
+
 export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   pdfPath,
   page,
@@ -536,8 +308,37 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null);
   const renderSeqRef = useRef<number>(0);
   const probedQueryRef = useRef<string>('');
+  const pageRenderCacheRef = useRef<
+    Map<
+      number,
+      {
+        renderKey: string;
+        offscreenCanvas: HTMLCanvasElement;
+        width: number;
+        height: number;
+        finalScale: number;
+        dpr: number;
+        viewportTransform: number[];
+      }
+    >
+  >(new Map());
+  const pageTextCacheRef = useRef<
+    Map<number, { rawItems: any[]; styles: Record<string, any> }>
+  >(new Map());
+  const scannedHighlightCacheRef = useRef<
+    Map<
+      string,
+      {
+        found: boolean;
+        box2d?: [number, number, number, number];
+        matchedText?: string;
+      }
+    >
+  >(new Map());
+  const prewarmTimerRef = useRef<number | null>(null);
   const onHighlightMatchRef = useRef(onHighlightMatch);
   onHighlightMatchRef.current = onHighlightMatch;
+  const { userApiKey, verifiedMeta } = useUserGeminiKeySession();
   const onNumPagesRef = useRef(onNumPages);
   onNumPagesRef.current = onNumPages;
   const onPageChangeRef = useRef(onPageChange);
@@ -569,6 +370,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [viewerMode, setViewerMode] = useState<'canvas' | 'iframe'>('canvas');
   const [loadingDoc, setLoadingDoc] = useState<boolean>(true);
   const [renderingPage, setRenderingPage] = useState<boolean>(false);
+  const [locatingHighlight, setLocatingHighlight] = useState<boolean>(false);
   const [totalPages, setTotalPages] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit portrait page cleanly
@@ -632,7 +434,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     setInspectedAmendment(null);
   }, [pdfPath, page, highlightText]);
 
-  // Observe container width & height for crisp responsive portrait sizing (full page on PC, full width on mobile)
+  // Observe container width & height with mobile URL-bar jitter guard to prevent wasted full PDF re-renders
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -640,7 +442,15 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (w > 0) {
-        setContainerSize(prev => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+        setContainerSize(prev => {
+          if (prev.width === 0 || prev.height === 0) {
+            return { width: w, height: h };
+          }
+          if (Math.abs(prev.width - w) <= 2 && Math.abs(prev.height - h) <= 28) {
+            return prev;
+          }
+          return { width: w, height: h };
+        });
       }
     };
     updateSize();
@@ -819,6 +629,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
     const releaseMemory = () => {
       cancelled = true;
+      if (prewarmTimerRef.current !== null) {
+        window.clearTimeout(prewarmTimerRef.current);
+        prewarmTimerRef.current = null;
+      }
       if (fetchAbort) {
         try {
           fetchAbort.abort();
@@ -835,6 +649,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         }
         renderTaskRef.current = null;
       }
+      for (const cached of pageRenderCacheRef.current.values()) {
+        cached.offscreenCanvas.width = 0;
+        cached.offscreenCanvas.height = 0;
+      }
+      pageRenderCacheRef.current.clear();
+      pageTextCacheRef.current.clear();
       if (activeDoc) {
         const docToCleanup = activeDoc;
         activeDoc = null;
@@ -925,10 +745,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
       destroyPendingTask();
       const activeUrl = candidateUrls[idx];
+      const adaptiveChunkSize =
+        typeof window !== 'undefined' && window.innerWidth >= 640 ? 524288 : 262144;
       loadingTask = pdfjsLib.getDocument({
         url: activeUrl,
-        rangeChunkSize: 65536, // 64 KB byte-range chunks -> minimal browser & server RAM
-        disableAutoFetch: true, // Fetch only active pages instead of preloading entire document
+        rangeChunkSize: adaptiveChunkSize, // 256 KB mobile / 512 KB PC -> cuts roundtrips 4x-8x while streaming page 1 immediately
+        disableAutoFetch: false, // Pre-stream adjacent chunks quietly so next/prev page & probe jumps are instant
         disableStream: false,
         ...PDFJS_RESOURCE_OPTS,
       });
@@ -1005,31 +827,35 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       const baseViewport = pdfPage.getViewport({ scale: 1 });
       const hasWordReplaceBar = ordinanceAmendments.some(a => a.actionType === 'word_replace');
       const extraHeaderReserve = hasWordReplaceBar ? 30 : 0;
-      const availWidth = Math.max(160, rawContainerWidth - padX - 8);
+      const isPcScreen =
+        typeof window !== 'undefined' ? window.innerWidth >= 768 : rawContainerWidth >= 640;
+      const availWidth = Math.max(160, rawContainerWidth - padX - (isPcScreen ? 8 : 2));
       const availHeight =
         rawContainerHeight > 0
-          ? Math.max(120, rawContainerHeight - padY - 8 - extraHeaderReserve)
+          ? Math.max(120, rawContainerHeight - padY - (isPcScreen ? 8 : 2) - extraHeaderReserve)
           : 0;
-      const isWideViewport = availWidth >= 640;
-      const hasVoiceOrSectionHighlight = Boolean((highlightText || '').trim());
+      // Default to edge-to-edge 'width' fit on both PC (landscape) and Mobile (portrait) when not compact,
+      // eliminating giant empty side/top gaps while keeping full-page fit one click away.
       const effectiveFitMode: 'page' | 'width' =
         fitMode === 'auto'
-          ? isWideViewport || hasVoiceOrSectionHighlight
-            ? 'page'
-            : 'width'
+          ? !compact
+            ? 'width'
+            : 'page'
           : fitMode;
       const widthFitScale = availWidth / baseViewport.width;
       const pageFitScale = availHeight > 0 ? Math.min(widthFitScale, availHeight / baseViewport.height) : widthFitScale;
       const fitScale = effectiveFitMode === 'page' ? pageFitScale : widthFitScale;
       const finalScale = Math.max(0.15, Math.min(3.8, fitScale * zoomScale));
 
-      // Cap devicePixelRatio at 2 and canvas dimensions at 4096px to guarantee crisp rendering without GPU/RAM failures
-      const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isMobileViewport = !isPcScreen;
+      const mobileMaxDpr = zoomScale > 1.25 ? 1.85 : 1.5;
+      const rawDpr = Math.min(window.devicePixelRatio || 1, isMobileViewport ? mobileMaxDpr : 2);
+      const maxEdgePx = isMobileViewport ? 2600 : 3840;
       const viewport = pdfPage.getViewport({ scale: finalScale });
       const maxBitmapScale = Math.min(
         rawDpr,
-        4096 / Math.max(1, viewport.width),
-        4096 / Math.max(1, viewport.height)
+        maxEdgePx / Math.max(1, viewport.width),
+        maxEdgePx / Math.max(1, viewport.height)
       );
       const dpr = Math.max(0.5, maxBitmapScale);
 
@@ -1040,29 +866,76 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         return;
       }
 
-      canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
-      canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+      const targetW = Math.max(1, Math.floor(viewport.width * dpr));
+      const targetH = Math.max(1, Math.floor(viewport.height * dpr));
+      const renderKey = `${finalScale.toFixed(3)}_${dpr.toFixed(2)}_${targetW}x${targetH}`;
+
+      canvas.width = targetW;
+      canvas.height = targetH;
       canvas.style.width = `${Math.max(1, Math.floor(viewport.width))}px`;
       canvas.style.height = `${Math.max(1, Math.floor(viewport.height))}px`;
 
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const cachedPageBitmap = pageRenderCacheRef.current.get(safePage);
+      if (cachedPageBitmap && cachedPageBitmap.renderKey === renderKey) {
+        // Fast blit (< 2ms): reuse already rasterized clean page bitmap when highlight/scroll changes
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(cachedPageBitmap.offscreenCanvas, 0, 0);
+      } else {
+        const offscreenCanvas = document.createElement('canvas');
+        offscreenCanvas.width = targetW;
+        offscreenCanvas.height = targetH;
+        const offCtx = offscreenCanvas.getContext('2d', { alpha: false });
+        if (!offCtx) {
+          pdfPage.cleanup();
+          if (mySeq === renderSeqRef.current) setRenderingPage(false);
+          return;
+        }
+        offCtx.setTransform(1, 0, 0, 1, 0, 0);
+        offCtx.fillStyle = '#ffffff';
+        offCtx.fillRect(0, 0, targetW, targetH);
 
-      const renderTask = pdfPage.render({
-        canvas,
-        viewport,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-      });
-      renderTaskRef.current = renderTask;
+        const renderTask = pdfPage.render({
+          canvas: offscreenCanvas,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        });
+        renderTaskRef.current = renderTask;
 
-      await renderTask.promise;
-      if (renderTaskRef.current === renderTask) {
-        renderTaskRef.current = null;
-      }
-      if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) {
-        pdfPage.cleanup();
-        return;
+        await renderTask.promise;
+        if (renderTaskRef.current === renderTask) {
+          renderTaskRef.current = null;
+        }
+        if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) {
+          offscreenCanvas.width = 0;
+          offscreenCanvas.height = 0;
+          pdfPage.cleanup();
+          return;
+        }
+
+        // Maintain bounded 3-page LRU cache of crisp clean bitmaps
+        pageRenderCacheRef.current.delete(safePage);
+        pageRenderCacheRef.current.set(safePage, {
+          renderKey,
+          offscreenCanvas,
+          width: targetW,
+          height: targetH,
+          finalScale,
+          dpr,
+          viewportTransform: viewport.transform,
+        });
+        while (pageRenderCacheRef.current.size > 3) {
+          const oldestKey = pageRenderCacheRef.current.keys().next().value;
+          if (oldestKey === undefined) break;
+          const oldestVal = pageRenderCacheRef.current.get(oldestKey);
+          if (oldestVal) {
+            oldestVal.offscreenCanvas.width = 0;
+            oldestVal.offscreenCanvas.height = 0;
+          }
+          pageRenderCacheRef.current.delete(oldestKey);
+        }
+
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(offscreenCanvas, 0, 0);
       }
 
       // Restore logical CSS-pixel DPR transform before drawing highlight / ordinance overlays
@@ -1072,7 +945,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       let firstHighlightTop: number | null = null;
       const parsedQuery = highlightText
         ? parseHighlightQuery(highlightText)
-        : { leadingId: '', titleNorm: '', softTitleNorm: '', tokens: [], softTokens: [] };
+        : parseHighlightQuery('');
       const hasQuery = Boolean(parsedQuery.leadingId || parsedQuery.tokens.length > 0);
       const hasOrdinances = Array.isArray(ordinanceAmendments) && ordinanceAmendments.length > 0;
       let didHighlightOnCanvas = false;
@@ -1082,19 +955,32 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
       if ((hasQuery || hasOrdinances) && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
         try {
-          const textContent = await pdfPage.getTextContent();
-          if (mySeq !== renderSeqRef.current) {
-            pdfPage.cleanup();
-            return;
+          let cachedText = pageTextCacheRef.current.get(safePage);
+          if (!cachedText) {
+            const textContent = await pdfPage.getTextContent();
+            if (mySeq !== renderSeqRef.current) {
+              pdfPage.cleanup();
+              return;
+            }
+            cachedText = {
+              rawItems: textContent.items as any[],
+              styles: (textContent.styles || {}) as Record<string, any>,
+            };
+            pageTextCacheRef.current.set(safePage, cachedText);
           }
-          const rawItems = textContent.items as any[];
-          const fullDevaCount = (rawItems.map(it => it?.str || '').join('').match(/[\u0900-\u097F]/g) || []).length;
-          isScannedPage = fullDevaCount < 20;
-          const visualLines = buildVisualLines(rawItems, viewport.transform, finalScale, parsedQuery);
+          const { rawItems, styles } = cachedText;
+          const { visualLines, devaCharCount, tocDotCount } = buildVisualLines(
+            rawItems,
+            viewport.transform,
+            finalScale,
+            parsedQuery,
+            styles,
+            pdfjsLib.Util.transform
+          );
+          isScannedPage = devaCharCount < 20;
 
-          // 1. Non-destructive red strikethroughs for ordinance-amended sections (skip TOC / legacy non-Unicode pages)
+          // 1. Non-destructive red strikethroughs for ordinance-amended sections (skip TOC / scanned image pages)
           if (hasOrdinances && !isScannedPage && ctx) {
-            const tocDotCount = rawItems.filter(it => /\.\.\.\.|……/.test(it?.str || '')).length;
             if (tocDotCount < 4) {
               const located = locateOrdinanceBlocksOnLines(
                 visualLines,
@@ -1134,7 +1020,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             }
           }
 
-          // 2. Red box highlight for the clicked Title / Dafa (preserved as requested)
+          // 2. Strict Red box highlight for the clicked Title / Dafa (supports Unicode + Preeti PDFs)
           if (hasQuery) {
             const bestLine = pickBestHeaderLine(visualLines, parsedQuery);
 
@@ -1182,49 +1068,145 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               }
 
               if (boxesToDraw.length > 0 && ctx) {
-                ctx.save();
-                ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
-                ctx.strokeStyle = 'rgba(220, 38, 38, 0.98)';
-                ctx.lineWidth = 2.5;
-                for (const box of boxesToDraw) {
-                  ctx.fillRect(box.x, box.y, box.w, box.h);
-                  ctx.strokeRect(box.x, box.y, box.w, box.h);
-                  // Bold left margin crimson bar for unmistakable direct dafa focus
-                  ctx.fillStyle = 'rgba(220, 38, 38, 0.98)';
-                  ctx.fillRect(Math.max(0, box.x - 4), box.y, 4, box.h);
-                  ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
-                  if (firstHighlightTop === null || box.y < firstHighlightTop) {
-                    firstHighlightTop = box.y;
-                  }
-                }
-                ctx.restore();
+                firstHighlightTop = drawHighlightBoxes(ctx, boxesToDraw);
                 didHighlightOnCanvas = true;
                 matchedLineRawText = bestLine.rawText;
               }
-            } else if (fullDevaCount >= 40 && onPageChangeRef.current) {
+            } else if (devaCharCount >= 40 && onPageChangeRef.current) {
               const probeKey = `${pdfPath}::${highlightText}`;
               if (probedQueryRef.current !== probeKey) {
                 probedQueryRef.current = probeKey;
-                const offsets = [
-                  1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10, -10, 12, -12,
-                ];
+                const offsets: number[] = [];
+                for (let d = 1; d <= 20; d++) {
+                  offsets.push(d, -d);
+                }
                 const minNonToc = safePage >= 6 ? 3 : 1;
                 for (const delta of offsets) {
                   const candidate = safePage + delta;
                   if (candidate < minNonToc || candidate > doc.numPages) continue;
                   if (mySeq !== renderSeqRef.current || pdfDocRef.current !== doc) break;
-                  const probePage = await doc.getPage(candidate);
-                  try {
-                    const ptc = await probePage.getTextContent();
-                    const pVisual = buildVisualLines(ptc.items as any[], null, 1, parsedQuery);
-                    const matchedLine = pickBestHeaderLine(pVisual, parsedQuery);
-                    if (matchedLine && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
-                      onPageChangeRef.current?.(candidate);
-                      break;
+                  let ptcData = pageTextCacheRef.current.get(candidate);
+                  if (!ptcData) {
+                    const probePage = await doc.getPage(candidate);
+                    try {
+                      const ptc = await probePage.getTextContent();
+                      ptcData = {
+                        rawItems: ptc.items as any[],
+                        styles: (ptc.styles || {}) as Record<string, any>,
+                      };
+                      pageTextCacheRef.current.set(candidate, ptcData);
+                    } finally {
+                      probePage.cleanup();
                     }
-                  } finally {
-                    probePage.cleanup();
                   }
+                  const { visualLines: pVisual, tocDotCount: pTocDots } = buildVisualLines(
+                    ptcData.rawItems,
+                    null,
+                    1,
+                    parsedQuery,
+                    ptcData.styles
+                  );
+                  if (pTocDots >= 4) continue;
+                  const matchedLine = pickBestHeaderLine(pVisual, parsedQuery);
+                  if (matchedLine && mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
+                    onPageChangeRef.current?.(candidate);
+                    break;
+                  }
+                }
+              }
+            }
+
+            // 3. Scanned Image / Zero-Text PDF Highlighting via fast Gemini Vision (with per-page cache)
+            if (!didHighlightOnCanvas && (rawItems.length === 0 || isScannedPage)) {
+              const scanKey = `${pdfPath}::${safePage}::${highlightText || ''}`;
+              const cachedScan = scannedHighlightCacheRef.current.get(scanKey);
+              if (cachedScan) {
+                if (cachedScan.found && cachedScan.box2d && ctx) {
+                  const scanBox = box2dToCanvasBox(cachedScan.box2d, viewport.width, viewport.height);
+                  firstHighlightTop = drawHighlightBoxes(ctx, [scanBox]);
+                  didHighlightOnCanvas = true;
+                  matchedLineRawText = cachedScan.matchedText || highlightText || '';
+                }
+              } else {
+                const cleanBmp = pageRenderCacheRef.current.get(safePage)?.offscreenCanvas;
+                const snapDataUrl = cleanBmp ? snapshotCanvasForLocate(cleanBmp) : null;
+                if (snapDataUrl) {
+                  setLocatingHighlight(true);
+                  void (async () => {
+                    try {
+                      const authHeaders = await getFirebaseAuthHeaders();
+                      const { ok, data } = await safeFetchJson('/api/gemini/locate-highlight', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...authHeaders },
+                        body: JSON.stringify({
+                          imageBase64: snapDataUrl,
+                          mimeType: 'image/jpeg',
+                          highlightText: highlightText || '',
+                          pdfName: title || pdfPath,
+                          pageNumber: safePage,
+                          userApiKey: userApiKey || undefined,
+                          preferredModel: verifiedMeta.model,
+                          preferredVertexai: verifiedMeta.vertexai,
+                        }),
+                      });
+                      const found = Boolean(ok && data?.success && data?.found && Array.isArray(data?.box2d) && data.box2d.length === 4);
+                      const cachedResult = found
+                        ? {
+                            found: true,
+                            box2d: data.box2d as [number, number, number, number],
+                            matchedText: String(data.matchedText || highlightText || '').trim(),
+                          }
+                        : { found: false };
+                      scannedHighlightCacheRef.current.set(scanKey, cachedResult);
+
+                      if (
+                        cachedResult.found &&
+                        cachedResult.box2d &&
+                        mySeq === renderSeqRef.current &&
+                        pdfDocRef.current === doc &&
+                        canvasRef.current
+                      ) {
+                        const liveBmp = pageRenderCacheRef.current.get(safePage);
+                        const liveCtx = canvasRef.current.getContext('2d', { alpha: false });
+                        if (liveBmp && liveCtx) {
+                          liveCtx.setTransform(1, 0, 0, 1, 0, 0);
+                          liveCtx.drawImage(liveBmp.offscreenCanvas, 0, 0);
+                          liveCtx.setTransform(liveBmp.dpr, 0, 0, liveBmp.dpr, 0, 0);
+                          const logicalW = liveBmp.width / liveBmp.dpr;
+                          const logicalH = liveBmp.height / liveBmp.dpr;
+                          const scanBox = box2dToCanvasBox(cachedResult.box2d, logicalW, logicalH);
+                          const topPx = drawHighlightBoxes(liveCtx, [scanBox]);
+
+                          const contEl = containerRef.current;
+                          if (contEl && topPx !== null && !userTouchedScrollRef.current) {
+                            const overflowsV = contEl.scrollHeight > contEl.clientHeight + 6;
+                            if (overflowsV) {
+                              autoScrolledKeyRef.current = `${pdfPath}::${safePage}::${highlightText || ''}`;
+                              contEl.scrollTo({
+                                top: Math.max(0, topPx - contEl.clientHeight * 0.25),
+                                behavior: 'smooth',
+                              });
+                            }
+                          }
+
+                          onHighlightMatchRef.current?.({
+                            matched: true,
+                            isScannedPage: true,
+                            pdfPath,
+                            page: safePage,
+                            highlightText: highlightText || '',
+                            matchedLineText: cachedResult.matchedText,
+                          });
+                        }
+                      }
+                    } catch {
+                      // Non-fatal fallback
+                    } finally {
+                      if (mySeq === renderSeqRef.current) {
+                        setLocatingHighlight(false);
+                      }
+                    }
+                  })();
                 }
               }
             }
@@ -1303,6 +1285,38 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       }
 
       pdfPage.cleanup();
+
+      // Idle adjacent-page pre-warm (page + 1, page - 1) so next/prev page turns feel instant on mobile & PC
+      if (mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
+        if (prewarmTimerRef.current !== null) {
+          window.clearTimeout(prewarmTimerRef.current);
+        }
+        prewarmTimerRef.current = window.setTimeout(() => {
+          prewarmTimerRef.current = null;
+          if (pdfDocRef.current !== doc) return;
+          const neighbors = [safePage + 1, safePage - 1].filter(
+            p => p >= 1 && p <= (doc.numPages || 1)
+          );
+          for (const np of neighbors) {
+            if (pageTextCacheRef.current.has(np)) continue;
+            void doc
+              .getPage(np)
+              .then(async adjPage => {
+                try {
+                  if (pdfDocRef.current !== doc) return;
+                  const tc = await adjPage.getTextContent();
+                  pageTextCacheRef.current.set(np, {
+                    rawItems: tc.items as any[],
+                    styles: (tc.styles || {}) as Record<string, any>,
+                  });
+                } finally {
+                  adjPage.cleanup();
+                }
+              })
+              .catch(() => undefined);
+          }
+        }, 120);
+      }
     } catch (err: any) {
       if (err?.name !== 'RenderingCancelledException' && !String(err?.message || '').includes('cancel')) {
         setErrorMsg(err?.message || 'पृष्ठ रेन्डर गर्न समस्या भयो।');
@@ -1312,9 +1326,10 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         setRenderingPage(false);
       }
     }
-  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, fitMode, highlightText, ordinanceAmendments]);
+  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, fitMode, highlightText, ordinanceAmendments, title, userApiKey, verifiedMeta.model, verifiedMeta.vertexai]);
 
   useEffect(() => {
+    setLocatingHighlight(false);
     onHighlightMatchRef.current?.({
       matched: false,
       pdfPath,
@@ -1454,10 +1469,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
               {(() => {
-                const isWide = containerSize.width >= 640;
-                const hasHighlight = Boolean((highlightText || '').trim());
+                const isPcScreen =
+                  typeof window !== 'undefined'
+                    ? window.innerWidth >= 768
+                    : containerSize.width >= 640;
                 const curMode: 'page' | 'width' =
-                  fitMode === 'auto' ? (isWide || hasHighlight ? 'page' : 'width') : fitMode;
+                  fitMode === 'auto' ? (!compact ? 'width' : 'page') : fitMode;
                 return (
                   <button
                     type="button"
@@ -1467,9 +1484,13 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                       userTouchedScrollRef.current = false;
                     }}
                     className="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 border border-indigo-600/60 font-semibold cursor-pointer shrink-0 text-[10px] sm:text-[11px]"
-                    title="पूर्ण पोर्ट्रेट पृष्ठ वा चौडाइ फिट छान्नुहोस्"
+                    title="चौडाइ फिट (PC ल्यान्डस्केप / मोबाइल पोर्ट्रेट) र पूर्ण पृष्ठ दृश्य बदल्नुहोस्"
                   >
-                    {curMode === 'page' ? 'पूर्ण पृष्ठ' : 'चौडाइ फिट'}
+                    {curMode === 'page'
+                      ? 'पूर्ण पृष्ठ'
+                      : isPcScreen
+                      ? 'ल्यान्डस्केप फिट'
+                      : 'पोर्ट्रेट फिट'}
                   </button>
                 );
               })()}
@@ -1583,14 +1604,18 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               }
             }}
             className={`flex-1 overflow-auto overscroll-contain ${
-              compact ? 'p-1.5 sm:p-2' : 'p-2 sm:p-3'
+              compact ? 'p-0.5 sm:p-2' : 'p-0.5 sm:p-3'
             } flex flex-col relative`}
           >
-            {(loadingDoc || renderingPage) && !errorMsg && (
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700 text-[11px] sm:text-xs text-slate-200 shadow-lg w-fit">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                <span>
-                  {loadingDoc ? 'PDF कागजात लोड हुँदैछ...' : `पृष्ठ ${toDeva(page)} रेन्डर हुँदैछ...`}
+            {(loadingDoc || renderingPage || locatingHighlight) && !errorMsg && (
+              <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-700 text-[11px] sm:text-xs text-slate-200 shadow-lg w-fit max-w-[92%] truncate">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
+                <span className="truncate">
+                  {loadingDoc
+                    ? 'PDF कागजात लोड हुँदैछ...'
+                    : renderingPage
+                    ? `पृष्ठ ${toDeva(page)} रेन्डर हुँदैछ...`
+                    : `स्क्यान पृष्ठमा "${highlightText || 'दफा'}" खोजिँदैछ...`}
                 </span>
               </div>
             )}
@@ -1652,7 +1677,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative w-fit max-w-none my-auto mx-auto">
+              <div className="relative w-fit max-w-none mx-auto mb-auto">
                 <div className="relative w-fit mx-auto">
                   {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
                   <canvas
@@ -1662,7 +1687,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                       applyZoomAnchoredAtClientPoint(nextZoom, e.clientX, e.clientY);
                     }}
                     onContextMenu={allowDownload ? undefined : e => e.preventDefault()}
-                    className="shadow-2xl rounded bg-white block transition-opacity duration-200 ease-out"
+                    className="shadow-2xl rounded bg-white block"
                   />
 
                   {/* Non-destructive Ordinance Amendment Overlay Cards fitted at struck/inserted sections */}

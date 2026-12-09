@@ -282,9 +282,9 @@ export function useVoiceRatePreference(): [number, (rate: number) => void] {
 }
 
 // ---------- Voice Lock (आवाज लक) Preference ----------
-// Locked ON by default so both Gemini TTS ("Sadaltager") and device fallback voice
+// Locked ON by default so both Gemini TTS ("Charon" Pahadi Nepali) and device fallback voice
 // stay pinned to the exact same voice across chunks, tabs, and sessions.
-export const LOCKED_GEMINI_VOICE_NAME = 'Sadaltager' as const;
+export const LOCKED_GEMINI_VOICE_NAME = 'Charon' as const;
 export const VOICE_LOCK_STORAGE_KEY = 'nepal_legal_voice_lock_v1';
 export const VOICE_LOCKED_URI_STORAGE_KEY = 'nepal_legal_locked_browser_voice_uri_v1';
 const VOICE_LOCK_EVENT = 'nepal_legal_voice_lock_changed_v1';

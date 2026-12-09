@@ -376,7 +376,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     const selectedVoiceName = LOCKED_GEMINI_VOICE_NAME;
 
     const chunks = splitSpeechChunksProgressive(cleanText, 260, 950, 10);
-    const makeTtsCacheKey = (chunkText: string) => `${selectedVoiceName}::${lang}::${chunkText}`;
+    const makeTtsCacheKey = (chunkText: string) => `pahadi_v2::${selectedVoiceName}::${lang}::${chunkText}`;
     const fetchChunkAudio = async (chunkText: string) => {
       const cKey = makeTtsCacheKey(chunkText);
       const cachedHit = getCachedClientTtsAudio(cKey);
@@ -396,7 +396,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           language: lang,
           voiceName: selectedVoiceName,
           voiceStyle,
-          ttsModel: 'gemini-3.8-flash-lite-tts',
+          ttsModel: lang === 'ne' ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
           preferredVertexai: verifiedMeta.vertexai,
           ...(userApiKey ? { userApiKey } : {}),
         }),

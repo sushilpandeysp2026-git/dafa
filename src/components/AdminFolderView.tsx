@@ -60,9 +60,14 @@ import {
   type TursoPdfMetadataRecord,
 } from '../services/tursoSummaryStore';
 import {
+  searchSabdakosh,
   speakSabdakoshEntry,
   stopSabdakoshSpeech,
 } from '../utils/sabdakoshSearch';
+import {
+  parseSabdakoshInput,
+  formatSabdakoshEntriesAsText,
+} from '../utils/sabdakoshTextParser';
 import {
   fetchLegacyFirestoreDataForMigration,
   type LegacyFirestoreMigrationBundle,
@@ -249,6 +254,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   );
   const [sabdakoshStartPage, setSabdakoshStartPage] = useState<number>(14);
   const [sabdakoshEndPage, setSabdakoshEndPage] = useState<number>(25);
+  const [sabdakoshPromptFormat, setSabdakoshPromptFormat] = useState<'text' | 'json'>('text');
   const [sabdakoshExtracting, setSabdakoshExtracting] = useState<boolean>(false);
   const [sabdakoshExtractedPrompt, setSabdakoshExtractedPrompt] = useState<string>('');
   const [sabdakoshCopiedPrompt, setSabdakoshCopiedPrompt] = useState<boolean>(false);
@@ -257,6 +263,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   const [sabdakoshSyncingGithub, setSabdakoshSyncingGithub] = useState<boolean>(false);
   const [sabdakoshFeedback, setSabdakoshFeedback] = useState<string>('');
   const [sabdakoshSearchFilter, setSabdakoshSearchFilter] = useState<string>('');
+  const [sabdakoshDisplayLimit, setSabdakoshDisplayLimit] = useState<number>(60);
   const [speakingSabdakoshId, setSpeakingSabdakoshId] = useState<string | null>(null);
   const [deletingSabdakoshId, setDeletingSabdakoshId] = useState<string | null>(null);
 
@@ -265,6 +272,11 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
       stopSabdakoshSpeech();
     };
   }, []);
+
+  const parsedSabdakoshPreview = useMemo(
+    () => parseSabdakoshInput(sabdakoshJsonInput),
+    [sabdakoshJsonInput]
+  );
 
   const handleExtractSabdakoshPrompt = async () => {
     if (sabdakoshExtracting) return;
@@ -275,13 +287,16 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
         pdfPath: sabdakoshPdfPath,
         startPage: Number(sabdakoshStartPage) || 14,
         endPage: Number(sabdakoshEndPage) || 25,
+        outputFormat: sabdakoshPromptFormat,
       });
       setSabdakoshExtractedPrompt(res.promptTemplate);
       await navigator.clipboard?.writeText(res.promptTemplate);
       setSabdakoshCopiedPrompt(true);
       setTimeout(() => setSabdakoshCopiedPrompt(false), 4000);
       setSabdakoshFeedback(
-        `पृष्ठ ${toDevaDigits(sabdakoshStartPage)} देखि ${toDevaDigits(sabdakoshEndPage)} सम्मको प्रम्प्ट क्लिपबोर्डमा कपी भयो ✅ बाह्य AI (Gemini / ChatGPT / Claude) मा टाँसेर JSON लिनुहोस् र तल पेस्ट गर्नुहोस्।`
+        sabdakoshPromptFormat === 'text'
+          ? `पृष्ठ ${toDevaDigits(sabdakoshStartPage)} देखि ${toDevaDigits(sabdakoshEndPage)} सम्मको Text-to-Text प्रम्प्ट क्लिपबोर्डमा कपी भयो ✅ बाह्य AI मा टाँसेर आएको सादा Text उत्तर सिधै तल पेस्ट गर्नुहोस्।`
+          : `पृष्ठ ${toDevaDigits(sabdakoshStartPage)} देखि ${toDevaDigits(sabdakoshEndPage)} सम्मको JSON प्रम्प्ट क्लिपबोर्डमा कपी भयो ✅ बाह्य AI मा टाँसेर आएको JSON तल पेस्ट गर्नुहोस्।`
       );
     } catch (err: any) {
       setSabdakoshFeedback(`प्रम्प्ट निकाल्न असफल: ${err?.message || 'अज्ञात त्रुटि'}`);
@@ -290,41 +305,51 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
     }
   };
 
+  const handleConvertSabdakoshPreview = (target: 'json' | 'text') => {
+    if (parsedSabdakoshPreview.entries.length === 0) {
+      setSabdakoshFeedback('रूपान्तरण गर्न पहिले मान्य Text वा JSON पेस्ट गर्नुहोस्।');
+      return;
+    }
+    if (target === 'json') {
+      setSabdakoshJsonInput(JSON.stringify(parsedSabdakoshPreview.entries, null, 2));
+      setSabdakoshFeedback(
+        `${toDevaDigits(parsedSabdakoshPreview.entries.length)} प्रविष्टि Text बाट JSON मा रूपान्तरण गरियो।`
+      );
+    } else {
+      setSabdakoshJsonInput(formatSabdakoshEntriesAsText(parsedSabdakoshPreview.entries));
+      setSabdakoshFeedback(
+        `${toDevaDigits(parsedSabdakoshPreview.entries.length)} प्रविष्टि सादा Text ढाँचामा रूपान्तरण गरियो।`
+      );
+    }
+  };
+
   const handleSaveSabdakoshJson = async () => {
     if (sabdakoshSaving) return;
     const raw = sabdakoshJsonInput.trim();
     if (!raw) {
-      setSabdakoshFeedback('कृपया बाह्य AI बाट आएको JSON पेस्ट गर्नुहोस्।');
+      setSabdakoshFeedback('कृपया बाह्य AI बाट आएको सादा Text वा JSON पेस्ट गर्नुहोस्।');
       return;
     }
     setSabdakoshSaving(true);
     setSabdakoshFeedback('Turso मा शब्दहरू सेभ हुँदैछ र GitHub सिंक गरिँदैछ...');
     try {
-      let cleaned = raw;
-      if (cleaned.includes('```json')) {
-        cleaned = cleaned.replace(/```json/gi, '').replace(/```/g, '').trim();
-      } else if (cleaned.includes('```')) {
-        cleaned = cleaned.replace(/```/g, '').trim();
-      }
-      const parsed = JSON.parse(cleaned);
-      const list = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray((parsed as any).entries)
-        ? (parsed as any).entries
-        : [];
+      const parsed = parseSabdakoshInput(raw);
+      const list = parsed.entries;
       if (list.length === 0) {
-        throw new Error('मान्य JSON Array वा { entries: [...] } ढाँचा फेला परेन।');
+        throw new Error(
+          'मान्य शब्दकोश ढाँचा फेला परेन। कृपया "शब्द: ... / अर्थ: ..." Text ढाँचा वा JSON पेस्ट गर्नुहोस्।'
+        );
       }
       const res = await saveSabdakoshEntriesViaServer({
         entries: list,
       });
       setSabdakoshFeedback(
-        `सफलतापूर्वक Turso मा ${toDevaDigits(res.savedCount)} शब्दहरू सेभ गरियो र GitHub सिंक भयो! कुल शब्द: ${toDevaDigits(res.totalEntries)}`
+        `सफलतापूर्वक Turso मा ${toDevaDigits(res.savedCount)} शब्दहरू (${parsed.format === 'text' ? 'Text-to-Text' : 'JSON'}) सेभ गरियो र GitHub सिंक भयो! कुल शब्द: ${toDevaDigits(res.totalEntries)}`
       );
       setSabdakoshJsonInput('');
       await onRefreshSabdakosh?.(true);
     } catch (err: any) {
-      setSabdakoshFeedback(`सेभ गर्न असफल: ${err?.message || 'अवैध JSON'}`);
+      setSabdakoshFeedback(`सेभ गर्न असफल: ${err?.message || 'अवैध ढाँचा'}`);
     } finally {
       setSabdakoshSaving(false);
     }
@@ -362,16 +387,9 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   };
 
   const filteredSabdakoshEntries = useMemo(() => {
-    const q = sabdakoshSearchFilter.trim().toLowerCase();
+    const q = sabdakoshSearchFilter.trim();
     if (!q) return sabdakoshEntries;
-    return sabdakoshEntries.filter(
-      e =>
-        e.word.toLowerCase().includes(q) ||
-        (e.romanized && e.romanized.toLowerCase().includes(q)) ||
-        (e.englishTerm && e.englishTerm.toLowerCase().includes(q)) ||
-        e.meaningNepali.toLowerCase().includes(q) ||
-        (e.category && e.category.toLowerCase().includes(q))
-    );
+    return searchSabdakosh(sabdakoshEntries, q).map(r => r.entry);
   }, [sabdakoshEntries, sabdakoshSearchFilter]);
 
   const loadAdmins = async () => {
@@ -1520,18 +1538,44 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
 
             {/* Step 1: Select PDF & Extract External AI Prompt */}
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <span className="w-5 h-5 rounded-full bg-amber-600 text-white text-[11px] inline-flex items-center justify-center font-bold">
                     १
                   </span>
-                  <span>PDF बाट पृष्ठ छान्ने र बाह्य AI प्रम्प्ट कपी गर्ने:</span>
+                  <span>PDF बाट पृष्ठ छान्ने र बाह्य AI प्रम्प्ट (Text → Text वा JSON) कपी गर्ने:</span>
                 </span>
-                {sabdakoshCopiedPrompt && (
-                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
-                    क्लिपबोर्डमा कपी भयो ✅
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setSabdakoshPromptFormat('text')}
+                      className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                        sabdakoshPromptFormat === 'text'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      सादा Text (Text→Text)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSabdakoshPromptFormat('json')}
+                      className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                        sabdakoshPromptFormat === 'json'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      JSON ढाँचा
+                    </button>
+                  </div>
+                  {sabdakoshCopiedPrompt && (
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+                      क्लिपबोर्डमा कपी भयो ✅
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
@@ -1545,11 +1589,16 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     <option value="१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf">
                       १०.२. भूमि शब्दकोश (तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf (३०२ पृष्ठ)
                     </option>
+                    <option value="१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf">
+                      १०.३. नेपाली बृहत् शब्दकोश (दसौँ संस्करण २०७५),२०४०.pdf (१,३८० पृष्ठ)
+                    </option>
                     {documents
                       .filter(
                         d =>
                           d.path !==
-                          '१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
+                            '१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf' &&
+                          d.path !==
+                            '१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf'
                       )
                       .slice(0, 30)
                       .map(d => (
@@ -1565,7 +1614,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={400}
+                    max={1500}
                     value={sabdakoshStartPage}
                     onChange={e => setSabdakoshStartPage(Number(e.target.value))}
                     className="w-full text-xs px-2 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500 font-medium text-center"
@@ -1577,7 +1626,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={400}
+                    max={1500}
                     value={sabdakoshEndPage}
                     onChange={e => setSabdakoshEndPage(Number(e.target.value))}
                     className="w-full text-xs px-2 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500 font-medium text-center"
@@ -1598,37 +1647,51 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
               </div>
             </div>
 
-            {/* Step 2: Paste External AI JSON & Save to Turso & GitHub */}
+            {/* Step 2: Paste External AI Text-to-Text or JSON & Save to Turso & GitHub */}
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] inline-flex items-center justify-center font-bold">
                     २
                   </span>
-                  <span>बाह्य AI बाट आएको JSON यहाँ पेस्ट गर्नुहोस् र Turso मा सेभ गर्नुहोस्:</span>
+                  <span>बाह्य AI बाट आएको सादा Text वा JSON यहाँ पेस्ट गरी सेभ गर्नुहोस्:</span>
                 </span>
-                <span className="text-[10px] text-slate-500 font-mono">
-                  Array वा &#123; entries: [...] &#125;
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {parsedSabdakoshPreview.entries.length > 0 && (
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+                      {toDevaDigits(parsedSabdakoshPreview.entries.length)} शब्द पहिचान ({parsedSabdakoshPreview.format.toUpperCase()})
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={parsedSabdakoshPreview.entries.length === 0}
+                    onClick={() =>
+                      handleConvertSabdakoshPreview(
+                        parsedSabdakoshPreview.format === 'text' ? 'json' : 'text'
+                      )
+                    }
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-slate-700 cursor-pointer"
+                    title="Text र JSON ढाँचाबीच रूपान्तरण गर्नुहोस्"
+                  >
+                    {parsedSabdakoshPreview.format === 'text' ? 'Text → JSON रूपान्तरण' : 'JSON → Text रूपान्तरण'}
+                  </button>
+                </div>
               </div>
 
               <textarea
-                rows={4}
+                rows={5}
                 value={sabdakoshJsonInput}
                 onChange={e => setSabdakoshJsonInput(e.target.value)}
-                placeholder='यहाँ बाह्य AI बाट प्राप्त JSON पेस्ट गर्नुहोस्, जस्तै:
-[
-  {
-    "word": "अकर",
-    "romanized": "akar",
-    "englishTerm": "tax free land",
-    "meaningNepali": "कुनै प्रकारको सरकारी मालपोत वा कर तिर्नु नपर्ने गरी दिइएको जग्गा...",
-    "category": "जग्गा नापजाँच तथा मालपोत",
-    "referenceLaw": "भूमि ऐन २०२१",
-    "page": 14,
-    "examples": ["अकर जग्गामा कुनै मालपोत लाग्ने छैन।"]
-  }
-]'
+                placeholder='बाह्य AI बाट आएको सादा Text वा JSON दुवै यहाँ पेस्ट गर्न सक्नुहुन्छ, जस्तै (Text-to-Text):
+शब्द: अकर
+रोमन: akar
+अंग्रेजी: tax free, without tax
+पृष्ठ: 14
+सन्दर्भ: भूमि शब्दकोश २०७७
+अर्थ: सरकारी वा गैरसरकारी कर, पोत, शुल्क आदि नलाग्ने।
+---
+शब्द: कित्ता
+अर्थ: नापी नक्सामा सिमाना छुट्ट्याइएको जग्गाको एक खण्ड वा टुक्रा।'
                 className="w-full text-xs font-mono p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500 text-slate-800"
               />
 
@@ -1666,7 +1729,10 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                 <input
                   type="text"
                   value={sabdakoshSearchFilter}
-                  onChange={e => setSabdakoshSearchFilter(e.target.value)}
+                  onChange={e => {
+                    setSabdakoshSearchFilter(e.target.value);
+                    setSabdakoshDisplayLimit(60);
+                  }}
                   placeholder="शब्द खोज्नुहोस्..."
                   className="text-xs px-2.5 py-1 rounded-md border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500 w-full sm:w-60"
                 />
@@ -1678,7 +1744,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     कुनै शब्द फेला परेन। माथिबाट नयाँ शब्दहरू थप्न सक्नुहुन्छ।
                   </div>
                 ) : (
-                  filteredSabdakoshEntries.map(e => {
+                  filteredSabdakoshEntries.slice(0, sabdakoshDisplayLimit).map(e => {
                     const isSpeaking = speakingSabdakoshId === e.id;
                     const isDeleting = deletingSabdakoshId === e.id;
                     return (
@@ -1769,6 +1835,17 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                       </div>
                     );
                   })
+                )}
+                {filteredSabdakoshEntries.length > sabdakoshDisplayLimit && (
+                  <div className="pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setSabdakoshDisplayLimit(lim => lim + 60)}
+                      className="px-3 py-1.5 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-950 font-semibold text-xs cursor-pointer"
+                    >
+                      थप ६० वटा देखाउनुहोस् ({toDevaDigits(filteredSabdakoshEntries.length - sabdakoshDisplayLimit)} बाँकी)
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

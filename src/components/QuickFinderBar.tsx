@@ -19,6 +19,8 @@ import {
   Volume2,
   VolumeX,
   Book,
+  ClipboardList,
+  FileSearch,
 } from 'lucide-react';
 import type {
   DocumentSummary,
@@ -81,6 +83,7 @@ interface QuickFinderBarProps {
   onOpenCompare: (row: LegalRow) => void;
   onSummarizePdf?: (path: string, page?: string) => void;
   onSelectFolderById: (folderId: string) => void;
+  onOpenReportTools?: (seed?: { tab?: 'analyze' | 'report' | 'crosscheck'; topic?: string; factsOrNotes?: string }) => void;
   externalVoiceQuery?: { text: string; seq: number } | null;
 }
 
@@ -121,6 +124,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   onOpenCompare,
   onSummarizePdf,
   onSelectFolderById,
+  onOpenReportTools,
   externalVoiceQuery,
 }) => {
   const {
@@ -145,15 +149,19 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     };
   }, []);
 
+  const [sabdakoshSourceFilter, setSabdakoshSourceFilter] = useState<'all' | 'bhumi' | 'brihat'>('all');
+
   const sabdakoshMatches: SabdakoshMatchResult[] = useMemo(() => {
-    const raw = (submittedQuery || query).trim();
-    if (kindFilter === 'sabdartha') {
-      return searchSabdakosh(sabdakoshEntries, raw);
-    }
-    if (!raw || raw.length < 2) return [];
-    const scored = searchSabdakosh(sabdakoshEntries, raw);
-    return scored.filter(m => m.score >= 600).slice(0, 3);
-  }, [sabdakoshEntries, submittedQuery, query, kindFilter]);
+    if (kindFilter !== 'sabdartha') return [];
+    const raw = query.trim();
+    const filteredEntries =
+      sabdakoshSourceFilter === 'bhumi'
+        ? sabdakoshEntries.filter(e => !String(e.id || '').startsWith('bhs_'))
+        : sabdakoshSourceFilter === 'brihat'
+        ? sabdakoshEntries.filter(e => String(e.id || '').startsWith('bhs_'))
+        : sabdakoshEntries;
+    return searchSabdakosh(filteredEntries, raw);
+  }, [sabdakoshEntries, query, kindFilter, sabdakoshSourceFilter]);
 
   React.useEffect(() => {
     if (externalVoiceQuery?.text) {
@@ -349,9 +357,32 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     }
   };
 
+  const handleSelectKindFilter = (nextFilter: 'all' | 'dafa' | 'anusuchi' | 'sabdartha') => {
+    if (nextFilter === 'sabdartha') {
+      setKindFilter('sabdartha');
+      setAiError('');
+      return;
+    }
+    if (kindFilter === 'sabdartha') {
+      stopSabdakoshSpeech();
+      setSpeakingSabdakoshId(null);
+      setSubmittedQuery('');
+      setAiResult(null);
+      setAiError('');
+      setLastAiQueryKey('');
+    }
+    setKindFilter(nextFilter);
+  };
+
   const handleSubmitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
+    if (kindFilter === 'sabdartha') {
+      setSubmittedQuery('');
+      setAiResult(null);
+      setAiError('');
+      return;
+    }
     setSubmittedQuery(trimmed);
     setLimit(12);
     if (!trimmed) {
@@ -477,7 +508,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
           <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
             <button
               type="button"
-              onClick={() => setKindFilter('all')}
+              onClick={() => handleSelectKindFilter('all')}
               className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                 kindFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -486,7 +517,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setKindFilter('dafa')}
+              onClick={() => handleSelectKindFilter('dafa')}
               className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                 kindFilter === 'dafa' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -495,7 +526,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setKindFilter('anusuchi')}
+              onClick={() => handleSelectKindFilter('anusuchi')}
               className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                 kindFilter === 'anusuchi' ? 'bg-purple-700 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -504,18 +535,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setKindFilter('sabdartha');
-                if (!submittedQuery.trim() && query.trim()) {
-                  setSubmittedQuery(query.trim());
-                }
-              }}
+              onClick={() => handleSelectKindFilter('sabdartha')}
               className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
                 kindFilter === 'sabdartha'
                   ? 'bg-amber-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
-              title="भूमि तथा कानुनी शब्दकोश भित्र शब्दको अर्थ र परिभाषा खोज्नुहोस्"
+              title="नेपाली बृहत् शब्दकोश र भूमि शब्दकोशका शब्दार्थ हेर्नुहोस्"
             >
               <Book className="w-3 h-3" />
               <span>शब्दार्थ</span>
@@ -525,7 +551,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       </form>
 
       {/* Subtle Quick Examples when idle */}
-      {!hasSubmittedQuery && (
+      {kindFilter !== 'sabdartha' && !hasSubmittedQuery && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
           <span className="font-semibold text-slate-600">तत्काल उदाहरण:</span>
           {QUICK_EXAMPLES.map(ex => (
@@ -544,11 +570,31 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
               {ex.label}
             </button>
           ))}
+          {onOpenReportTools && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenReportTools({ tab: 'analyze' })}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold transition-colors cursor-pointer"
+              >
+                <FileSearch className="w-3 h-3" />
+                <span>फाइल/फोटो जाँच र दफा खोज</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenReportTools({ tab: 'report' })}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold transition-colors cursor-pointer"
+              >
+                <ClipboardList className="w-3 h-3" />
+                <span>रिपोर्ट तयार</span>
+              </button>
+            </>
+          )}
         </div>
       )}
 
       {/* AI Error / Notice Banner */}
-      {aiError && (
+      {kindFilter !== 'sabdartha' && aiError && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
@@ -568,7 +614,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       )}
 
       {/* AI Loading Indicator */}
-      {aiLoading && (
+      {kindFilter !== 'sabdartha' && aiLoading && (
         <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 flex items-center gap-2.5 text-xs font-semibold text-indigo-900">
           <RefreshCw className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
           <span>
@@ -580,7 +626,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       )}
 
       {/* Focused AI Result Card */}
-      {aiResult && !aiLoading && hasSubmittedQuery && (
+      {kindFilter !== 'sabdartha' && aiResult && !aiLoading && hasSubmittedQuery && (
         <div
           className={`rounded-xl border p-3.5 sm:p-4 space-y-2.5 ${
             aiResult.mode === 'pdf-and-internet'
@@ -744,34 +790,94 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 <GitCompare className="w-3 h-3" />
                 <span>तुलना</span>
               </button>
+              {onOpenReportTools && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenReportTools({
+                      tab: 'report',
+                      topic: submittedQuery || query,
+                      factsOrNotes: `${aiResult.confirmedPdfName || ''}${aiResult.pageLabel ? ` (${aiResult.pageLabel})` : ''}: ${aiResult.answerNepali}`,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  <ClipboardList className="w-3 h-3" />
+                  <span>रिपोर्ट बनाऊ</span>
+                </button>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Matching शब्दार्थ / शब्दकोश Cards with TTS Voice Playback */}
-      {sabdakoshMatches.length > 0 && (
+      {/* Matching शब्दार्थ / शब्दकोश Cards (strictly only when शब्दार्थ tab is clicked) */}
+      {kindFilter === 'sabdartha' && (
         <div className="pt-2 border-t border-amber-200/80 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-amber-950">
+            <div className="flex items-center gap-2 font-bold text-amber-950 flex-wrap">
               <Book className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
-                भूमि तथा कानुनी शब्दार्थ:{' '}
-                <strong className="text-amber-800">{toDevaDigits(sabdakoshMatches.length)}</strong> शब्द भेटिए
+                नेपाली बृहत् तथा भूमि शब्दकोश:{' '}
+                <strong className="text-amber-800">{toDevaDigits(sabdakoshMatches.length)}</strong> शब्द
               </span>
+              <div className="inline-flex items-center bg-amber-100/70 p-0.5 rounded-lg border border-amber-200 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setSabdakoshSourceFilter('all')}
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                    sabdakoshSourceFilter === 'all'
+                      ? 'bg-amber-700 text-white'
+                      : 'text-amber-900 hover:bg-amber-200/60'
+                  }`}
+                >
+                  दुवै शब्दकोश
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSabdakoshSourceFilter('bhumi')}
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                    sabdakoshSourceFilter === 'bhumi'
+                      ? 'bg-amber-700 text-white'
+                      : 'text-amber-900 hover:bg-amber-200/60'
+                  }`}
+                >
+                  भूमि शब्दकोश
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSabdakoshSourceFilter('brihat')}
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                    sabdakoshSourceFilter === 'brihat'
+                      ? 'bg-amber-700 text-white'
+                      : 'text-amber-900 hover:bg-amber-200/60'
+                  }`}
+                >
+                  नेपाली बृहत् शब्दकोश
+                </button>
+              </div>
             </div>
-            <span className="text-[11px] text-slate-500">
-              (नेपाली कानुनी शब्दकोश · आवाजमा सुन्न मिल्ने TTS)
-            </span>
+            <button
+              type="button"
+              onClick={() => handleSelectKindFilter('all')}
+              className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              दफा खोजमा फर्कनुहोस् ✕
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5">
-            {sabdakoshMatches.slice(0, kindFilter === 'sabdartha' ? 30 : 3).map(({ entry }) => {
+          {sabdakoshMatches.length > 0 && (
+          <div className="grid grid-cols-1 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
+            {sabdakoshMatches.slice(0, 40).map(({ entry, matchType }) => {
               const isSpeaking = speakingSabdakoshId === entry.id;
               return (
                 <div
                   key={entry.id}
-                  className="rounded-xl border border-amber-300/80 bg-gradient-to-br from-amber-50/70 via-white to-amber-50/30 p-3 sm:p-4 space-y-2 transition-all shadow-2xs"
+                  className={`rounded-xl border p-3 sm:p-4 space-y-2 transition-all shadow-2xs ${
+                    matchType === 'exact'
+                      ? 'border-emerald-400 bg-gradient-to-br from-emerald-50/70 via-white to-amber-50/30 ring-1 ring-emerald-200/70'
+                      : 'border-amber-300/80 bg-gradient-to-br from-amber-50/70 via-white to-amber-50/30'
+                  }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1">
@@ -779,6 +885,11 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-200 text-amber-950 border border-amber-300">
                           शब्दार्थ
                         </span>
+                        {matchType === 'exact' && query.trim().length > 0 && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-600 text-white">
+                            सटीक अर्थ (Exact)
+                          </span>
+                        )}
                         <h4 className="font-extrabold text-sm sm:text-base text-slate-950">
                           {entry.word}
                         </h4>
@@ -878,13 +989,12 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* When kindFilter is 'sabdartha' and no words matched */}
-      {kindFilter === 'sabdartha' && sabdakoshMatches.length === 0 && hasSubmittedQuery && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-center text-xs text-amber-900">
-          “{submittedQuery || query}” शब्दकोशमा फेला परेन। कृपया हिज्जे जाँच्नुहोस् वा एडमिन फोल्डरबाट नयाँ शब्दहरू थप्नुहोस्।
+          )}
+          {sabdakoshMatches.length === 0 && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-center text-xs text-amber-900">
+              “{query.trim() || 'शब्द'}” शब्दकोशमा फेला परेन। कृपया हिज्जे जाँच्नुहोस् वा अर्को शब्द टाइप गर्नुहोस्।
+            </div>
+          )}
         </div>
       )}
 

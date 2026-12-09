@@ -42,6 +42,7 @@ export interface VoiceCommandRequest {
     activeRowSummary?: string;
     matchedRowSnippets?: string[];
     availableDocs?: VoiceDocHint[];
+    voiceMemory?: string;
   };
 }
 
@@ -412,8 +413,11 @@ export async function generateSpeechTtsWithGemini(
   }
 
   const detectedLang = options?.language || detectLanguageFromText(safeText);
-  const voiceName: GeminiMaleVoiceName = 'Sadaltager';
-  const cacheKey = `${voiceName}::${detectedLang}::${options?.ttsModel || 'lite'}::${safeText}`;
+  const requestedVoice = options?.voiceName && ALLOWED_MALE_TTS_VOICES.includes(options.voiceName)
+    ? options.voiceName
+    : 'Charon';
+  const voiceName: GeminiMaleVoiceName = requestedVoice === 'Sadaltager' ? 'Charon' : requestedVoice;
+  const cacheKey = `pahadi_v2::${voiceName}::${detectedLang}::${options?.ttsModel || 'auto'}::${safeText}`;
 
   const cachedWav = getCachedServerTtsWav(cacheKey);
   if (cachedWav) {
@@ -427,12 +431,14 @@ export async function generateSpeechTtsWithGemini(
 
   const defaultStyle =
     detectedLang === 'ne'
-      ? 'Warm, fluent Nepali narrator (Sadaltager); natural Kathmandu pronunciation, crisp steady pace'
-      : 'Warm, fluent documentary narrator, clear natural pronunciation';
+      ? 'Native Pahadi Nepali (पहाडी खस नेपाली) male newsreader from the central hills of Nepal (Kaski-Pokhara and Kathmandu hills broadcast style like Radio Nepal and BBC Nepali). Strictly pure Hill Nepali phonology and rhythm—never Hindi, Indian, Bhojpuri, Maithili, or Terai/Madhesi accent, cadence, or intonation. Crisp dental consonants (त, थ, द, ध, न), clean alveolar र, crisp स without sh-slur, natural full Nepali vowels without Hindi schwa-dropping or sing-song nasal drawl, firm steady downward cadence at sentence endings (पूर्णविराम), warm authoritative mid-baritone clarity with smooth pauses at commas.'
+      : 'Warm, deep baritone male documentary narrator; calm authoritative broadcast cadence, crisp natural pronunciation';
 
   const style = options?.style || defaultStyle;
-  // Default to low-latency gemini-3.8-flash-lite-tts unless flagship voice design is explicitly requested
-  const preferFlagshipVoiceDesign = options?.ttsModel === 'gemini-3.8-flash-tts';
+  // Prefer flagship Voice Design model (gemini-3.8-flash-tts) for Nepali so Pahadi accent cues are followed accurately,
+  // with low-latency gemini-3.8-flash-lite-tts fallback.
+  const preferFlagshipVoiceDesign =
+    options?.ttsModel === 'gemini-3.8-flash-tts' || (!options?.ttsModel && detectedLang === 'ne');
 
   const workPromise = runVoiceWithUserKey(
     {
@@ -440,27 +446,25 @@ export async function generateSpeechTtsWithGemini(
       preferredVertexai: options?.preferredVertexai,
       allowServerKey: options?.allowServerKey ?? true,
       modelHint: preferFlagshipVoiceDesign ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
-      timeoutMs: 14_000,
+      timeoutMs: 16_000,
       // speechMetadata & speechConfig require v1beta on @google/genai >= 3.0.0
       apiVersion: 'v1beta',
     },
     async ai => {
-      const ttsAttempts: { model: string; useSpeechMetadata: boolean }[] = options?.ttsModel
-        ? [
-            { model: options.ttsModel, useSpeechMetadata: true },
-            { model: options.ttsModel, useSpeechMetadata: false },
-          ]
-        : preferFlagshipVoiceDesign
-        ? [
-            { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
-            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
-            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
-          ]
-        : [
-            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: true },
-            { model: 'gemini-3.8-flash-lite-tts', useSpeechMetadata: false },
-            { model: 'gemini-3.8-flash-tts', useSpeechMetadata: true },
-          ];
+      const ttsAttempts: { model: string; voice: GeminiMaleVoiceName; useSpeechMetadata: boolean }[] =
+        preferFlagshipVoiceDesign
+          ? [
+              { model: 'gemini-3.8-flash-tts', voice: voiceName, useSpeechMetadata: true },
+              { model: 'gemini-3.8-flash-lite-tts', voice: voiceName, useSpeechMetadata: true },
+              { model: 'gemini-3.8-flash-lite-tts', voice: 'Orus', useSpeechMetadata: true },
+              { model: 'gemini-3.8-flash-lite-tts', voice: voiceName, useSpeechMetadata: false },
+            ]
+          : [
+              { model: options?.ttsModel || 'gemini-3.8-flash-lite-tts', voice: voiceName, useSpeechMetadata: true },
+              { model: 'gemini-3.8-flash-tts', voice: voiceName, useSpeechMetadata: true },
+              { model: 'gemini-3.8-flash-lite-tts', voice: 'Orus', useSpeechMetadata: true },
+              { model: 'gemini-3.8-flash-lite-tts', voice: voiceName, useSpeechMetadata: false },
+            ];
 
       let lastErr: any = null;
       for (const attempt of ttsAttempts) {
@@ -477,7 +481,7 @@ export async function generateSpeechTtsWithGemini(
                         speechMetadata: { style },
                       }
                     : {
-                        text: style ? `[Style: ${style}] ${safeText}` : safeText,
+                        text: safeText,
                       },
                 ],
               },
@@ -486,7 +490,7 @@ export async function generateSpeechTtsWithGemini(
               responseModalities: ['AUDIO'],
               speechConfig: {
                 voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName },
+                  prebuiltVoiceConfig: { voiceName: attempt.voice },
                 },
               },
             },
@@ -630,6 +634,7 @@ Active Screen Context:
 - Active Page: ${ctx.page || ctx.mdSyncPage || '1'}
 - Active Section/Row Label: ${ctx.sectionLabel || 'None'}
 ${ctx.activeRowSummary ? `- Active Row/Dafa/Anusuchi Summary: ${ctx.activeRowSummary.slice(0, 1200)}` : ''}
+${ctx.voiceMemory ? `\nPersistent User Voice Memory (previous turns & user preferences):\n${ctx.voiceMemory.slice(0, 1200)}\n` : ''}
 ${Array.isArray(ctx.matchedRowSnippets) && ctx.matchedRowSnippets.length > 0 ? `- Portal Search Snippets Relevant to Query:\n${ctx.matchedRowSnippets.slice(0, 6).join('\n')}` : ''}
 ${activePdfTextSnippet ? `\nExtracted Text of Currently Open PDF Page (${openPageNum}):\n"""\n${activePdfTextSnippet}\n"""\n` : ''}
 
@@ -660,7 +665,8 @@ Language & Nepali Legal Voice Reading Rules:
   3) When explaining or summarizing any section/दफा/धारा, include ALL saved उपदफा / उपधारा summaries provided in the context, once each without repeating them.
   4) NEVER include ".pdf" extensions, "(पृ. X)", or dates/years attached after PDF titles (like "२०७२-०६-०३", "२०८३-०६-२७", "२०७६-१०-२८") inside "spokenReply".
   5) NEVER repeat the same धारा, उपधारा, दफा, or उपदफा twice in "spokenReply" or "displayText"—state the section heading once and read each उपधारा / उपदफा only once.
-  6) MULTI-DOCUMENT & FOLDER 10/11/12 RULE: Folder 10, 11, and 12 contain linked/combined copies of laws from primary folders. NEVER treat a duplicate copy in Folder 10/11/12 as a separate document or repeat it. When a legal provision/topic genuinely appears in 2 or 3 (or more) DISTINCT documents in the snippets, explicitly state how many documents contain it (e.g. "यो व्यवस्था मुख्यतया २ वटा दस्तावेजमा उल्लेख छ: पहिलो, ... को दफा ... र अनुसूची ... मा; दोस्रो, ... को दफा ... मा"), give a short 1-2 sentence summary of each document's provision, and prioritize recent ordinances/amendments first.`;
+  6) MULTI-DOCUMENT & FOLDER 10/11/12 RULE: Folder 10, 11, and 12 contain linked/combined copies of laws from primary folders. NEVER treat a duplicate copy in Folder 10/11/12 as a separate document or repeat it. When a legal provision/topic genuinely appears in 2 or 3 (or more) DISTINCT documents in the snippets, explicitly state how many documents contain it (e.g. "यो व्यवस्था मुख्यतया २ वटा दस्तावेजमा उल्लेख छ: पहिलो, ... को दफा ... र अनुसूची ... मा; दोस्रो, ... को दफा ... मा"), give a short 1-2 sentence summary of each document's provision, and prioritize recent ordinances/amendments first.
+  7) Write "spokenReply" in clean, natural standard Hill/Pahadi Nepali (शुद्ध पहाडी नेपाली लवज र स्वाभाविक वाक्य संरचना — जस्तै "यस्तो व्यवस्था गरिएको छ", "उल्लेख छ", "भनिएको छ"), avoiding Hindi-influenced wording.`;
 
   const executeParse = async (
     ai: GoogleGenAI,
@@ -672,7 +678,7 @@ Language & Nepali Legal Voice Reading Rules:
       contents: prompt,
       config: {
         systemInstruction:
-          'You are कानुनी सहायक, a bilingual Nepali and English legal portal voice assistant. Be concise, accurate, and natural for spoken TTS.',
+          'You are कानुनी सहायक, a bilingual Nepali and English legal portal voice assistant. Speak in authentic standard Hill/Pahadi Nepali (पहाडी नेपाली), concise, accurate, and natural for spoken TTS.',
         thinkingConfig: { thinkingLevel },
         responseMimeType: 'application/json',
         responseSchema: {

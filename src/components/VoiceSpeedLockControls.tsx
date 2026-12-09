@@ -120,7 +120,7 @@ export const VoiceSpeedLockControls: React.FC<VoiceSpeedLockControlsProps> = ({
           }`}
           title={
             voiceLocked
-              ? 'नेपाली पुरुष आवाज (Sadaltager) लक गरिएको छ — आवाज परिवर्तन हुँदैन'
+              ? 'पहाडी नेपाली पुरुष आवाज (Charon) लक गरिएको छ — आवाज परिवर्तन हुँदैन'
               : 'आवाज अनलक छ (लक गर्न क्लिक गर्नुहोस्)'
           }
         >

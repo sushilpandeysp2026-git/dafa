@@ -45,6 +45,11 @@ import {
   validateUserGeminiKey,
   runSmartLegalSearchWithUserKey,
 } from './src/services/geminiSmartSearchService.js';
+import {
+  analyzeUploadedDocumentForLaws,
+  generateStructuredLegalReport,
+  locatePdfHighlightInScannedPage,
+} from './src/services/geminiReportAnalyzerService.js';
 import { resolvePdfForProxy } from './src/services/pdfResolver.js';
 import { extractPdfPageTextForCompare } from './src/services/pdfPageTextService.js';
 import { resolveGitHubToken } from './src/services/githubAuthHelper.js';
@@ -310,6 +315,74 @@ app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, 
     res.json({ success: true, text: result.transcript, language: result.language });
   } catch (err: any) {
     sendGeminiErrorJson(res, err, 'अडियो ट्रान्सक्राइब गर्न असफल भयो।');
+  }
+});
+
+// Dedicated 18mb JSON limit for uploaded PDF/Image document legal analyzer BEFORE global 2mb middleware
+app.post('/api/gemini/analyze-document', express.json({ limit: '18mb' }), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const creds = await resolveUserGeminiCredentials(req, body, true);
+    const result = await analyzeUploadedDocumentForLaws({
+      fileName: String(body.fileName || 'document'),
+      mimeType: String(body.mimeType || 'text/plain'),
+      fileBase64: body.fileBase64 ? String(body.fileBase64) : undefined,
+      pastedText: body.pastedText ? String(body.pastedText) : undefined,
+      question: body.question ? String(body.question) : undefined,
+      candidates: Array.isArray(body.candidates) ? body.candidates : [],
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
+    });
+    res.json({ success: true, result });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'कागजात विश्लेषण गर्न असफल भयो।');
+  }
+});
+
+// Dedicated 4mb JSON limit for structured Nepali legal report generation
+app.post('/api/gemini/generate-report', express.json({ limit: '4mb' }), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const creds = await resolveUserGeminiCredentials(req, body, true);
+    const report = await generateStructuredLegalReport({
+      topic: String(body.topic || ''),
+      templateType: body.templateType,
+      factsOrNotes: body.factsOrNotes ? String(body.factsOrNotes) : undefined,
+      officeOrAuthority: body.officeOrAuthority ? String(body.officeOrAuthority) : undefined,
+      useGoogleSearch: Boolean(body.useGoogleSearch),
+      candidates: Array.isArray(body.candidates) ? body.candidates : [],
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
+    });
+    res.json({ success: true, report });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'कानुनी रिपोर्ट तयार गर्न असफल भयो।');
+  }
+});
+
+// Scanned PDF page highlight locator via fast free-tier Gemini Vision
+app.post('/api/gemini/locate-highlight', express.json({ limit: '4mb' }), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const creds = await resolveUserGeminiCredentials(req, body, true);
+    const result = await locatePdfHighlightInScannedPage({
+      imageBase64: String(body.imageBase64 || ''),
+      mimeType: body.mimeType ? String(body.mimeType) : 'image/jpeg',
+      highlightText: String(body.highlightText || ''),
+      pdfName: body.pdfName ? String(body.pdfName) : undefined,
+      pageNumber: body.pageNumber ? Number(body.pageNumber) : undefined,
+      userApiKey: creds.userApiKey,
+      preferredModel: creds.preferredModel,
+      preferredVertexai: creds.preferredVertexai,
+      allowServerKey: creds.allowServerKey,
+    });
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    sendGeminiErrorJson(res, err, 'स्क्यान पृष्ठमा दफा खोज्न सकिएन।');
   }
 });
 
@@ -607,7 +680,7 @@ app.post('/api/gemini/tts', async (req, res) => {
     } catch {
       // Fall back to server key for public TTS narration
     }
-    const safeVoice = 'Sadaltager' as const;
+    const safeVoice = 'Charon' as const;
     const safeStyle = 'nepali_documentary' as const;
     const safeTtsModel =
       ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
@@ -683,6 +756,9 @@ app.get('/api/pdf-proxy', async (req, res) => {
     const isDownload = req.query.download === '1';
     const downloadName = path.basename(pdfPath).replace(/["\r\n]/g, '');
 
+    const stat = fs.statSync(filePath);
+    const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
@@ -693,12 +769,14 @@ app.get('/api/pdf-proxy', async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader(
       'Access-Control-Expose-Headers',
-      'Accept-Ranges, Content-Range, Content-Length'
+      'Accept-Ranges, Content-Range, Content-Length, ETag'
     );
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', stat.mtime.toUTCString());
+    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     res.setHeader('X-PDF-Source', source === 'github' ? 'remote' : source);
 
-    return res.sendFile(filePath, err => {
+    return res.sendFile(filePath, { etag: false, lastModified: false }, err => {
       if (err && !res.headersSent) {
         const code = (err as any)?.code;
         if (code !== 'ECONNABORTED' && code !== 'ERR_STREAM_PREMATURE_CLOSE') {
