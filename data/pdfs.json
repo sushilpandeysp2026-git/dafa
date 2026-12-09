@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2026-12-08T00:52:51.700Z",
+  "updatedAt": "2026-12-09T00:52:51.013Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
-  "totalPdfs": 86,
+  "totalPdfs": 87,
   "pdfs": [
     {
       "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
@@ -2153,6 +2153,31 @@
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-06T05:31:24.872Z",
       "updatedAt": "2026-12-06T18:03:23.372Z",
+      "repoSynced": true
+    },
+    {
+      "path": "pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
+      "folderId": "१०.",
+      "folderName": "१०. कानुनी संगालो",
+      "subfolderId": "",
+      "subfolderName": "१०.२. भूमि शब्दकोश २०७७",
+      "filename": "भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
+      "size": 0,
+      "category": "१०. कानुनी संगालो",
+      "totalSections": 7,
+      "totalSchedules": 1,
+      "totalRows": 8,
+      "description": "",
+      "amendmentLabel": "",
+      "issueDateBs": "",
+      "sourceUrl": "",
+      "submissionId": "",
+      "submissionType": "new_pdf",
+      "approvedAtIso": "",
+      "githubSha": "",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-08T12:14:15.237Z",
+      "updatedAt": "2026-12-08T12:14:15.237Z",
       "repoSynced": true
     }
   ]
