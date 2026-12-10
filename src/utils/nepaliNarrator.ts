@@ -22,8 +22,8 @@ export interface NarrateOptions {
 }
 
 /**
- * Speaks Nepali (or English) legal text progressively using Gemini Pahadi Nepali male broadcast voice
- * ('Charon' -> 'Orus' fallback) with automatic browser SpeechSynthesis fallback if offline/quota.
+ * Speaks Nepali (or English) legal text progressively using Gemini fluent male documentary voice
+ * ('Sadaltager' -> 'Charon' fallback) with automatic browser SpeechSynthesis fallback if offline/quota.
  */
 export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promise<void> {
   const {
@@ -51,7 +51,7 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
   const authHeaders = await getFirebaseAuthHeaders().catch(() => ({} as Record<string, string>));
 
   const fetchChunkAudio = async (chunkText: string): Promise<string> => {
-    const cacheKey = `${language}::pahadi_v2::${LOCKED_GEMINI_VOICE_NAME}::${chunkText}`;
+    const cacheKey = `${language}::nepali_documentary::${LOCKED_GEMINI_VOICE_NAME}::${chunkText}`;
     const cached = getCachedClientTtsAudio(cacheKey);
     if (cached) return cached;
 
@@ -66,7 +66,6 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
         language,
         voiceName: LOCKED_GEMINI_VOICE_NAME,
         voiceStyle: 'nepali_documentary',
-        ttsModel: language === 'ne' ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
         userApiKey: userApiKey || undefined,
       }),
     });

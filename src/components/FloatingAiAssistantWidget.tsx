@@ -429,7 +429,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       // Short first chunk (~260 chars) starts playing in ~0.8-1.4s while subsequent chunks prefetch in parallel
       const chunks = splitSpeechChunksProgressive(clean, 260, 950, 10);
       const makeTtsCacheKey = (chunkText: string) =>
-        `pahadi_v2::${selectedVoiceName}::${lang}::${chunkText}`;
+        `${selectedVoiceName}::${lang}::${chunkText}`;
 
       const fetchChunkAudio = async (chunkText: string) => {
         const cKey = makeTtsCacheKey(chunkText);
@@ -450,7 +450,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             language: lang,
             voiceName: selectedVoiceName,
             voiceStyle,
-            ttsModel: lang === 'ne' ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
+            ttsModel: 'gemini-3.8-flash-lite-tts',
             preferredVertexai: verifiedMeta.vertexai,
             ...(userApiKey ? { userApiKey } : {}),
           }),
@@ -1058,7 +1058,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           if (!cleaned) return undefined;
           const chunks = splitSpeechChunksProgressive(cleaned, 260, 950, 10);
           if (!chunks[0]) return undefined;
-          const cKey = `pahadi_v2::${LOCKED_GEMINI_VOICE_NAME}::${replyLang}::${chunks[0]}`;
+          const cKey = `${LOCKED_GEMINI_VOICE_NAME}::${replyLang}::${chunks[0]}`;
           entry.chunk0Key = cKey;
           const existing = getCachedClientTtsAudio(cKey);
           if (existing) return existing;
@@ -1071,7 +1071,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               language: replyLang,
               voiceName: LOCKED_GEMINI_VOICE_NAME,
               voiceStyle,
-              ttsModel: replyLang === 'ne' ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
+              ttsModel: 'gemini-3.8-flash-lite-tts',
               preferredVertexai: verifiedMeta.vertexai,
               ...(userApiKey ? { userApiKey } : {}),
             }),

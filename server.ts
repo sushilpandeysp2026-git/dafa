@@ -680,7 +680,7 @@ app.post('/api/gemini/tts', async (req, res) => {
     } catch {
       // Fall back to server key for public TTS narration
     }
-    const safeVoice = 'Charon' as const;
+    const safeVoice = 'Sadaltager' as const;
     const safeStyle = 'nepali_documentary' as const;
     const safeTtsModel =
       ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'

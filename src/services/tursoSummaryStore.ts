@@ -1836,12 +1836,12 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
 
   if (
     !options?.forceRefresh &&
-    prevSig &&
     cachedIdb?.records &&
     cachedIdb.records.length >= 60000
   ) {
     const hydratedCached = hydrateSabdakoshEntries(cachedIdb.records);
-    const isFresh = Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 10;
+    const isFresh =
+      prevSig && Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 10;
     void (async () => {
       let currentBase = hydratedCached;
       if (!isFresh) {
@@ -1883,6 +1883,11 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
           ? mergeSabdakoshWithTursoDelta(staticData, data.entries)
           : hydrateSabdakoshEntries(data.entries);
       if (finalEntries.length > 0) {
+        try {
+          localStorage.setItem(SABDAKOSH_STATIC_SIG_KEY, `${finalEntries.length}:turso`);
+        } catch {
+          // ignore storage quota
+        }
         await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
           records: finalEntries,
           fetchedAt: Date.now(),

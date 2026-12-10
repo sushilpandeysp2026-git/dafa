@@ -168,7 +168,7 @@ export default async function handler(req: any, res: any) {
       }
 
       const { text, style, language, ttsModel } = body;
-      const safeVoice = 'Charon' as const;
+      const safeVoice = 'Sadaltager' as const;
       const safeStyle = 'nepali_documentary' as const;
       const safeTtsModel =
         ttsModel === 'gemini-3.8-flash-tts' || ttsModel === 'gemini-3.8-flash-lite-tts'
