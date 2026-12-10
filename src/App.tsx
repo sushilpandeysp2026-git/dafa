@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense, lazy, startTransition } from 'react';
 import {
-  getRedirectResult,
   onAuthStateChanged,
   signOut,
   User,
@@ -127,7 +126,11 @@ import {
 import { computeSummaryCoverage, toDevaDigits } from './utils/summaryCoverage';
 import { useAppBackNavigation } from './utils/useAppBackNavigation';
 import { safeFetchJson } from './utils/safeFetchJson';
-import { AUTH_ERROR_EVENT, signInWithGoogleUnified } from './utils/userGeminiKeySession';
+import {
+  AUTH_ERROR_EVENT,
+  consumePendingGoogleRedirectResult,
+  signInWithGoogleUnified,
+} from './utils/userGeminiKeySession';
 import {
   filterUnsyncedGithubDiffs,
   markGithubPdfSyncedInStorage,
@@ -907,49 +910,53 @@ export default function App() {
     let active = true;
     const unsub = onAuthStateChanged(auth, async user => {
       if (!active) return;
-      setCurrentUser(user);
-      if (!user) {
-        clearClientAuthRole();
-      }
-      const role = user ? await fetchAuthRoleFromServer(user) : null;
-      const roleErr = user && !role ? getLastAuthRoleError() : '';
-      const authorized = Boolean(role?.isAdminOrOwner);
-      const ownerFlag = Boolean(role?.isOwner);
-      if (active) {
-        setIsOwner(ownerFlag);
-        setIsAdminOrOwner(authorized);
-        if (roleErr) {
-          setAuthErrorMessage(
-            `लगइन भयो (${user?.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
-          );
-        } else if (role) {
-          setAuthErrorMessage('');
+      try {
+        setCurrentUser(user);
+        if (!user) {
+          clearClientAuthRole();
         }
-        if (role) {
-          setOwnerInfo({
-            ownerEmail: role.ownerEmail,
-            ownerUidConfigured: role.ownerUidConfigured,
-            ownerEmailHint: role.ownerEmailHint,
-            ownerSource: role.ownerSource,
-            githubRepo: role.githubRepo,
-            tursoConfigured: role.tursoConfigured,
-          });
-        } else {
-          setOwnerInfo({});
+        const role = user ? await fetchAuthRoleFromServer(user) : null;
+        const roleErr = user && !role ? getLastAuthRoleError() : '';
+        const authorized = Boolean(role?.isAdminOrOwner);
+        const ownerFlag = Boolean(role?.isOwner);
+        if (active) {
+          setIsOwner(ownerFlag);
+          setIsAdminOrOwner(authorized);
+          if (roleErr) {
+            setAuthErrorMessage(
+              `लगइन भयो (${user?.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
+            );
+          } else if (role) {
+            setAuthErrorMessage('');
+          }
+          if (role) {
+            setOwnerInfo({
+              ownerEmail: role.ownerEmail,
+              ownerUidConfigured: role.ownerUidConfigured,
+              ownerEmailHint: role.ownerEmailHint,
+              ownerSource: role.ownerSource,
+              githubRepo: role.githubRepo,
+              tursoConfigured: role.tursoConfigured,
+            });
+          } else {
+            setOwnerInfo({});
+          }
+          if (!authorized) {
+            setMasterHubOpen(false);
+            setOfficialMonitor(null);
+            setGithubDiffs([]);
+            knownPendingIdsRef.current = null;
+            knownOfficialIdsRef.current = null;
+            knownGithubIdsRef.current = null;
+            setActiveTab(prev => (prev === 'admin-folder' ? 'folder-1' : prev));
+          } else if (user) {
+            void checkOfficialSourcesNow(user, true);
+            void scanGithubNow(user, true);
+          }
+          void refreshSubmissionsAndApproved(user, authorized);
         }
-        if (!authorized) {
-          setMasterHubOpen(false);
-          setOfficialMonitor(null);
-          setGithubDiffs([]);
-          knownPendingIdsRef.current = null;
-          knownOfficialIdsRef.current = null;
-          knownGithubIdsRef.current = null;
-          setActiveTab(prev => (prev === 'admin-folder' ? 'folder-1' : prev));
-        } else if (user) {
-          void checkOfficialSourcesNow(user, true);
-          void scanGithubNow(user, true);
-        }
-        void refreshSubmissionsAndApproved(user, authorized);
+      } catch {
+        // Ignore transient network failures inside auth state hydration
       }
     });
     const onGlobalAuthError = (ev: Event) => {
@@ -960,25 +967,24 @@ export default function App() {
       }
     };
     window.addEventListener(AUTH_ERROR_EVENT, onGlobalAuthError);
-    void getRedirectResult(auth)
-      .catch((err: any) => {
-        if (!active) return;
-        const code = String(err?.code || '');
-        const host = typeof window !== 'undefined' ? window.location.hostname : '';
-        if (code === 'auth/unauthorized-domain') {
-          setAuthErrorMessage(
-            `यो डोमेन (${host}) Firebase Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
-          );
-        } else if (code === 'auth/network-request-failed') {
-          setAuthErrorMessage(
-            'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन (auth/network-request-failed)। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
-          );
-        } else if (code && code !== 'auth/popup-closed-by-user') {
-          setAuthErrorMessage(
-            `Google Sign-In असफल भयो (${code}): ${err?.message || 'अज्ञात त्रुटि'}`
-          );
-        }
-      });
+    void consumePendingGoogleRedirectResult().catch((err: any) => {
+      if (!active) return;
+      const code = String(err?.code || '');
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthErrorMessage(
+          `यो डोमेन (${host}) Firebase Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthErrorMessage(
+          'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन (auth/network-request-failed)। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
+        );
+      } else if (code && code !== 'auth/popup-closed-by-user') {
+        setAuthErrorMessage(
+          `Google Sign-In असफल भयो (${code}): ${err?.message || 'अज्ञात त्रुटि'}`
+        );
+      }
+    });
     void refreshMasterStore();
     void refreshSubmissionsAndApproved(null, false);
     return () => {
@@ -2114,6 +2120,7 @@ export default function App() {
       >
         {/* Global Instant Dafa/Anusuchi-to-PDF Quick Finder */}
         <QuickFinderBar
+          isAdminOrOwner={isAdminOrOwner}
           allRows={allRows}
           documents={documents}
           cachedDafaMap={cachedDafaMap}
@@ -2379,6 +2386,7 @@ export default function App() {
         {activeTab === 'compare' && (
           <Suspense fallback={<LazyViewFallback />}>
             <CompareView
+              isAdminOrOwner={isAdminOrOwner}
               documents={documents}
               allRows={allRows}
               cachedDafaMap={cachedDafaMap}
@@ -2685,6 +2693,7 @@ export default function App() {
         <Suspense fallback={null}>
           <LegalReportAndAnalyzerModal
             isOpen={true}
+            isAdminOrOwner={isAdminOrOwner}
             onClose={() => {
               setReportToolsOpen(false);
               notifyUiClose('report-tools');

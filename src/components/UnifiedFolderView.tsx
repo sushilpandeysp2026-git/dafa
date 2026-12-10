@@ -549,6 +549,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
           allRows={allRows}
           cachedDafaMap={cachedDafaMap}
           onOpenPdf={onOpenPdf}
+          isAdminOrOwner={isAdminOrOwner}
         />
       )}
 
@@ -731,6 +732,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
 
               <div className="flex-1 min-w-0">
                 <FolderQuickSearch
+                  isAdminOrOwner={isAdminOrOwner}
                   folderId={folderId}
                   folderName={folderName}
                   themeColor={themeColor}
@@ -969,6 +971,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
 
                   {/* Compact Per-PDF Search Tool (Searches Strictly Inside This PDF Only) */}
                   <DocumentCardQuickSearch
+                    isAdminOrOwner={isAdminOrOwner}
                     folderName={folderName}
                     pdfName={doc.filename}
                     pdfPath={doc.path}

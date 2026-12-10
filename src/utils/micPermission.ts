@@ -51,6 +51,19 @@ export function clearMicPermissionMarker(): void {
   }
 }
 
+export function markMicPermissionDenied(): void {
+  // Keep as prompt instead of permanently locked 'denied' so subsequent mic taps can re-prompt the browser
+  livePermissionState = 'prompt';
+  clearMicPermissionMarker();
+}
+
+export function isMicBlockedOrDeniedSync(): boolean {
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return true;
+  }
+  return false;
+}
+
 export function hasGrantedMicPermission(): boolean {
   if (livePermissionState === 'denied') return false;
   if (livePermissionState === 'granted') return true;

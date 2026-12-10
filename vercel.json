@@ -2,7 +2,8 @@
   "regions": ["sin1"],
   "functions": {
     "api/**/*.ts": {
-      "includeFiles": "firebase-applet-config.json"
+      "includeFiles": "firebase-applet-config.json",
+      "maxDuration": 60
     }
   },
   "headers": [

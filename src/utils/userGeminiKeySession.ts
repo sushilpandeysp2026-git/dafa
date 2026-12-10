@@ -1,9 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
-import { onAuthStateChanged, signInWithPopup, signInWithRedirect, type User } from 'firebase/auth';
+import {
+  browserPopupRedirectResolver,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  type User,
+} from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
 import { safeFetchJson } from './safeFetchJson';
 
 export const AUTH_ERROR_EVENT = 'nepal_legal_auth_error_v1';
+const PENDING_REDIRECT_STORAGE_KEY = 'nepal_legal_pending_redirect_v1';
 
 export interface UnifiedSignInOptions {
   onError?: (message: string) => void;
@@ -53,6 +61,30 @@ function formatSignInErrorMessage(
 }
 
 /**
+ * Only resolves redirect auth if a redirect login was actually initiated in this tab.
+ * Avoids opening hidden cross-origin /__/auth/iframe on normal app boot (prevents mobile 5s PING_TIMEOUT errors).
+ */
+export async function consumePendingGoogleRedirectResult(): Promise<User | null> {
+  if (typeof window === 'undefined') return null;
+  let hasPending = false;
+  try {
+    hasPending = window.sessionStorage.getItem(PENDING_REDIRECT_STORAGE_KEY) === '1';
+    if (hasPending) {
+      window.sessionStorage.removeItem(PENDING_REDIRECT_STORAGE_KEY);
+    }
+  } catch {
+    hasPending = false;
+  }
+
+  if (!hasPending) {
+    return null;
+  }
+
+  const cred = await getRedirectResult(auth, browserPopupRedirectResolver);
+  return cred?.user || null;
+}
+
+/**
  * Single unified Google Sign-In entry point shared across Navbar, App, and all AI features.
  * Deduplicates concurrent clicks, retries once on transient iframe ping timeout, and never leaks unhandled rejections.
  */
@@ -68,7 +100,7 @@ export async function signInWithGoogleUnified(
     const projectHint = options?.projectId ? ` (${options.projectId})` : '';
 
     const attemptPopup = async () => {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       if (cred.user) {
         await refreshAccountGeminiKeyStatus(cred.user, true);
       }
@@ -85,12 +117,13 @@ export async function signInWithGoogleUnified(
         return null;
       }
 
-      // Firebase Auth's gapi iframe ping uses a 5s timeout on web/mobile; retry once if online
+      // Firebase Auth's gapi iframe ping uses a 5s timeout on mobile/web; wait briefly for script warm-up and retry once if online
       if (
         code === 'auth/network-request-failed' &&
         (typeof navigator === 'undefined' || navigator.onLine !== false)
       ) {
         try {
+          await new Promise(resolve => setTimeout(resolve, 450));
           return await attemptPopup();
         } catch (retryErr: any) {
           currentErr = retryErr;
@@ -114,9 +147,19 @@ export async function signInWithGoogleUnified(
         !isInsideIframe()
       ) {
         try {
-          await signInWithRedirect(auth, googleProvider);
+          try {
+            window.sessionStorage.setItem(PENDING_REDIRECT_STORAGE_KEY, '1');
+          } catch {
+            // ignore storage errors
+          }
+          await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
           return null;
         } catch (redirErr: any) {
+          try {
+            window.sessionStorage.removeItem(PENDING_REDIRECT_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
           reportSignInError(formatSignInErrorMessage(redirErr, host, projectHint), options);
           return null;
         }

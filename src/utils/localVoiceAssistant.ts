@@ -197,9 +197,11 @@ export function startBrowserSpeechRecognition(options: {
   onEarlyPreviewStable?: (transcriptSoFar: string) => void;
   onFinal: (transcript: string) => void;
   onError: (message: string) => void;
+  onPermissionBlocked?: () => void;
 }): BrowserSpeechSession {
   if (typeof window === 'undefined') {
-    options.onError('यो डिभाइसमा आवाज पहिचान उपलब्ध छैन।');
+    if (options.onPermissionBlocked) options.onPermissionBlocked();
+    else options.onError('तल सिधै टाइप गरी सोध्नुहोस् — उत्तर आवाजमै सुनाइनेछ।');
     return { stop: () => {}, abort: () => {} };
   }
 
@@ -207,9 +209,8 @@ export function startBrowserSpeechRecognition(options: {
     (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
   if (!SpeechRecognitionCtor) {
-    options.onError(
-      'यस ब्राउजरमा सिधा आवाज पहिचान उपलब्ध छैन। कृपया Chrome/Android/Safari प्रयोग गर्नुहोस् वा तल प्रश्न टाइप गर्नुहोस्।'
-    );
+    if (options.onPermissionBlocked) options.onPermissionBlocked();
+    else options.onError('तल सिधै टाइप गरी सोध्नुहोस् — उत्तर आवाजमै सुनाइनेछ।');
     return { stop: () => {}, abort: () => {} };
   }
 
@@ -336,12 +337,14 @@ export function startBrowserSpeechRecognition(options: {
       }
       clearHoldTimer();
       settled = true;
-      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-        options.onError('कृपया ब्राउजरमा माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
+      if (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
+        if (options.onPermissionBlocked) {
+          options.onPermissionBlocked();
+        } else {
+          options.onError('माइक उपलब्ध नभए पनि तल सिधै टाइप गरी सोध्नुहोस् — उत्तर आवाजमै सुनाइनेछ।');
+        }
       } else if (errCode === 'no-speech') {
-        options.onError('आवाज सुनिएन। पुनः माइक थिचेर नजिकबाट स्पष्ट बोल्नुहोस्।');
-      } else if (errCode === 'audio-capture') {
-        options.onError('मोबाइल वा कम्प्युटरको माइक्रोफोन भेटिएन।');
+        options.onError('आवाज सुनिएन। पुनः माइक थिचेर बोल्नुहोस् वा तल टाइप गर्नुहोस्।');
       } else if (errCode === 'network') {
         options.onError('ब्राउजर आवाज पहिचानमा इन्टरनेट समस्या आयो। कृपया तल टाइप गरेर पनि सोध्न सक्नुहुन्छ।');
       } else {
@@ -368,7 +371,11 @@ export function startBrowserSpeechRecognition(options: {
   } catch {
     clearHoldTimer();
     settled = true;
-    options.onError('माइक्रोफोन सुरु गर्न सकिएन। कृपया तल प्रश्न टाइप गर्नुहोस्।');
+    if (options.onPermissionBlocked) {
+      options.onPermissionBlocked();
+    } else {
+      options.onError('माइक उपलब्ध नभए पनि तल सिधै टाइप गरी सोध्नुहोस् — उत्तर आवाजमै सुनाइनेछ।');
+    }
   }
 
   return {

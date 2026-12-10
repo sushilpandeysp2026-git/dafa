@@ -32,6 +32,7 @@ import { safeFetchJson } from '../utils/safeFetchJson';
 import { findHighlightedDafaSummary } from '../utils/highlightedDafaLookup';
 import { narrateNepaliDocumentaryText, stopNarrator } from '../utils/nepaliNarrator';
 import { VoiceSpeedLockControls } from './VoiceSpeedLockControls';
+import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 
 interface PdfViewerModalProps {
   isOpen: boolean;
@@ -60,6 +61,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   onPageChange,
   onOpenReportForPdf,
 }) => {
+  const { hasPersonalKey, userApiKey } = useUserGeminiKeySession();
+  const canUseGeminiAi = Boolean(isAdminOrOwner || hasPersonalKey);
+
   const [overrideDoc, setOverrideDoc] = React.useState<{
     pdfPath: string;
     pdfName: string;
@@ -238,6 +242,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     await narrateNepaliDocumentaryText({
       text: `${intro}${spokenText.slice(0, 2600)}`,
       language: 'ne',
+      userApiKey: userApiKey || undefined,
+      allowGeminiTts: canUseGeminiAi,
       onStatus: st => {
         if (!narrationCancelRef.current) setReadStatus(st);
       },
@@ -259,6 +265,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     activeHighlightText,
     allRows,
     cachedDafaMap,
+    userApiKey,
+    canUseGeminiAi,
   ]);
 
   if (!isOpen || !activePdfPath) return null;
@@ -448,6 +456,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             ordinanceAmendments={sectionAmendments}
             onOpenOrdinancePdf={handleOpenOrdinancePdf}
             allowDownload={isAdminOrOwner}
+            isAdminOrOwner={isAdminOrOwner}
             onNumPages={setTotalPages}
             onPageChange={setCurrentPage}
             onHighlightMatch={setHighlightMatch}

@@ -16,6 +16,7 @@ export interface NarrateOptions {
   text: string;
   language?: 'ne' | 'en';
   userApiKey?: string;
+  allowGeminiTts?: boolean;
   onStatus?: (status: 'loading' | 'speaking' | 'idle') => void;
   onError?: (msg: string) => void;
   isCancelled?: () => boolean;
@@ -23,13 +24,15 @@ export interface NarrateOptions {
 
 /**
  * Speaks Nepali (or English) legal text progressively using Gemini fluent male documentary voice
- * ('Sadaltager' -> 'Charon' fallback) with automatic browser SpeechSynthesis fallback if offline/quota.
+ * ('Sadaltager' -> 'Charon' fallback) when personal/owner Gemini access is allowed,
+ * or directly via deep male browser SpeechSynthesis (zero API key / zero cost).
  */
 export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promise<void> {
   const {
     text,
     language = 'ne',
     userApiKey,
+    allowGeminiTts = false,
     onStatus,
     onError,
     isCancelled,
@@ -45,33 +48,60 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
     return;
   }
 
+  // Always use free ne-NP-SagarNeural male voice for Nepali narration (zero key spend)
+  const useFreeMaleNeuralTts = language === 'ne' || !userApiKey;
+
   onStatus?.('loading');
 
   const chunks = splitSpeechChunksProgressive(clean, 280, 920, 8);
-  const authHeaders = await getFirebaseAuthHeaders().catch(() => ({} as Record<string, string>));
+  const authHeaders = useFreeMaleNeuralTts
+    ? ({} as Record<string, string>)
+    : await getFirebaseAuthHeaders().catch(() => ({} as Record<string, string>));
 
   const fetchChunkAudio = async (chunkText: string): Promise<string> => {
-    const cacheKey = `${language}::nepali_documentary::${LOCKED_GEMINI_VOICE_NAME}::${chunkText}`;
+    const cachePrefix = useFreeMaleNeuralTts ? 'FREE_SAGAR' : LOCKED_GEMINI_VOICE_NAME;
+    const cacheKey = `${language}::nepali_documentary::${cachePrefix}::${chunkText}`;
     const cached = getCachedClientTtsAudio(cacheKey);
     if (cached) return cached;
 
-    const { ok, data } = await safeFetchJson('/api/gemini/tts', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-      },
-      body: JSON.stringify({
-        text: chunkText,
-        language,
-        voiceName: LOCKED_GEMINI_VOICE_NAME,
-        voiceStyle: 'nepali_documentary',
-        userApiKey: userApiKey || undefined,
-      }),
-    });
+    const { ok, data } = useFreeMaleNeuralTts
+      ? await safeFetchJson('/api/free-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: chunkText,
+            language,
+          }),
+        })
+      : await safeFetchJson('/api/gemini/tts', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...authHeaders,
+          },
+          body: JSON.stringify({
+            text: chunkText,
+            language,
+            voiceName: LOCKED_GEMINI_VOICE_NAME,
+            voiceStyle: 'nepali_documentary',
+            userApiKey: userApiKey || undefined,
+          }),
+        });
 
     if (!ok || !data?.audioBase64) {
-      throw new Error(data?.error || 'Gemini TTS unavailable');
+      if (!useFreeMaleNeuralTts) {
+        // Fallback to free male neural TTS before giving up
+        const fb = await safeFetchJson('/api/free-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: chunkText, language }),
+        });
+        if (fb.ok && fb.data?.audioBase64) {
+          setCachedClientTtsAudio(cacheKey, String(fb.data.audioBase64));
+          return String(fb.data.audioBase64);
+        }
+      }
+      throw new Error(data?.error || 'TTS unavailable');
     }
 
     setCachedClientTtsAudio(cacheKey, data.audioBase64);

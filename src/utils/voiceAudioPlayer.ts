@@ -220,18 +220,18 @@ function connectCinematicVoiceChain(
 
   const highpass = ctx.createBiquadFilter();
   highpass.type = 'highpass';
-  highpass.frequency.value = 65;
+  highpass.frequency.value = 62;
 
   const chestWarmth = ctx.createBiquadFilter();
   chestWarmth.type = 'peaking';
-  chestWarmth.frequency.value = 120;
-  chestWarmth.gain.value = 2.0;
-  chestWarmth.Q.value = 0.9;
+  chestWarmth.frequency.value = 115;
+  chestWarmth.gain.value = 2.4;
+  chestWarmth.Q.value = 0.85;
 
   const clarityPeak = ctx.createBiquadFilter();
   clarityPeak.type = 'peaking';
   clarityPeak.frequency.value = 2850;
-  clarityPeak.gain.value = 2.2;
+  clarityPeak.gain.value = 2.0;
   clarityPeak.Q.value = 1.0;
 
   const compressor = ctx.createDynamicsCompressor();
@@ -251,9 +251,24 @@ function connectCinematicVoiceChain(
   return nodes;
 }
 
+function inferAudioMimeFromBytes(bytes: Uint8Array, explicitMime?: string): string {
+  if (explicitMime) return explicitMime;
+  if (bytes.length >= 4 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+    return 'audio/wav';
+  }
+  if (
+    (bytes.length >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+  ) {
+    return 'audio/mpeg';
+  }
+  return 'audio/wav';
+}
+
 export async function playTtsWavBase64(
   base64Audio: string,
   callbacks?: {
+    mimeType?: string;
     voiceStyle?: VoiceStylePref;
     onStart?: () => void;
     onEnd?: () => void;
@@ -326,7 +341,8 @@ export async function playTtsWavBase64(
     return 'stopped';
   }
 
-  const blob = new Blob([wavBytes as BlobPart], { type: 'audio/wav' });
+  const blobMime = inferAudioMimeFromBytes(wavBytes, callbacks?.mimeType);
+  const blob = new Blob([wavBytes as BlobPart], { type: blobMime });
   const objectUrl = URL.createObjectURL(blob);
   sharedObjectUrl = objectUrl;
 
@@ -426,6 +442,7 @@ export async function playTtsWavBase64(
 export function playTtsWavBase64AndWait(
   base64Audio: string,
   options?: {
+    mimeType?: string;
     voiceStyle?: VoiceStylePref;
     onStart?: () => void;
     isCancelled?: () => boolean;
@@ -445,6 +462,7 @@ export function playTtsWavBase64AndWait(
     };
 
     void playTtsWavBase64(base64Audio, {
+      mimeType: options?.mimeType,
       voiceStyle: options?.voiceStyle,
       onStart: () => {
         playbackToken = activeSpeechToken;
@@ -616,13 +634,13 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   }
 }
 
-// Explicit male voice markers across Google Android, Samsung, Microsoft Windows, Apple iOS/macOS
+// Explicit male voice markers across Google Android, Samsung, Microsoft Windows, Apple iOS/macOS (BBC/Devanagari baritone)
 const MALE_HINTS =
-  /(male|purush|gents|man\b|boy\b|hemant|madhur|prabhat|ravi|rishi|tarun|ajay|vijay|deepak|sunil|anand|sanjay|guy|george|david|mark|alex|daniel|hia|hie|hid|him|mle|smh)/i;
+  /(male|purush|gents|man\b|boy\b|hemant|madhur|prabhat|neeraj|kunal|aarav|kabir|arjun|vikram|ravi|rishi|tarun|ajay|vijay|deepak|sunil|anand|sanjay|sagar|ne-np-x-nmp|hi-in-x-hia|hi-in-x-hie|hi-in-x-hid|en-gb-x-gbd|en-gb-x-rjs|uk english male|george|ryan|oliver|arthur|brian|guy|david|mark|alex|daniel|hia|hie|hid|him|mle|smh)/i;
 
-// Known female voice markers (including Google's single female Nepali voice: ne-np-x-nep and "Nepali (Nepal)")
+// Known female voice markers (including Android Google default Nepali female voices: ne-np-x-nep, "Google नेपाली", "Nepali (Nepal)", Hemkala)
 const FEMALE_HINTS =
-  /(female|mahila|woman|girl|lady|kalpana|swara|neerja|heera|lekha|priya|zira|samantha|victoria|karen|veena|kore|zephyr|susan|catherine|hazel|hib|hic|ne-np-x-nep|nepali\s*\(nepal\)|nepali\(nepal\))/i;
+  /(female|mahila|woman|girl|lady|hemkala|kalpana|swara|neerja|heera|lekha|priya|zira|samantha|victoria|karen|veena|kore|zephyr|susan|catherine|hazel|aria|jenny|sonia|libby|hib|hic|ne-np-x-nep|ne-np-x-nfa|google\s*nepali|google\s*नेपाली|nepali\s*\(nepal\)|nepali\(nepal\))/i;
 
 function pickBestSpeechVoice(
   lang: 'ne' | 'en',
@@ -643,20 +661,35 @@ function pickBestSpeechVoice(
   const isLocked = getStoredVoiceLock();
   const hasDevanagari = /[\u0900-\u097F]/.test(textSample);
 
-  // If voice lock is enabled and we already pinned a voice URI, reuse that exact voice consistently
+  // If voice lock is enabled and we already pinned an explicit MALE (or non-female) voice URI, reuse it consistently
   if (isLocked && (hasDevanagari || lang === 'ne')) {
     const savedUri = pinnedSessionVoiceUri || getStoredLockedBrowserVoiceUri();
     if (savedUri) {
       const pinned = voices.find(v => v.voiceURI === savedUri || v.name === savedUri);
-      if (pinned) {
+      const pinnedDesc = pinned ? `${pinned.name} ${pinned.voiceURI}` : '';
+      const pinnedIsFemale =
+        FEMALE_HINTS.test(pinnedDesc) && !MALE_HINTS.test(pinnedDesc);
+      if (pinned && !pinnedIsFemale) {
         return pinned;
+      }
+      // Clear stale female voice lock from earlier sessions so Android switches to male voice
+      if (pinnedIsFemale) {
+        pinnedSessionVoiceUri = '';
+        setStoredLockedBrowserVoiceUri('');
       }
     }
   }
 
-  // If text is pure English and requested lang is 'en'
+  // If text is pure English and requested lang is 'en' — prioritize BBC British male documentary voices first
   if (lang === 'en' && !hasDevanagari) {
     const enVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('en'));
+    const ukMaleEn = enVoices.find(
+      v =>
+        (v.lang || '').toLowerCase().includes('gb') &&
+        MALE_HINTS.test(`${v.name} ${v.voiceURI}`) &&
+        !FEMALE_HINTS.test(`${v.name} ${v.voiceURI}`)
+    );
+    if (ukMaleEn) return ukMaleEn;
     const maleEn = enVoices.find(
       v =>
         MALE_HINTS.test(`${v.name} ${v.voiceURI}`) &&
@@ -669,13 +702,13 @@ function pickBestSpeechVoice(
   }
 
   // Devanagari text (Nepali legal text):
-  // Prioritize native Nepali male first, then any fluent native Nepali (deep pitch shifted),
-  // then Devanagari male — never use high-pitched female voice unless no alternative exists.
+  // Always prefer an authentic Male Devanagari voice (Native Nepali Male or Madhur/Hemant/hi-IN Male)
+  // OVER Android's female `ne-np-x-nep` voice so fallback keeps the BBC documentary male sound.
   const scored = voices.map(v => {
     const nameUri = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
     const vLang = (v.lang || '').toLowerCase();
-    const isExplicitFemale = FEMALE_HINTS.test(nameUri);
-    const isExplicitMale = MALE_HINTS.test(nameUri) && !isExplicitFemale;
+    const isExplicitMale = MALE_HINTS.test(nameUri);
+    const isExplicitFemale = FEMALE_HINTS.test(nameUri) && !isExplicitMale;
     const isNativeNepali = vLang === 'ne-np' || vLang === 'ne' || vLang.startsWith('ne-');
     const isDevanagariLang =
       isNativeNepali ||
@@ -688,23 +721,24 @@ function pickBestSpeechVoice(
 
     if (isNativeNepali && isExplicitMale) {
       score = 30000;
-    } else if (isNativeNepali && !isExplicitFemale) {
-      score = 24000;
-    } else if (isNativeNepali) {
-      score = 19000;
     } else if (isDevanagariLang && isExplicitMale) {
-      score = 13000;
-      if (/hia|hie|hid|hemant|madhur|rishi|prabhat/i.test(nameUri)) {
+      score = 25000;
+      if (/hia|hie|hid|hemant|madhur|rishi|prabhat|natural|online/i.test(nameUri)) {
         score += 2000;
       }
-    } else if (isDevanagariLang && !isExplicitFemale) {
-      score = 9000;
+    } else if (isNativeNepali && !isExplicitFemale && !/google/i.test(nameUri)) {
+      score = 21000;
+    } else if (isDevanagariLang && !isExplicitFemale && !/google/i.test(nameUri)) {
+      score = 14000;
+    } else if (isNativeNepali) {
+      // Android Google Nepali default voice is female; strictly demote for BBC documentary male style
+      score = isExplicitFemale ? -50000 : 4000;
     } else if (isDevanagariLang) {
-      score = 7000;
+      score = isExplicitFemale ? -50000 : 3000;
     } else if (vLang.startsWith('en') && isExplicitMale) {
       score = 1500;
     } else {
-      score = 10;
+      score = isExplicitFemale ? -50000 : 10;
     }
 
     return { voice: v, score };
@@ -713,8 +747,10 @@ function pickBestSpeechVoice(
   scored.sort((a, b) => b.score - a.score);
   const chosen = scored[0]?.voice;
   if (chosen && isLocked && (hasDevanagari || lang === 'ne')) {
+    const desc = `${chosen.name || ''} ${chosen.voiceURI || ''}`;
+    const chosenIsFemale = FEMALE_HINTS.test(desc) && !MALE_HINTS.test(desc);
     const id = chosen.voiceURI || chosen.name;
-    if (id) {
+    if (id && !chosenIsFemale) {
       pinnedSessionVoiceUri = id;
       setStoredLockedBrowserVoiceUri(id);
     }
@@ -758,8 +794,8 @@ export function speakWithBrowserFallback(
         : matchedVoice?.lang || 'ne-NP';
 
     const voiceDescriptor = `${matchedVoice?.name || ''} ${matchedVoice?.voiceURI || ''}`.toLowerCase();
-    const isActuallyMale =
-      MALE_HINTS.test(voiceDescriptor) && !FEMALE_HINTS.test(voiceDescriptor);
+    const isActuallyFemale = FEMALE_HINTS.test(voiceDescriptor);
+    const isActuallyMale = MALE_HINTS.test(voiceDescriptor) && !isActuallyFemale;
 
     let idx = 0;
     let started = false;
@@ -779,10 +815,10 @@ export function speakWithBrowserFallback(
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
 
-      // Keep locked consistent deep male documentary voice & live speed across every chunk
-      utterance.pitch = isActuallyMale ? 0.90 : 0.80;
+      // BBC documentary deep baritone male cadence & pitch across every fallback chunk
+      utterance.pitch = isActuallyMale ? 0.86 : isActuallyFemale ? 0.68 : 0.78;
       const baseRate = clampVoiceRate(getStoredVoiceRate());
-      utterance.rate = Math.max(0.75, Math.min(1.45, baseRate));
+      utterance.rate = Math.max(0.75, Math.min(1.40, Number((baseRate * 0.95).toFixed(2))));
 
       if (matchedVoice) {
         utterance.voice = matchedVoice;
