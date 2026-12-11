@@ -53,15 +53,15 @@ function selectFreeMaleVoice(
   if (language === 'en' && !hasDevanagari) {
     return {
       voiceName: 'en-GB-RyanNeural',
-      pitch: '-5Hz',
-      rate: '-3%',
+      pitch: '-3Hz',
+      rate: '+2%',
     };
   }
-  // Authentic native Nepali Male neural voice tuned for deep, calm Pahadi BBC documentary narration
+  // Authentic native Nepali Male neural voice tuned for fluent, engaging BBC documentary narration
   return {
     voiceName: 'ne-NP-SagarNeural',
-    pitch: '-8Hz',
-    rate: '-5%',
+    pitch: '-6Hz',
+    rate: '+1%', // increased from -5% to +1% for higher fluency
   };
 }
 

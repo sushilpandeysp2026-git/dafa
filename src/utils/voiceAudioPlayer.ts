@@ -815,10 +815,10 @@ export function speakWithBrowserFallback(
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
 
-      // BBC documentary deep baritone male cadence & pitch across every fallback chunk
-      utterance.pitch = isActuallyMale ? 0.86 : isActuallyFemale ? 0.68 : 0.78;
+      // Deep baritone male pitch and natural pace to emulate Sagar Neural offline
+      utterance.pitch = 0.74;
       const baseRate = clampVoiceRate(getStoredVoiceRate());
-      utterance.rate = Math.max(0.75, Math.min(1.40, Number((baseRate * 0.95).toFixed(2))));
+      utterance.rate = Math.max(0.80, Math.min(1.35, Number((baseRate * 1.02).toFixed(2))));
 
       if (matchedVoice) {
         utterance.voice = matchedVoice;
