@@ -53,15 +53,15 @@ function selectFreeMaleVoice(
   if (language === 'en' && !hasDevanagari) {
     return {
       voiceName: 'en-GB-RyanNeural',
-      pitch: '-3Hz',
-      rate: '+2%',
+      pitch: '0Hz',
+      rate: '0%',
     };
   }
-  // Authentic native Nepali Male neural voice tuned for fluent, engaging BBC documentary narration
+  // Authentic native Nepali Male neural voice tuned for crystal-clear Nepali articulation
   return {
     voiceName: 'ne-NP-SagarNeural',
-    pitch: '-6Hz',
-    rate: '+1%', // increased from -5% to +1% for higher fluency
+    pitch: '0Hz',
+    rate: '0%',
   };
 }
 
@@ -161,11 +161,14 @@ export async function generateFreeMaleNepaliTts(
       };
       setCachedFreeTts(cacheKey, entry);
       return entry;
+    } catch (streamErr: any) {
+      // If edge stream hits truncation, fallback to browser synthesis signal on client side
+      throw new Error(streamErr?.message || 'Free TTS stream failed');
     } finally {
       try {
         tts.close();
       } catch {
-        // ignore close cleanup errors
+        // ignore
       }
     }
   })();
