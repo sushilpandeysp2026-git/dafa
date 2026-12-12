@@ -22,7 +22,7 @@ async function readJsonBodySafe(req: any): Promise<Record<string, any>> {
 }
 
 export default async function handler(req: any, res: any) {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'private, max-age=1800');
   const method = String(req?.method || 'POST').toUpperCase();
   if (method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Method Not Allowed' });

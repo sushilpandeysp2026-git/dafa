@@ -1,6 +1,6 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
-export type FreeNeuralVoiceName = 'ne-NP-SagarNeural' | 'en-GB-RyanNeural';
+export type FreeNeuralVoiceName = 'ne-NP-SagarNeural' | 'ne-NP-HemantaNeural' | 'en-GB-RyanNeural';
 
 interface CachedAudioEntry {
   audioBase64: string;
@@ -41,7 +41,7 @@ function escapeXmlForEdgeSsml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function selectFreeMaleVoice(
+function selectFreeNeuralVoice(
   text: string,
   language?: 'ne' | 'en'
 ): {
@@ -53,15 +53,16 @@ function selectFreeMaleVoice(
   if (language === 'en' && !hasDevanagari) {
     return {
       voiceName: 'en-GB-RyanNeural',
-      pitch: '0Hz',
-      rate: '0%',
+      pitch: '-5Hz',
+      rate: '-3%',
     };
   }
-  // Authentic native Nepali Male neural voice tuned for crystal-clear Nepali articulation
+
+  // Strictly enforce authentic native Nepali Male Pahadi BBC documentary voice (ne-NP-SagarNeural)
   return {
     voiceName: 'ne-NP-SagarNeural',
-    pitch: '0Hz',
-    rate: '0%',
+    pitch: '-8Hz',
+    rate: '-5%',
   };
 }
 
@@ -72,7 +73,7 @@ function selectFreeMaleVoice(
  */
 export async function generateFreeMaleNepaliTts(
   rawText: string,
-  options?: { language?: 'ne' | 'en' }
+  options?: { language?: 'ne' | 'en'; preferredVoice?: string }
 ): Promise<{
   audioBase64: string;
   mimeType: 'audio/mpeg';
@@ -87,7 +88,7 @@ export async function generateFreeMaleNepaliTts(
     throw new Error('बजाउनका लागि पाठ खाली छ।');
   }
 
-  const { voiceName, pitch, rate } = selectFreeMaleVoice(cleanText, options?.language);
+  const { voiceName, pitch, rate } = selectFreeNeuralVoice(cleanText, options?.language);
   const cacheKey = `${voiceName}::${pitch}::${rate}::${cleanText}`;
 
   const cached = getCachedFreeTts(cacheKey);
@@ -161,14 +162,11 @@ export async function generateFreeMaleNepaliTts(
       };
       setCachedFreeTts(cacheKey, entry);
       return entry;
-    } catch (streamErr: any) {
-      // If edge stream hits truncation, fallback to browser synthesis signal on client side
-      throw new Error(streamErr?.message || 'Free TTS stream failed');
     } finally {
       try {
         tts.close();
       } catch {
-        // ignore
+        // ignore close cleanup errors
       }
     }
   })();

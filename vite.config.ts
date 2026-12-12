@@ -31,7 +31,13 @@ function copyRepoDataToPublicPlugin(): Plugin {
   const syncFiles = () => {
     const dataDir = path.resolve(__dirname, 'data');
     const publicDataDir = path.resolve(__dirname, 'public', 'data');
-    for (const fileName of ['summaries.json', 'pdfs.json', 'updafa_inventory.json', 'sabdakosh.json']) {
+    for (const fileName of [
+      'summaries.json',
+      'pdfs.json',
+      'updafa_inventory.json',
+      'sabdakosh.json',
+      'cleanup-report.json',
+    ]) {
       const src = path.join(dataDir, fileName);
       const dest = path.join(publicDataDir, fileName);
       try {
@@ -46,6 +52,31 @@ function copyRepoDataToPublicPlugin(): Plugin {
       } catch {
         // non-fatal
       }
+    }
+
+    try {
+      copyDirRecursiveSync(
+        path.join(dataDir, 'summary-shards'),
+        path.join(publicDataDir, 'summary-shards')
+      );
+    } catch {
+      // non-fatal
+    }
+
+    try {
+      const allRowsSrc = path.resolve(__dirname, 'src', 'data', 'all_rows.json');
+      const allRowsDest = path.join(publicDataDir, 'all_rows.json');
+      if (fs.existsSync(allRowsSrc)) {
+        fs.mkdirSync(publicDataDir, { recursive: true });
+        const sStat = fs.statSync(allRowsSrc);
+        const needsCopy =
+          !fs.existsSync(allRowsDest) ||
+          fs.statSync(allRowsDest).size !== sStat.size ||
+          sStat.mtimeMs > fs.statSync(allRowsDest).mtimeMs;
+        if (needsCopy) fs.copyFileSync(allRowsSrc, allRowsDest);
+      }
+    } catch {
+      // non-fatal
     }
 
     const pdfjsBase = path.resolve(__dirname, 'node_modules', 'pdfjs-dist');
@@ -63,16 +94,50 @@ function copyRepoDataToPublicPlugin(): Plugin {
     buildStart() {
       syncFiles();
     },
+    closeBundle() {
+      // Strip workspace-only screen recordings/screenshots from production dist/ output (~91MB savings)
+      const distDebugAssets = path.resolve(__dirname, 'dist', 'assets', 'aistudio');
+      try {
+        if (fs.existsSync(distDebugAssets)) {
+          fs.rmSync(distDebugAssets, { recursive: true, force: true });
+        }
+      } catch {
+        // non-fatal
+      }
+    },
   };
 }
 
 export default defineConfig(() => {
   return {
     plugins: [copyRepoDataToPublicPlugin(), react(), tailwindcss()],
+    worker: {
+      format: 'es',
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'fuse.js',
+        'marked',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'pdfjs-dist',
+        'pdf-lib',
+        'xlsx',
+      ],
+      exclude: ['@huggingface/transformers'],
     },
     build: {
       rollupOptions: {

@@ -640,6 +640,7 @@ export function speakSabdakoshEntry(
     try {
       const resp = await safeFetchJson('/api/free-tts', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: spokenText, language: 'ne' }),
       });
       if (myToken !== sabdakoshSpeechToken) return;

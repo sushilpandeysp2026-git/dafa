@@ -43,12 +43,13 @@ import type {
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
+  diagnoseMicBlockReason,
   hasGrantedMicPermission,
   isMicBlockedOrDeniedSync,
   markMicPermissionDenied,
   markMicPermissionGranted,
   subscribeMicPermissionState,
-  syncMicPermissionStatus,
+  triggerInstantMicPermissionPrompt,
 } from '../utils/micPermission';
 import {
   LOCKED_GEMINI_VOICE_NAME,
@@ -223,7 +224,6 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   );
 
   useEffect(() => {
-    void syncMicPermissionStatus();
     return subscribeMicPermissionState(granted => {
       setMicGrantedPersistent(granted);
       if (granted) {
@@ -395,6 +395,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       if (useFreeMaleNeuralTts) {
         const resp = await safeFetchJson('/api/free-tts', {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: chunkText,
             language: lang,
@@ -707,10 +708,6 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         setChatInput('');
         void handleSendMessage(transcript);
       },
-      onPermissionBlocked: () => {
-        speechSessionRef.current = null;
-        focusChatInputFallback();
-      },
       onError: errMsg => {
         speechSessionRef.current = null;
         setIsMicRecording(false);
@@ -753,10 +750,9 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   };
 
   const handleToggleMicInput = async () => {
-    unlockVoiceAudioPlayback();
-    stopSpeaking();
-
     if (isMicRecording) {
+      unlockVoiceAudioPlayback();
+      stopSpeaking();
       if (speechSessionRef.current) {
         speechSessionRef.current.stop();
         speechSessionRef.current = null;
@@ -772,37 +768,46 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     if (isMicTranscribing || chatLoading) return;
 
+    // Hardcoded: fire getUserMedia({ audio: true }) synchronously as the very first action
+    // inside the mic button click handler (0ms delay, before any await, audio unlock, or setState).
+    const permissionPromise = triggerInstantMicPermissionPrompt();
+
+    unlockVoiceAudioPlayback();
+    stopSpeaking();
+
     setIsChatMicPermissionError(false);
     setChatMicBlockedPermanent(false);
     setChatNotice('');
     setChatError('');
 
-    // Directly request microphone permission inside this user click event
-    // so mobile Chrome & desktop browsers immediately prompt the native permission dialog
     let stream: MediaStream | null = null;
     try {
-      if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          });
-        } catch (innerErr: any) {
-          if (innerErr?.name === 'OverconstrainedError' || innerErr?.name === 'TypeError') {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          } else {
-            throw innerErr;
-          }
-        }
-        markMicPermissionGranted();
-      }
+      stream = await permissionPromise;
+      markMicPermissionGranted();
     } catch (err: any) {
       const errName = String(err?.name || '');
       if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-        focusChatInputFallback('माइक अनुमति अस्वीकृत भएमा तल प्रश्न टाइप गर्नुहोस् — पुरुष आवाजमै उत्तर सुनाइनेछ।');
+        markMicPermissionDenied();
+        setIsChatMicPermissionError(true);
+        const reason = await diagnoseMicBlockReason();
+        if (reason === 'iframe_blocked') {
+          setChatMicBlockedPermanent(true);
+          focusChatInputFallback('यो Preview फ्रेम (iframe) ले माइक्रोफोन रोकेको छ। कृपया एपलाई नयाँ ट्याबमा खोलेर माइक थिच्नुहोस् वा तल प्रश्न टाइप गर्नुहोस्।');
+        } else if (reason === 'insecure_context') {
+          setChatMicBlockedPermanent(true);
+          focusChatInputFallback('माइक्रोफोन प्रयोग गर्न सुरक्षित HTTPS जडान आवश्यक छ। तल प्रश्न टाइप गर्नुहोस्।');
+        } else {
+          setChatMicBlockedPermanent(reason === 'browser_denied');
+          focusChatInputFallback('माइक्रोफोन अनुमति अस्वीकृत/ब्लक छ। ब्राउजरको ठेगाना पट्टीको ताला (Lock) चिन्हबाट Microphone Allow गर्नुहोस् वा तल प्रश्न टाइप गर्नुहोस्।');
+        }
         return;
       }
       if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
         focusChatInputFallback('उपकरणमा माइक्रोफोन भेटिएन। तल प्रश्न टाइप गर्नुहोस्।');
+        return;
+      }
+      if (errName === 'NotSupportedError') {
+        focusChatInputFallback('यो ब्राउजरमा माइक्रोफोन अनुमति समर्थित छैन। तल प्रश्न टाइप गर्नुहोस्।');
         return;
       }
     }

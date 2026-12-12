@@ -364,7 +364,7 @@ export const LegalReportAndAnalyzerModal: React.FC<LegalReportAndAnalyzerModalPr
       text: textToRead,
       language: 'ne',
       userApiKey: userApiKey || undefined,
-      allowGeminiTts: canUseGeminiAi,
+      
       onStatus: st => {
         if (st === 'idle' && !speakCancelRef.current) {
           setSpeakingTag(null);

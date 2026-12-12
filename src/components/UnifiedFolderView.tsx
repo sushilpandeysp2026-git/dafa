@@ -1232,7 +1232,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       onClick={() => onOpenModal(row, folderRows)}
                       className={`${styles.tableHover} cursor-pointer transition-colors ${
                         isAnusuchi ? 'bg-purple-50/20' : ''
-                      }`}
+                      } ${!fSpan?.isFirst && !pSpan?.isFirst ? 'cv-auto-row' : ''}`}
                     >
                       <td className="py-2.5 px-3 text-center text-slate-500 font-mono whitespace-nowrap">
                         {toDevaNum(serialNo)}

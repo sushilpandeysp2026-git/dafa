@@ -17,6 +17,7 @@ import {
   FloatingAiAssistantWidget,
   type VoiceActionPayload,
 } from './components/FloatingAiAssistantWidget';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const JillaSamitiPurjaPrakriyaView = lazy(() =>
   import('./components/JillaSamitiPurjaPrakriyaView').then(m => ({
@@ -100,7 +101,13 @@ import { buildDafaSummaryDocId, findBestDafaRecordForRow } from './utils/summary
 import { buildSectionSpokenNepali } from './utils/cleanSpokenNepali';
 import { groupPortalSearchMatchesByDocument } from './utils/localVoiceAssistant';
 import {
+  getCanonicalLegalRowKey,
+  scheduleSilentAiPreload,
+  syncRowsWithSemanticBrain,
+} from './utils/localSemanticBrain';
+import {
   clearClientAuthRole,
+  ensurePdfDafaShardLoaded,
   fetchAuthRoleFromServer,
   getLastAuthRoleError,
   listAllCachedDafaSummaries,
@@ -131,6 +138,11 @@ import {
   consumePendingGoogleRedirectResult,
   signInWithGoogleUnified,
 } from './utils/userGeminiKeySession';
+import {
+  clearInMemoryGoogleSession,
+  getActiveAuthUser,
+  subscribeActiveAuthUser,
+} from './utils/googleAuthSession';
 import {
   filterUnsyncedGithubDiffs,
   markGithubPdfSyncedInStorage,
@@ -413,11 +425,21 @@ export default function App() {
   const [currentPdfHighlight, setCurrentPdfHighlight] = useState('');
   const [livePdfPage, setLivePdfPage] = useState<number>(1);
   const [voiceSearchTrigger, setVoiceSearchTrigger] = useState<{ text: string; seq: number } | null>(null);
+  const [highlightedVoiceRow, setHighlightedVoiceRow] = useState<{
+    row: LegalRow;
+    key: string;
+    seq: number;
+  } | null>(null);
   const [voiceTurnSeed, setVoiceTurnSeed] = useState<{
     id: string;
     userPrompt?: string;
     assistantReply?: string;
   } | null>(null);
+
+  // Silent background AI brain preload 3s after initial page load (zero UI popup)
+  useEffect(() => {
+    return scheduleSilentAiPreload(3000);
+  }, []);
 
   // Pre-selected document filter when user clicks from Directory
   const [selectedDocFilter, setSelectedDocFilter] = useState<string>('all');
@@ -533,6 +555,12 @@ export default function App() {
     }
     return map;
   }, [cachedDafaSummaries]);
+
+  useEffect(() => {
+    if (allRows.length > 0) {
+      syncRowsWithSemanticBrain(allRows, cachedDafaMap, cachedPdfSummaries);
+    }
+  }, [allRows, cachedDafaMap, cachedPdfSummaries]);
 
   const summaryCoverage = useMemo(
     () =>
@@ -908,7 +936,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    const unsub = onAuthStateChanged(auth, async user => {
+    const syncResolvedUser = async (user: User | null, autoOpenAdmin: boolean) => {
       if (!active) return;
       try {
         setCurrentUser(user);
@@ -950,6 +978,9 @@ export default function App() {
             knownGithubIdsRef.current = null;
             setActiveTab(prev => (prev === 'admin-folder' ? 'folder-1' : prev));
           } else if (user) {
+            if (autoOpenAdmin) {
+              setActiveTab('admin-folder');
+            }
             void checkOfficialSourcesNow(user, true);
             void scanGithubNow(user, true);
           }
@@ -958,6 +989,14 @@ export default function App() {
       } catch {
         // Ignore transient network failures inside auth state hydration
       }
+    };
+    const unsub = onAuthStateChanged(auth, async user => {
+      // Preserve an active in-memory direct Google OAuth session if Firebase emits null.
+      const effectiveUser = user || getActiveAuthUser();
+      await syncResolvedUser(effectiveUser, false);
+    });
+    const unsubDirectGoogle = subscribeActiveAuthUser(user => {
+      void syncResolvedUser(user, Boolean(user));
     });
     const onGlobalAuthError = (ev: Event) => {
       if (!active) return;
@@ -973,11 +1012,11 @@ export default function App() {
       const host = typeof window !== 'undefined' ? window.location.hostname : '';
       if (code === 'auth/unauthorized-domain') {
         setAuthErrorMessage(
-          `यो डोमेन (${host}) Firebase Authorized Domains मा थपिएको छैन। Firebase Console → Authentication → Settings → Authorized domains मा "${host}" थप्नुहोस्।`
+          `यो डोमेन (${host}) Google Sign-In को Authorized Domains मा थपिएको छैन। Console मा "${host}" थप्नुहोस्।`
         );
       } else if (code === 'auth/network-request-failed') {
         setAuthErrorMessage(
-          'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन (auth/network-request-failed)। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
+          'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
         );
       } else if (code && code !== 'auth/popup-closed-by-user') {
         setAuthErrorMessage(
@@ -985,12 +1024,31 @@ export default function App() {
         );
       }
     });
+    const onShardsHydrated = (ev: Event) => {
+      if (!active) return;
+      const detail = (ev as CustomEvent<{
+        pdfSummaries?: StoredPdfSummaryRecord[];
+        dafaSummaries?: StoredDafaSummaryRecord[];
+      }>).detail;
+      if (!detail) return;
+      startTransition(() => {
+        if (Array.isArray(detail.pdfSummaries) && detail.pdfSummaries.length > 0) {
+          setRawFirestorePdfSummaries(detail.pdfSummaries);
+        }
+        if (Array.isArray(detail.dafaSummaries) && detail.dafaSummaries.length > 0) {
+          setRawFirestoreDafaSummaries(detail.dafaSummaries);
+        }
+      });
+    };
+    window.addEventListener('nepal_legal_shards_hydrated_v1', onShardsHydrated);
     void refreshMasterStore();
     void refreshSubmissionsAndApproved(null, false);
     return () => {
       active = false;
       unsub();
+      unsubDirectGoogle();
       window.removeEventListener(AUTH_ERROR_EVENT, onGlobalAuthError);
+      window.removeEventListener('nepal_legal_shards_hydrated_v1', onShardsHydrated);
     };
   }, [refreshMasterStore]);
 
@@ -1047,15 +1105,18 @@ export default function App() {
       projectId: firebaseConfig.projectId,
     });
     if (signedUser) {
-      const role = await fetchAuthRoleFromServer(signedUser);
+      setCurrentUser(signedUser);
+      const role = await fetchAuthRoleFromServer(signedUser, true);
       const roleErr = !role ? getLastAuthRoleError() : '';
+      const authorized = Boolean(role?.isAdminOrOwner);
       setIsOwner(Boolean(role?.isOwner));
-      setIsAdminOrOwner(Boolean(role?.isAdminOrOwner));
+      setIsAdminOrOwner(authorized);
       if (roleErr) {
         setAuthErrorMessage(
           `लगइन भयो (${signedUser.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
         );
       } else if (role) {
+        setAuthErrorMessage('');
         setOwnerInfo({
           ownerEmail: role.ownerEmail,
           ownerUidConfigured: role.ownerUidConfigured,
@@ -1065,20 +1126,30 @@ export default function App() {
           tursoConfigured: role.tursoConfigured,
         });
       }
+      if (authorized) {
+        setActiveTab('admin-folder');
+        void checkOfficialSourcesNow(signedUser, true);
+        void scanGithubNow(signedUser, true);
+      }
+      void refreshSubmissionsAndApproved(signedUser, authorized);
     }
     return signedUser;
-  }, []);
+  }, [checkOfficialSourcesNow, refreshSubmissionsAndApproved, scanGithubNow]);
 
   const handleSignOut = useCallback(async (): Promise<void> => {
+    clearInMemoryGoogleSession();
     clearClientAuthRole();
+    setCurrentUser(null);
     setIsOwner(false);
     setIsAdminOrOwner(false);
     setOwnerInfo({});
-    await signOut(auth);
+    setMasterHubOpen(false);
+    setActiveTab(prev => (prev === 'admin-folder' ? 'folder-1' : prev));
+    await signOut(auth).catch(() => {});
   }, []);
 
   const handleRefreshAuthRole = useCallback(async (): Promise<void> => {
-    const u = auth.currentUser;
+    const u = getActiveAuthUser();
     if (!u) return;
     const role = await fetchAuthRoleFromServer(u, true);
     const roleErr = !role ? getLastAuthRoleError() : '';
@@ -1100,8 +1171,11 @@ export default function App() {
         tursoConfigured: role.tursoConfigured,
       });
     }
+    if (authorized) {
+      setActiveTab('admin-folder');
+    }
     void refreshSubmissionsAndApproved(u, authorized);
-  }, []);
+  }, [refreshSubmissionsAndApproved]);
 
   const pendingSubmissionsList = useMemo(
     () => submissions.filter(s => s.status === 'pending'),
@@ -1634,8 +1708,23 @@ export default function App() {
     }
   };
 
+  const warmPdfShardOnDemand = useCallback((pathOrName: string) => {
+    if (!pathOrName || pathOrName.startsWith('blob:')) return;
+    void ensurePdfDafaShardLoaded(pathOrName).then(shardItems => {
+      if (!shardItems || shardItems.length === 0) return;
+      startTransition(() => {
+        setRawFirestoreDafaSummaries(prev => {
+          const existing = new Set(prev.map(x => x.docId));
+          const fresh = shardItems.filter(x => x.docId && !existing.has(x.docId));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+      });
+    });
+  }, []);
+
   // Open PDF viewer at page (with optional section heading highlight)
   const handleOpenPdf = (path: string, page: string, highlightText?: string) => {
+    warmPdfShardOnDemand(path);
     const doc = documents.find(d => d.path === path);
     setCurrentPdfPath(path);
     setCurrentPdfName(doc ? doc.filename : path.split('/').pop() || 'कागजात.pdf');
@@ -1675,6 +1764,7 @@ export default function App() {
 
   // Switch to All Docs table with specific doc filtered
   const handleSelectDocFromDirectory = (filename: string) => {
+    warmPdfShardOnDemand(filename);
     setSelectedDocFilter(filename);
     switchTab('all');
   };
@@ -1694,6 +1784,7 @@ export default function App() {
 
   // Open Gemini PDF Summary modal
   const handleOpenPdfSummary = (docPath: string, page: string = '') => {
+    warmPdfShardOnDemand(docPath);
     setSummaryDocPath(docPath);
     setSummaryPage(page);
     setPdfSummaryOpen(true);
@@ -1881,7 +1972,7 @@ export default function App() {
 
   const handleExecuteVoiceAction = useCallback(
     (payload: VoiceActionPayload) => {
-      const { action, params, matchedPdfPath, matchedPage } = payload;
+      const { action, params, matchedPdfPath, matchedPage, matchedRow } = payload;
 
       const resolveTargetDoc = () => {
         if (matchedPdfPath) {
@@ -1942,6 +2033,24 @@ export default function App() {
         return bestScore > 0 ? bestDoc : undefined;
       };
 
+      const resolveTargetRow = (targetDoc?: DocumentSummary): LegalRow | undefined => {
+        if (matchedRow) return matchedRow;
+        const targetPath = targetDoc?.path || matchedPdfPath || params?.pdfPath || '';
+        if (!targetPath) return undefined;
+        const docRows = allRows.filter(r => r.pdf_path === targetPath);
+        if (docRows.length === 0) return undefined;
+        const wantedPg = (matchedPage || params?.page || '').trim();
+        if (wantedPg) {
+          const byPage = docRows.find(
+            r =>
+              (r.title_page || '').trim() === wantedPg ||
+              (r.anusuchi_print_page || '').trim() === wantedPg
+          );
+          if (byPage) return byPage;
+        }
+        return docRows[0];
+      };
+
       if (action === 'close_viewer') {
         setPdfViewerOpen(false);
         setActiveModalRow(null);
@@ -1974,17 +2083,6 @@ export default function App() {
         return;
       }
 
-      if (action === 'open_pdf' || action === 'read_pdf') {
-        const targetDoc = resolveTargetDoc();
-        if (targetDoc) {
-          const pg = matchedPage || params?.page || '1';
-          if (action === 'open_pdf' || !pdfViewerOpen || targetDoc.path !== currentPdfPath) {
-            handleOpenPdf(targetDoc.path, pg, params?.sectionQuery || '');
-          }
-        }
-        return;
-      }
-
       if (action === 'open_summary') {
         const targetDoc = resolveTargetDoc();
         const targetPath = targetDoc?.path || currentPdfPath || documents[0]?.path || '';
@@ -1994,23 +2092,64 @@ export default function App() {
         return;
       }
 
-      if (action === 'search_dafa') {
-        setPdfViewerOpen(false);
-        const searchQ = (
-          params?.sectionQuery ||
-          params?.pdfQuery ||
-          params?.question ||
-          ''
-        ).trim();
-        if (searchQ) {
-          setVoiceSearchTrigger({ text: searchQ, seq: Date.now() });
-          if (typeof window !== 'undefined') {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (
+        action === 'open_pdf' ||
+        action === 'read_pdf' ||
+        action === 'search_dafa' ||
+        action === 'ask_question'
+      ) {
+        const targetDoc = resolveTargetDoc();
+        const targetRow = resolveTargetRow(targetDoc);
+
+        if (targetRow) {
+          setHighlightedVoiceRow({
+            row: targetRow,
+            key: getCanonicalLegalRowKey(targetRow),
+            seq: Date.now(),
+          });
+          if (activeTab !== 'all') {
+            switchTab('all');
+          }
+          const isSchedule = isAnusuchiRow(targetRow);
+          const exactRowPage = isSchedule
+            ? targetRow.anusuchi_print_page || targetRow.title_page || matchedPage || '1'
+            : targetRow.title_page || targetRow.anusuchi_print_page || matchedPage || '1';
+          const highlightHint =
+            [getDisplaySectionId(targetRow), getDisplaySectionTitle(targetRow)]
+              .filter(Boolean)
+              .join(' ') ||
+            [targetRow.anusuchi_id, targetRow.anusuchi_title].filter(Boolean).join(' ') ||
+            params?.sectionQuery ||
+            '';
+
+          if (action !== 'read_pdf' || !pdfViewerOpen || targetRow.pdf_path !== currentPdfPath) {
+            handleOpenPdf(targetRow.pdf_path, exactRowPage, highlightHint);
+          }
+          return;
+        }
+
+        if (targetDoc) {
+          const pg = matchedPage || params?.page || '1';
+          if (action !== 'read_pdf' || !pdfViewerOpen || targetDoc.path !== currentPdfPath) {
+            handleOpenPdf(targetDoc.path, pg, params?.sectionQuery || '');
+          }
+          return;
+        }
+
+        if (action === 'search_dafa') {
+          const searchQ = (
+            params?.sectionQuery ||
+            params?.pdfQuery ||
+            params?.question ||
+            ''
+          ).trim();
+          if (searchQ) {
+            setVoiceSearchTrigger({ text: searchQ, seq: Date.now() });
           }
         }
       }
     },
-    [documents, pdfViewerOpen, currentPdfPath, switchTab]
+    [documents, allRows, activeTab, pdfViewerOpen, currentPdfPath, switchTab]
   );
 
   return (
@@ -2362,6 +2501,8 @@ export default function App() {
               onClearDocFilter={() => setSelectedDocFilter('all')}
               onExportExcel={filtered => void handleExportExcelAll(filtered)}
               onExportCsv={filtered => void handleExportCsvAll(filtered)}
+              highlightedRowKey={highlightedVoiceRow?.key || ''}
+              highlightedRowSeq={highlightedVoiceRow?.seq || 0}
             />
           </Suspense>
         )}
@@ -2542,6 +2683,7 @@ export default function App() {
 
       {/* Embedded PDF Page Verifier Modal */}
       {pdfViewerOpen && (
+        <ErrorBoundary sectionLabel="PDF दर्शक" onReset={() => setPdfViewerOpen(false)}>
         <Suspense fallback={null}>
           <PdfViewerModal
             isOpen={true}
@@ -2568,10 +2710,12 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Gemini AI PDF Summary Modal */}
       {pdfSummaryOpen && (
+        <ErrorBoundary sectionLabel="दस्तावेज सारांश" onReset={() => setPdfSummaryOpen(false)}>
         <Suspense fallback={null}>
           <PdfSummaryModal
             isOpen={true}
@@ -2604,10 +2748,12 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Master Summary Store & Batch Generator Hub (Owner/Admin only) */}
       {isAdminOrOwner && masterHubOpen && (
+        <ErrorBoundary sectionLabel="मास्टर सारांश केन्द्र" onReset={() => setMasterHubOpen(false)}>
         <Suspense fallback={null}>
           <MasterSummaryHubModal
             isOpen={true}
@@ -2639,6 +2785,7 @@ export default function App() {
             onOpenExternalAiModal={handleOpenExternalAiModal}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Privacy Policy & Terms of Use Modals */}
@@ -2710,6 +2857,7 @@ export default function App() {
 
       {/* Multi-turn Legal Chatbot & Local/Google Search Drawer */}
       {(chatOpen || chatHasOpened) && (
+        <ErrorBoundary sectionLabel="कानुनी सहायक च्याट" onReset={() => setChatOpen(false)}>
         <Suspense fallback={null}>
           <LegalChatbotDrawer
             isOpen={chatOpen}
@@ -2729,6 +2877,7 @@ export default function App() {
             cachedPdfSummaries={cachedPdfSummaries}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Draggable, Non-Deletable Floating Legal Assistant Widget */}

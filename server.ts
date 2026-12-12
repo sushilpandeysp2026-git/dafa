@@ -85,6 +85,7 @@ import dailyBackupApiHandler from './api/daily-backup.js';
 import userGeminiKeyApiHandler from './api/user-gemini-key.js';
 import updafaInventoryApiHandler from './api/updafa-inventory.js';
 import sabdakoshApiHandler from './api/sabdakosh.js';
+import syncParityApiHandler from './api/sync-parity.js';
 import {
   getUserSavedGeminiKeySecret,
   verifyFirebaseTokenAndResolveRole,
@@ -402,6 +403,9 @@ app.all('/api/save-summary', express.json({ limit: '15mb' }), (req, res) => {
 });
 app.all('/api/daily-backup', express.json({ limit: '2mb' }), (req, res) => {
   void dailyBackupApiHandler(req, res);
+});
+app.get('/api/sync-parity', (req, res) => {
+  void syncParityApiHandler(req, res);
 });
 app.all('/api/user-gemini-key', express.json({ limit: '64kb' }), (req, res) => {
   void userGeminiKeyApiHandler(req, res);
@@ -723,7 +727,33 @@ app.post('/api/gemini/tts', async (req, res) => {
 // 3e-free. Zero-key Free Nepali Male Pahadi BBC Documentary TTS (ne-NP-SagarNeural / en-GB-RyanNeural)
 app.post('/api/free-tts', async (req, res) => {
   try {
-    const body = req.body || {};
+    let body: Record<string, any> =
+      req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : {};
+    if (!body.text && typeof req.body === 'string' && req.body.trim()) {
+      try {
+        body = JSON.parse(req.body);
+      } catch {
+        // ignore invalid json string
+      }
+    }
+    if (!body.text && !req.readableEnded) {
+      const rawChunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.length;
+        if (total > 256 * 1024) break;
+        rawChunks.push(buf);
+      }
+      const rawStr = Buffer.concat(rawChunks).toString('utf8').trim();
+      if (rawStr.startsWith('{')) {
+        try {
+          body = JSON.parse(rawStr);
+        } catch {
+          // ignore
+        }
+      }
+    }
     const text = String(body.text || '').trim();
     const language = body.language === 'ne' || body.language === 'en' ? body.language : undefined;
     if (!text) {

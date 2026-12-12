@@ -190,16 +190,27 @@ export async function diagnoseMicBlockReason(): Promise<
   return 'browser_denied';
 }
 
+/**
+ * Synchronously triggers the browser's native microphone permission dialog
+ * inside a direct user click/tap handler (zero prior awaits or permission queries).
+ */
+export function triggerInstantMicPermissionPrompt(): Promise<MediaStream> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.getUserMedia !== 'function'
+  ) {
+    return Promise.reject(Object.assign(new Error('MICROPHONE_UNSUPPORTED'), { name: 'NotSupportedError' }));
+  }
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
 export function subscribeMicPermissionState(callback: (granted: boolean) => void): () => void {
   if (typeof window === 'undefined') return () => {};
   const handler = () => {
     callback(hasGrantedMicPermission());
   };
   window.addEventListener(MIC_PERMISSION_EVENT, handler);
-  void syncMicPermissionStatus().then(state => {
-    if (state === 'granted') browserVerifiedGranted = true;
-    callback(hasGrantedMicPermission());
-  });
   return () => {
     window.removeEventListener(MIC_PERMISSION_EVENT, handler);
   };
