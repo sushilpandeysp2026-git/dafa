@@ -171,10 +171,108 @@ export function isConstitutionDocument(info: {
   return /संविधान|संबिधान|constitution/i.test(hay);
 }
 
+const NEPALI_BS_MONTHS: Record<string, string> = {
+  '01': 'वैशाख',
+  '02': 'जेठ',
+  '03': 'असार',
+  '04': 'साउन',
+  '05': 'भदौ',
+  '06': 'असोज',
+  '07': 'कात्तिक',
+  '08': 'मंसिर',
+  '09': 'पुस',
+  '10': 'माघ',
+  '11': 'फागुन',
+  '12': 'चैत',
+};
+
+const PAREN_AMENDMENT_OR_DATE_RE =
+  /\(\s*(?:[^)]*(?:संशोधन|संसोधन|संस्करण|प्रयोजन|आयोग\s*प्रयोजन|[12०-२][0-9०-९]{3})[^)]*)\)/gi;
+
+/**
+ * Extracts trailing/parenthesized BS publication date (e.g. "२०५७-०३-०७") and
+ * optional bracketed amendment note (e.g. "आठौँ संसोधन २०५६") from a PDF filename or metadata.
+ */
+export function extractPdfPublicationDate(
+  rawPdfName: string,
+  meta?: { issueDateBs?: string; amendmentLabel?: string }
+): { issueDateBs: string; amendmentNote: string } {
+  let issueDateBs = String(meta?.issueDateBs || '').trim();
+  let amendmentNote = String(meta?.amendmentLabel || '').trim();
+
+  const raw = String(rawPdfName || '').trim();
+  const base = (raw.includes('/') ? raw.split('/').pop() || raw : raw)
+    .replace(/(?:\.pdf)+$/gi, '')
+    .trim();
+
+  if (!issueDateBs && base) {
+    const fullDateMatches = base.match(
+      /[12०-२][0-9०-९]{3}\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2}/g
+    );
+    if (fullDateMatches && fullDateMatches.length > 0) {
+      issueDateBs = convertAsciiDigitsToDevanagari(
+        fullDateMatches[fullDateMatches.length - 1].replace(/[–/]/g, '-').replace(/\s+/g, '')
+      );
+    } else {
+      const afterParenYear = base.match(/\)\s*,\s*([12०-२][0-9०-९]{3})\s*$/);
+      if (afterParenYear && afterParenYear[1]) {
+        issueDateBs = convertAsciiDigitsToDevanagari(afterParenYear[1]);
+      } else {
+        const trailingCommaYear = base.match(/,\s*([12०-२][0-9०-९]{3})\s*$/);
+        if (trailingCommaYear && trailingCommaYear[1]) {
+          issueDateBs = convertAsciiDigitsToDevanagari(trailingCommaYear[1]);
+        }
+      }
+    }
+  }
+
+  if (!amendmentNote && base) {
+    const bracketMatches = Array.from(base.matchAll(/\(([^)]+)\)/g))
+      .map(m => m[1].trim())
+      .filter(
+        b =>
+          /(?:संशोधन|संसोधन|संस्करण|प्रयोजन)/i.test(b) &&
+          !/^[12०-२][0-9०-९]{3}(?:[-–/][0-9०-९]{1,2}){2}$/.test(b)
+      );
+    if (bracketMatches.length > 0) {
+      amendmentNote = bracketMatches.join(', ').replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  return { issueDateBs, amendmentNote };
+}
+
+/**
+ * Formats a BS date string like "२०५७-०३-०७" into natural spoken Nepali:
+ * "२०५७ साल असार ७ गते" (never reads dashes or leading zeros as "शून्य").
+ */
+export function formatBsDateForSpeech(bsDate: string): string {
+  const clean = String(bsDate || '').trim();
+  if (!clean) return '';
+  const ascii = convertDevaDigitsToAscii(clean);
+  const m = ascii.match(/^([12]\d{3})[-–/](\d{1,2})[-–/](\d{1,2})$/);
+  if (m) {
+    const yr = convertAsciiDigitsToDevanagari(m[1]);
+    const moKey = m[2].padStart(2, '0');
+    const monthName = NEPALI_BS_MONTHS[moKey];
+    const day = convertAsciiDigitsToDevanagari(String(parseInt(m[3], 10)));
+    if (monthName) {
+      return `${yr} साल ${monthName} ${day} गते`;
+    }
+    return `${yr} साल ${convertAsciiDigitsToDevanagari(String(parseInt(m[2], 10)))} महिना ${day} गते`;
+  }
+  const yOnly = ascii.match(/^([12]\d{3})$/);
+  if (yOnly) {
+    return `${convertAsciiDigitsToDevanagari(yOnly[1])} साल`;
+  }
+  return convertAsciiDigitsToDevanagari(clean);
+}
+
 /**
  * Cleans a PDF filename for natural spoken citation:
  * - Removes leading list numbering (e.g. "१.१. ", "१२.८. ", "संगालो-९ - ")
- * - Removes trailing/parenthesized issue/amendment dates (e.g. "(२०७२-०६-०३)", ", २०७५-०५-०१", ", २०८१")
+ * - Removes parenthetical amendment/edition/purpose/date labels (e.g. "(आठौँ संसोधन २०५६)", "(तेस्रो संसोधन२०५८)", "(एक्काइसौ संसोधन)", "(भुमि आयोग प्रयोजन)", "(२०७२-०६-०३)")
+ * - Removes trailing issue/publication dates (e.g. ", २०५७-०३-०७", ", २०८३-०२-११", "२०८३-०३-०२", ",२०४०") while keeping enactment years (e.g. "२०१९", "२०२१")
  * - Removes ".pdf" / ".pdf.pdf" extensions
  */
 export function cleanPdfTitleForSpeech(rawPdfName: string): string {
@@ -184,7 +282,13 @@ export function cleanPdfTitleForSpeech(rawPdfName: string): string {
     name = name.split('/').pop() || name;
   }
   name = name.replace(/(?:\.pdf)+$/gi, '').trim();
-  name = name.replace(/^[•\*\-\s]*(?:संगालो[-\s]*[०-९\d]+\s*[-–:]\s*|[०-९\d]+(?:\.[०-९\d]+)*\.?\s*)/i, '');
+  name = name.replace(
+    /^[•\*\-\s]*(?:संगालो[-\s]*[०-९\d]+\s*[-–:]\s*|[०-९\d]+(?:\.[०-९\d]+)*\.?\s*)/i,
+    ''
+  );
+  // Remove parenthetical amendment/edition/purpose/date notes anywhere in the filename (preserving short technical acronyms like "(UAV)")
+  name = name.replace(PAREN_AMENDMENT_OR_DATE_RE, ' ');
+  // Remove trailing full dates (with or without comma/parentheses/spaces before date)
   name = name.replace(
     /[\s,]*\(\s*[12०-२][0-9०-९]{3}(?:\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2})?\s*\)\s*$/g,
     ''
@@ -193,15 +297,34 @@ export function cleanPdfTitleForSpeech(rawPdfName: string): string {
     /[\s,]*[12०-२][0-9०-९]{3}\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2}\s*$/g,
     ''
   );
+  // Preserve enactment year attached via comma on statutes/rules (e.g. "निजामती सेवा नियमावली, २०५०") before removing standalone trailing publication years
+  name = name.replace(
+    /(ऐन|संहिता|नियमावली|नियमहरू|नियमहरु)\s*,\s*([12०-२][0-9०-९]{3})\s*$/g,
+    '$1 $2'
+  );
+  // Remove trailing comma + standalone year attached after non-statute titles (e.g. "नेपाली बृहत् शब्दकोश, २०४०")
   name = name.replace(/,\s*[12०-२][0-9०-९]{3}\s*$/g, '');
   name = name.replace(/(?:\.pdf)+$/gi, '').trim();
+  // Polish common filename spelling typos for crisp pronunciation
+  name = name
+    .replace(/संबिधान/g, 'संविधान')
+    .replace(/भुमि/g, 'भूमि')
+    .replace(/सम्बन्धि/g, 'सम्बन्धी')
+    .replace(/अनसुूची/g, 'अनुसूची')
+    .replace(/निदेशिका/g, 'निर्देशिका')
+    .replace(/नियमहरु/g, 'नियमहरू')
+    .replace(/,\s*को\b/g, ' को')
+    .replace(/\s+/g, ' ');
   return name.replace(/[,\s]+$/, '').trim();
 }
 
 /**
- * Strips technical document metadata headers, trailing PDF dates, and citation preambles before speaking.
+ * Strips technical document metadata headers, trailing PDF dates, parenthetical amendments, and citation preambles before speaking.
  */
-export function stripPreambleForSpeech(rawText: string): string {
+export function stripPreambleForSpeech(
+  rawText: string,
+  options?: { preserveDates?: boolean }
+): string {
   if (!rawText) return '';
   let cleaned = String(rawText).trim();
 
@@ -232,18 +355,22 @@ export function stripPreambleForSpeech(rawText: string): string {
     ''
   );
 
-  cleaned = cleaned.replace(
-    /[\s,]*\(\s*[12०-२][0-9०-९]{3}(?:\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2})?\s*\)(?=\s*(?:\.pdf|\*\*|\(|$|\s))/gi,
-    ' '
-  );
-  cleaned = cleaned.replace(
-    /(?:,\s*|\s+)[12०-२][0-9०-९]{3}\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2}(?=\s*(?:\.pdf|\*\*|\(|[,।]|$))/gi,
-    ' '
-  );
-  cleaned = cleaned.replace(
-    /,\s*[12०-२][0-9०-९]{3}(?=\s*\.pdf)/gi,
-    ''
-  );
+  if (!options?.preserveDates) {
+    // Strip parenthetical amendment/purpose notes inside spoken legal titles
+    cleaned = cleaned.replace(PAREN_AMENDMENT_OR_DATE_RE, ' ');
+    cleaned = cleaned.replace(
+      /[\s,]*\(\s*[12०-२][0-9०-९]{3}(?:\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2})?\s*\)(?=\s*(?:\.pdf|\*\*|\(|$|\s))/gi,
+      ' '
+    );
+    cleaned = cleaned.replace(
+      /(?:,\s*|\s+)[12०-२][0-9०-९]{3}\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2}(?=\s*(?:\.pdf|\*\*|\(|[,।]|$))/gi,
+      ' '
+    );
+    cleaned = cleaned.replace(
+      /,\s*[12०-२][0-9०-९]{3}(?=\s*\.pdf)/gi,
+      ''
+    );
+  }
 
   cleaned = cleaned.replace(/\(\s*पृ[\\.०]*\s*[०-९\d]+\s*\)/gi, ' ');
   cleaned = cleaned.replace(/\(\s*पृष्ठ\s*[०-९\d]+\s*\)/gi, ' ');
@@ -255,12 +382,13 @@ export function stripPreambleForSpeech(rawText: string): string {
 /**
  * Cleans any text into crystal-clear, fluent spoken Nepali.
  * Guarantees ZERO "Sunya", "dot", "dasmalab", or "asterisk" pronunciations,
- * no PDF trailing dates, proper धारा (Constitution) vs दफा (other laws) wording,
+ * no PDF trailing dates or parenthetical amendments (unless preserveDates=true),
+ * proper धारा (Constitution) vs दफा (other laws) wording,
  * and ZERO repeated sentences/sections after saying धारा / उपधारा / दफा / उपदफा.
  */
 export function cleanSpokenNepali(
   rawText: string,
-  options?: { isConstitution?: boolean }
+  options?: { isConstitution?: boolean; preserveDates?: boolean }
 ): string {
   if (!rawText) return '';
 
@@ -273,7 +401,7 @@ export function cleanSpokenNepali(
   const unitLabel = inferredConstitution ? 'धारा' : 'दफा';
   const subUnitLabel = inferredConstitution ? 'उपधारा' : 'उपदफा';
 
-  let text = stripPreambleForSpeech(String(rawText));
+  let text = stripPreambleForSpeech(String(rawText), { preserveDates: options?.preserveDates });
 
   // 1. Remove raw URLs, HTML tags, and code blocks completely
   text = text.replace(/https?:\/\/\S+/gi, ' ');
@@ -302,11 +430,13 @@ export function cleanSpokenNepali(
   text = text.replace(/\(\s*[०0]\s*\)/g, ' ');
   text = text.replace(/^\s*[०0]\s*[.)\-:]\s+/gm, ' ');
 
-  // 7. Strip any PDF title-attached dates ("ऐन २०५९, २०८१-१२-०३") and format remaining body dates cleanly
-  text = text.replace(
-    /((?:संविधान|संबिधान|ऐन|नियमहरू|नियमावली|निर्देशिका|कार्यविधि|अध्यादेश|आदेश|मापदण्ड|संगालो|संहिता)[^,\n।]{0,45}?)[,\s]+\(?[12०-२][0-9०-९]{3}\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2}\)?/gi,
-    '$1'
-  );
+  // 7. Strip any PDF title-attached dates ("ऐन २०५९, २०८१-१२-०३") unless explicitly preserved
+  if (!options?.preserveDates) {
+    text = text.replace(
+      /((?:संविधान|संबिधान|ऐन|नियमहरू|नियमहरु|नियमावली|निर्देशिका|कार्यविधि|अध्यादेश|आदेश|मापदण्ड|संगालो|संहिता)[^,\n।]{0,45}?)[,\s]+\(?[12०-२][0-9०-९]{3}\s*[-–/]\s*[0-9०-९]{1,2}\s*[-–/]\s*[0-9०-९]{1,2}\)?/gi,
+      '$1'
+    );
+  }
   text = text.replace(
     /([12०-२][0-9०-९]{3})[-–]([01०१][0-9०-९])[-–]([0-3०-३][0-9०-९])/g,
     '$1, $2, $3'

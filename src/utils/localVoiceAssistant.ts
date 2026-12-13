@@ -11,11 +11,14 @@ import type {
 import {
   buildRowSummarySearchText,
   canonicalizeRomanToken,
+  consonantSkeleton,
+  damerauDistanceBounded,
   foldNepaliPhonetic,
   normalizeSearchText,
   prepareLegalQuery,
   searchLegalRowsWithFallback,
   toAsciiDigits,
+  transliterateDevaWordPair,
 } from './legalSearch';
 import {
   canonicalDedupDocKey,
@@ -26,6 +29,7 @@ import {
   getPdfCandidateUrls,
   isAnusuchiRow,
   isLinkingCompendiumFolder,
+  rowBelongsToFolder,
 } from './urlUtils';
 import {
   buildDafaSummaryDocId,
@@ -37,8 +41,15 @@ import {
   buildSectionSpokenNepali,
   cleanPdfTitleForSpeech,
   cleanSpokenNepali,
+  extractPdfPublicationDate,
+  formatBsDateForSpeech,
   isConstitutionDocument,
 } from './cleanSpokenNepali';
+import {
+  buildPdfVoiceIndexData,
+  type PdfVoiceIndexEntry,
+  type PdfVoiceIndexFile,
+} from './pdfVoiceIndexBuilder';
 import {
   clearStoredVoiceMemory,
   extractMemorySignalsFromTranscript,
@@ -128,7 +139,16 @@ const FOLDER_ALIASES: FolderAliasSpec[] = [
     labelNe: '९. भुमि समस्या समाधान समिति',
     labelEn: 'Folder 9: Land Commission',
     numbers: ['9', '९', 'नवौ', 'नौ'],
-    keywords: ['भुमि समस्या', 'भूमि समस्या', 'भूमि आयोग', 'समिति', 'commission'],
+    keywords: [
+      'भुमि समस्या',
+      'भूमि समस्या',
+      'भूमि समस्या समाधान समिति',
+      'भूमि आयोग',
+      'भुमि आयोग',
+      'समिति फोल्डर',
+      'आयोग फोल्डर',
+      'land commission',
+    ],
   },
   {
     folderTabId: 'folder-10',
@@ -466,10 +486,21 @@ function matchFolderFromTranscript(transcript: string): FolderAliasSpec | null {
   const ascii = toAsciiDigits(raw).toLowerCase();
   const norm = normalizeSearchText(raw);
 
-  // Explicit "folder N" or "फोल्डर N"
-  const explicitFolderMatch = ascii.match(/(?:folder|फोल्डर|फोलडर|tab|ट्याब)\s*(?:नं\.?|नम्बर|no\.?|number)?\s*([0-9]{1,2})/);
+  // Explicit "folder N" / "फोल्डर N" or "N नम्बर फोल्डर"
+  const explicitFolderMatch = ascii.match(
+    /(?:folder|फोल्डर|फोलडर|tab|ट्याब)\s*(?:नं\.?|नम्बर|no\.?|number)?\s*([0-9]{1,2})/
+  );
   if (explicitFolderMatch && explicitFolderMatch[1]) {
     const num = explicitFolderMatch[1];
+    const found = FOLDER_ALIASES.find(f => f.numbers.includes(num));
+    if (found) return found;
+  }
+
+  const numBeforeFolderMatch = ascii.match(
+    /(?:^|\s)([0-9]{1,2})\s*(?:नं\.?|नम्बर|no\.?|number)?\s*(?:folder|फोल्डर|फोलडर)/
+  );
+  if (numBeforeFolderMatch && numBeforeFolderMatch[1]) {
+    const num = numBeforeFolderMatch[1];
     const found = FOLDER_ALIASES.find(f => f.numbers.includes(num));
     if (found) return found;
   }
@@ -493,6 +524,51 @@ function matchFolderFromTranscript(transcript: string): FolderAliasSpec | null {
   }
 
   return null;
+}
+
+function docBelongsToFolderSpec(doc: DocumentSummary, folderSpec: FolderAliasSpec): boolean {
+  if (!folderSpec.folderId || folderSpec.folderId === 'all') return true;
+  const wantId = toAsciiDigits(folderSpec.folderId).replace(/\.+$/, '').trim();
+  const docId = toAsciiDigits(doc.folderId || '').replace(/\.+$/, '').trim();
+  const docFolderNum = toAsciiDigits(doc.folderName || '').match(/^([0-9]+)\./)?.[1] || '';
+  if (docId && docId === wantId) return true;
+  if (docFolderNum && docFolderNum === wantId) return true;
+  const pathFolderNum = toAsciiDigits(doc.path || '').match(/^pdfs\/([0-9]+)\./)?.[1] || '';
+  if (pathFolderNum && pathFolderNum === wantId) return true;
+  return Boolean(folderSpec.labelNe && doc.folderName && doc.folderName.includes(folderSpec.labelNe));
+}
+
+function stripFolderScopePhrase(transcript: string, folderSpec: FolderAliasSpec): string {
+  let out = toAsciiDigits(transcript || '');
+  out = out.replace(
+    /(?:folder|फोल्डर|फोलडर|tab|ट्याब)\s*(?:नं\.?|नम्बर|no\.?|number)?\s*\d{1,2}\s*(?:मा|भित्र|को|का|की|बाट)?/giu,
+    ' '
+  );
+  out = out.replace(
+    /\d{1,2}\s*(?:नं\.?|नम्बर|no\.?|number)?\s*(?:folder|फोल्डर|फोलडर)\s*(?:मा|भित्र|को|का|की|बाट)?/giu,
+    ' '
+  );
+  for (const kw of folderSpec.keywords) {
+    if (!kw) continue;
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`${escaped}\\s*(?:मा|भित्र|को|का|की|बाट)?`, 'giu'), ' ');
+  }
+  out = out.replace(
+    /(?:^|\s)(?:पहिलो|दोस्रो|तेस्रो|चौथो|पाँचौ|आठौ|नवौ|दशौ|एघारौ|बाह्रौ|तेह्रौ)\s*(?:नं\.?|नम्बर)?\s*(?:folder|फोल्डर|फोलडर)\s*(?:मा|भित्र|को|का|की|बाट)?/giu,
+    ' '
+  );
+  return out
+    .replace(/\b(?:खोल|खोल्नु|खोल्नुहोस्|खोलिदेऊ|देखाऊ|जाऊ|open|show|go to|switch|भित्र|मा|को|का|की|के|छ|छन्|हो|हुन्)\b/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isPublicationDateQuestion(transcript: string): boolean {
+  const s = (transcript || '').trim();
+  if (!s) return false;
+  return /(?:कहिले\s*(?:प्रकाशित|जारी|बनेको|आएको|लागु|लागू|संशोधन|प्रकाशन)|प्रकाशित\s*मिति|प्रकाशन\s*मिति|मिति\s*कहिले|राजपत्र\s*(?:मिति|कहिले)|काइले\s*प्रकाशित|kaile\s*prakashit|kahile\s*prakashit|prakashit\s*miti|when\s+(?:was\s+it\s+|is\s+it\s+)?(?:published|issued)|publication\s+date|issue\s+date)/i.test(
+    s
+  );
 }
 
 type LegalInstrumentType =
@@ -553,6 +629,36 @@ const ROMAN_LEGAL_DOC_MAP: Record<string, string> = {
   niyamauli: 'नियमावली',
   niyamharu: 'नियमहरु',
   niyam: 'नियम',
+  ekaisau: 'एक्काइसौ',
+  ekaishau: 'एक्काइसौ',
+  ekais: 'एक्काइसौ',
+  sansodhan: 'संशोधन',
+  samsodhan: 'संशोधन',
+  sansodan: 'संशोधन',
+  dsndhidhan: 'संशोधन',
+  dsndidan: 'संशोधन',
+  panchau: 'पाँचौ',
+  athau: 'आठौ',
+  chautho: 'चौथौ',
+  tesro: 'तेस्रो',
+  dosro: 'दोस्रो',
+  bhuupayog: 'भूउपयोग',
+  bhupayog: 'भूउपयोग',
+  ukhadā: 'उखडा',
+  ukhada: 'उखडा',
+  nijamati: 'निजामती',
+  sewa: 'सेवा',
+  rastriya: 'राष्ट्रिय',
+  nikunja: 'निकुञ्ज',
+  banyajantu: 'वन्यजन्तु',
+  sthaniya: 'स्थानीय',
+  sarkar: 'सरकार',
+  sanchalan: 'संचालन',
+  bhrastachar: 'भ्रष्टाचार',
+  nibaran: 'निवारण',
+  parichayapatra: 'परिचयपत्र',
+  panjikaran: 'पञ्जीकरण',
+  gathan: 'गठन',
   regulation: 'नियमावली',
   regulations: 'नियमावली',
   rules: 'नियमावली',
@@ -622,9 +728,10 @@ const ROMAN_LEGAL_DOC_MAP: Record<string, string> = {
   aayog: 'आयोग',
   ayog: 'आयोग',
   sukumbasi: 'सुकुम्बासी',
+  sukumbaasi: 'सुकुम्बासी',
   bhumihin: 'भूमिहीन',
   samasya: 'समस्या',
-  samadhan: 'समाधान',
+  samadan: 'समाधान',
   nepal: 'नेपाल',
   nepalko: 'नेपालको',
   punah: 'पुनः',
@@ -786,12 +893,15 @@ function transliterateRomanLegalQuery(raw: string): string {
 }
 
 function detectLegalInstrumentType(text: string): LegalInstrumentType | null {
-  const norm = normalizeSearchText(transliterateRomanLegalQuery(text || ''));
+  const withoutRealSections = stripSectionAndPageClauses(text || '');
+  const norm = normalizeSearchText(transliterateRomanLegalQuery(withoutRealSections));
   if (!norm) return null;
   if (/(?:संविधान|संबिधान)/.test(norm)) return 'constitution';
   if (/संहिता/.test(norm)) return 'code';
   if (/अध्यादेश/.test(norm)) return 'ordinance';
-  if (/(?:नियमावली|नियमहरु|नियमहरू)/.test(norm)) return 'rules';
+  if (/(?:नियमावली|नियमहरु|नियमहरू)/.test(norm) || /(?:^|\s)नियम(?:\s|$)/.test(norm)) {
+    return 'rules';
+  }
   if (/निर्देशिका/.test(norm)) return 'directive';
   if (/(?:कार्यविधि|कार्य\s*संचालन\s*विधि|कार्यसञ्चालन\s*विधि)/.test(norm)) return 'procedure';
   if (/मापदण्ड/.test(norm)) return 'standard';
@@ -879,55 +989,114 @@ function toCoreTitleTokens(text: string): string[] {
 export function extractExplicitSectionQuery(transcript: string): ExplicitSectionQuery | null {
   const mapped = toAsciiDigits(transliterateRomanLegalQuery(transcript || ''));
   const re =
-    /(?:को\s+|का\s+|की\s+|मा\s+)?(अनुसूची|अनुसुची|परिच्छेद|उपदफा|उपधारा|उपनियम|दफा|धारा|नियम|निर्देशन|बुँदा|बुंदा)\s*(?:नं\.?|नम्बर|न\.?)?\s*(\d{1,4})(?:\s*\(\s*(\d{1,3}|[क-हa-z])\s*\)|\s*([क-ह])(?![\u0900-\u097F])|\s*([a-z]{1,2})(?![a-z]))?/iu;
-  const m = mapped.match(re);
-  if (!m || !m[1] || !m[2]) return null;
+    /(?:को\s+|का\s+|की\s+|मा\s+)?(अनुसूची|अनुसुची|परिच्छेद|उपदफा|उपधारा|उपनियम|दफा|धारा|नियम|निर्देशन|बुँदा|बुंदा)\s*(?:नं\.?|नम्बर|न\.?)?\s*(\d{1,4})(?:\s*\(\s*(\d{1,3}|[क-हa-z])\s*\)|\s*([क-ह])(?![\u0900-\u097F])|\s*([a-z]{1,2})(?![a-z]))?/giu;
 
-  const rawUnit = m[1];
-  const numPart = m[2];
-  const parenSub = m[3] || '';
-  const devaSuffix = m[4] || '';
-  const romanSuffix = m[5] ? ROMAN_SUFFIX_TO_DEVA[m[5].toLowerCase()] || '' : '';
+  for (const m of mapped.matchAll(re)) {
+    if (!m[1] || !m[2]) continue;
+    const rawUnit = m[1];
+    const numPart = m[2];
+    const parenSub = m[3] || '';
+    const devaSuffix = m[4] || '';
+    const romanSuffix = m[5] ? ROMAN_SUFFIX_TO_DEVA[m[5].toLowerCase()] || '' : '';
 
-  const isAnusuchi = /अनुसूची|अनुसुची/.test(rawUnit);
-  const impliesRules = rawUnit === 'नियम' || rawUnit === 'उपनियम';
-  const unitLabel = isAnusuchi
-    ? 'अनुसूची'
-    : rawUnit === 'उपधारा'
-    ? 'धारा'
-    : rawUnit === 'उपदफा'
-    ? 'दफा'
-    : rawUnit === 'उपनियम'
-    ? 'नियम'
-    : rawUnit;
+    // BS enactment years (e.g. "नियम २०२१", "ऐन २०१९") are NOT section numbers!
+    const numVal = parseInt(numPart, 10);
+    if (numVal >= 1950 && numVal <= 2150 && !parenSub && !devaSuffix && !romanSuffix) {
+      continue;
+    }
 
-  const suffix = devaSuffix || romanSuffix;
-  const baseKey = normalizeSectionLookupKey(numPart);
-  const fullRaw = suffix ? `${numPart}${suffix}` : parenSub ? `${numPart}(${parenSub})` : numPart;
-  const key = normalizeSectionLookupKey(suffix ? `${numPart}${suffix}` : numPart);
-  const displayNum = toDevaDigits(fullRaw);
+    const isAnusuchi = /अनुसूची|अनुसुची/.test(rawUnit);
+    const impliesRules = rawUnit === 'नियम' || rawUnit === 'उपनियम';
+    const unitLabel = isAnusuchi
+      ? 'अनुसूची'
+      : rawUnit === 'उपधारा'
+      ? 'धारा'
+      : rawUnit === 'उपदफा'
+      ? 'दफा'
+      : rawUnit === 'उपनियम'
+      ? 'नियम'
+      : rawUnit;
 
-  return {
-    rawMatch: m[0],
-    unitLabel,
-    isAnusuchi,
-    impliesRules,
-    key: key || baseKey,
-    baseKey: baseKey || key,
-    displayNum,
-  };
+    const suffix = devaSuffix || romanSuffix;
+    const baseKey = normalizeSectionLookupKey(numPart);
+    const fullRaw = suffix ? `${numPart}${suffix}` : parenSub ? `${numPart}(${parenSub})` : numPart;
+    const key = normalizeSectionLookupKey(suffix ? `${numPart}${suffix}` : numPart);
+    const displayNum = toDevaDigits(fullRaw);
+
+    return {
+      rawMatch: m[0],
+      unitLabel,
+      isAnusuchi,
+      impliesRules,
+      key: key || baseKey,
+      baseKey: baseKey || key,
+      displayNum,
+    };
+  }
+  return null;
 }
 
 function stripSectionAndPageClauses(text: string): string {
   const mapped = toAsciiDigits(transliterateRomanLegalQuery(text || ''));
   return mapped
     .replace(
-      /(?:को\s+|का\s+|की\s+|मा\s+)?(?:अनुसूची|अनुसुची|परिच्छेद|उपदफा|उपधारा|उपनियम|दफा|धारा|नियम|निर्देशन|बुँदा|बुंदा)\s*(?:नं\.?|नम्बर|न\.?)?\s*\d{1,4}(?:\s*\(\s*(?:\d{1,3}|[क-हa-z])\s*\)|\s*[क-ह](?![\u0900-\u097F])|\s*[a-z]{1,2}(?![a-z]))?(?:\s*(?:को|का|की|मा|बारे|बारेमा|सम्बन्धी|के|छ|हो|सारांश|सुनाऊ|पढेर|पढ|भन|बताऊ|खोल|देखाऊ))*/giu,
-      ' '
+      /(?:को\s+|का\s+|की\s+|मा\s+)?(?:अनुसूची|अनुसुची|परिच्छेद|उपदफा|उपधारा|उपनियम|दफा|धारा|नियम|निर्देशन|बुँदा|बुंदा)\s*(?:नं\.?|नम्बर|न\.?)?\s*(\d{1,4})(?:\s*\(\s*(\d{1,3}|[क-हa-z])\s*\)|\s*([क-ह])(?![\u0900-\u097F])|\s*([a-z]{1,2})(?![a-z]))?(?:\s*(?:को|का|की|मा|बारे|बारेमा|सम्बन्धी|के|छ|हो|सारांश|सुनाऊ|पढेर|पढ|भन|बताऊ|खोल|देखाऊ))*/giu,
+      (full, numStr, parenSub, devaSuf, romSuf) => {
+        const numVal = parseInt(numStr, 10);
+        if (numVal >= 1950 && numVal <= 2150 && !parenSub && !devaSuf && !romSuf) {
+          // Preserve BS enactment years like "नियम 2021" intact so title matching still detects them!
+          return full;
+        }
+        return ' ';
+      }
     )
     .replace(/(?:पृष्ठ|पेज|page|pg)\s*(?:नं\.?|नम्बर|no\.?|number)?\s*\d{1,4}/giu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+let cachedVoiceIndexSig = '';
+let cachedVoiceIndexObj: PdfVoiceIndexFile | null = null;
+let cachedVoiceIndexMap = new Map<string, PdfVoiceIndexEntry>();
+
+function getCachedVoiceIndexEntryMap(documents: DocumentSummary[]): {
+  index: PdfVoiceIndexFile;
+  byPath: Map<string, PdfVoiceIndexEntry>;
+} {
+  const sig = `${documents.length}|${documents[0]?.path || ''}|${documents[documents.length - 1]?.path || ''}`;
+  if (!cachedVoiceIndexObj || cachedVoiceIndexSig !== sig) {
+    const index = buildPdfVoiceIndexData(documents);
+    const byPath = new Map<string, PdfVoiceIndexEntry>();
+    for (const fg of index.folders) {
+      for (const pdf of fg.pdfs) {
+        byPath.set(pdf.path, pdf);
+      }
+    }
+    cachedVoiceIndexSig = sig;
+    cachedVoiceIndexObj = index;
+    cachedVoiceIndexMap = byPath;
+  }
+  return { index: cachedVoiceIndexObj, byPath: cachedVoiceIndexMap };
+}
+
+function buildQueryRomanWordSet(rawText: string, mappedText: string): string[] {
+  const words = new Set<string>();
+  const addFrom = (txt: string) => {
+    for (const w of normalizeSearchText(toAsciiDigits(txt)).split(/\s+/).filter(Boolean)) {
+      if (/^\d+$/.test(w)) {
+        words.add(w);
+      } else if (/[\u0900-\u097f]/.test(w)) {
+        const [f, s] = transliterateDevaWordPair(w);
+        if (f && f.length >= 2) words.add(f);
+        if (s && s.length >= 2) words.add(s);
+      } else if (/^[a-z0-9]+$/i.test(w)) {
+        words.add(canonicalizeRomanToken(w));
+      }
+    }
+  };
+  addFrom(rawText);
+  addFrom(mappedText);
+  return Array.from(words);
 }
 
 export function matchExplicitTargetDocument(
@@ -948,32 +1117,101 @@ export function matchExplicitTargetDocument(
   const softRulesHint = !queryDocType && Boolean(explicitSec?.impliesRules);
   const queryYears = extractFourDigitYears(strippedQ || rawQ);
   const queryCoreTokens = toCoreTitleTokens(mappedQ);
+  const queryRomanWords = buildQueryRomanWordSet(strippedQ || rawQ, mappedQ);
+  const queryRomanSet = new Set(queryRomanWords);
 
   // Also grab Roman canonical hints for any untransliterated English/Roman word
   const prepared = prepareLegalQuery(strippedQ || rawQ);
   const extraRomanTokens = prepared.parsed.docHintTokens.filter(t => /^[a-z]+$/i.test(t));
 
-  if (!queryDocType && queryCoreTokens.length === 0 && extraRomanTokens.length === 0) {
+  if (
+    !queryDocType &&
+    queryCoreTokens.length === 0 &&
+    extraRomanTokens.length === 0 &&
+    queryYears.length === 0
+  ) {
     return null;
   }
+
+  const { byPath: voiceEntryByPath } = getCachedVoiceIndexEntryMap(documents);
 
   let best: TargetDocumentMatch | null = null;
   let secondDistinctScore = 0;
   let bestDedupKey = '';
 
   for (const doc of documents) {
-    const baseTitle = cleanDocumentBaseTitle(doc.filename);
+    const voiceEntry = voiceEntryByPath.get(doc.path);
+    const baseTitle = voiceEntry?.cleanTitle || cleanDocumentBaseTitle(doc.filename);
     const fileNorm = normalizeSearchText(toAsciiDigits(baseTitle));
     const fileFolded = foldNepaliPhonetic(fileNorm);
     const fileCompact = fileFolded.replace(/\s+/g, '');
     const fullFileYears = extractFourDigitYears(doc.filename);
-    const enactmentYears = extractFourDigitYears(baseTitle);
-    const fileDocType = detectDocInstrumentType(doc);
+    const enactmentYears = voiceEntry?.enactmentYears || extractFourDigitYears(baseTitle);
+    const fileDocType = (voiceEntry?.instrumentType !== 'other'
+      ? (voiceEntry?.instrumentType as LegalInstrumentType)
+      : null) || detectDocInstrumentType(doc);
     const titleCoreTokens = toCoreTitleTokens(baseTitle);
     const titleCoreCompact = foldNepaliPhonetic(titleCoreTokens.join('')).replace(/\s+/g, '');
     const isLinking = isLinkingCompendiumFolder(doc.folderId || doc.folderName || doc.path);
 
     let score = 0;
+    let uniqueHintHit = false;
+    let amendmentHintHit = false;
+
+    // 0. Folder-wise PDF Voice Index uniqueHints & distorted-name matching
+    if (voiceEntry) {
+      for (const hint of voiceEntry.uniqueHints || []) {
+        const hintNorm = normalizeSearchText(toAsciiDigits(hint));
+        if (!hintNorm || hintNorm.length < 4) continue;
+        if (qNorm.includes(hintNorm) || qCompact.includes(hintNorm.replace(/\s+/g, ''))) {
+          score += 310;
+          uniqueHintHit = true;
+          break;
+        }
+        const hintParts = hintNorm.split(/\s+/).filter(Boolean);
+        if (
+          hintParts.length >= 2 &&
+          hintParts.every(hp => {
+            if (/^[a-z0-9]+$/.test(hp)) return queryRomanSet.has(canonicalizeRomanToken(hp));
+            return qNorm.includes(hp) || qFolded.includes(foldNepaliPhonetic(hp));
+          })
+        ) {
+          score += 290;
+          uniqueHintHit = true;
+          break;
+        }
+      }
+
+      // Fuzzy match slightly distorted Romanized PDF tokens (e.g. "ekaisau", "napjach", "bhumi")
+      const entryRomanList = voiceEntry.romanTokens || [];
+      let fuzzyRomanMatches = 0;
+      for (const qrw of queryRomanWords) {
+        if (qrw.length < 3 || /^\d+$/.test(qrw)) continue;
+        const qSkel = consonantSkeleton(qrw);
+        const maxD = qrw.length >= 7 ? 2 : 1;
+        const matched = entryRomanList.some(er => {
+          if (er === qrw) return true;
+          if (qSkel.length >= 3 && consonantSkeleton(er) === qSkel) return true;
+          return damerauDistanceBounded(qrw, er, maxD) <= maxD;
+        });
+        if (matched) fuzzyRomanMatches += 1;
+      }
+      if (fuzzyRomanMatches >= 2) {
+        score += Math.min(180, fuzzyRomanMatches * 45);
+      }
+
+      // Disambiguate when user mentions bracketed amendment edition (e.g. "एक्काइसौ") without mixing it into speech!
+      if (voiceEntry.amendmentNote) {
+        const amendCore = toCoreTitleTokens(voiceEntry.amendmentNote);
+        for (const ac of amendCore) {
+          const acFold = foldNepaliPhonetic(ac);
+          if (acFold.length >= 3 && (qNorm.includes(ac) || qFolded.includes(acFold))) {
+            score += 95;
+            amendmentHintHit = true;
+          }
+        }
+      }
+    }
 
     // 1. Exact/folded full base-title match (ignoring parenthetical amendment notes)
     const exactTitleMatch =
@@ -1001,7 +1239,7 @@ export function matchExplicitTargetDocument(
         matchedTitleTokenCount += 1;
         matchedQueryTokenSet.add(hitQ);
         score += 75;
-      } else if (tf.length >= 2 && qCompact.includes(tf)) {
+      } else if (tf.length >= 4 && qCompact.includes(tf)) {
         matchedTitleTokenCount += 1;
         score += 65;
       }
@@ -1034,7 +1272,7 @@ export function matchExplicitTargetDocument(
     if (docTypeMatches) {
       score += 190;
     } else if (docTypeConflicts) {
-      score -= 180;
+      score -= 210;
     } else if (softRulesHint) {
       if (fileDocType === 'rules') score += 110;
       else if (fileDocType === 'act') score -= 45;
@@ -1050,11 +1288,11 @@ export function matchExplicitTargetDocument(
     if (queryYears.length > 0) {
       if (queryYears.some(y => enactmentYears.includes(y))) {
         exactEnactmentYearMatch = true;
-        score += 180;
+        score += 195;
       } else if (queryYears.some(y => fullFileYears.includes(y))) {
         score += 65;
       } else if (enactmentYears.length > 0) {
-        score -= 160;
+        score -= 180;
       }
     }
 
@@ -1065,22 +1303,32 @@ export function matchExplicitTargetDocument(
       score -= 40;
     }
 
-    // Compute remaining topic tokens that are NOT part of the matched PDF title
-    const residualTokens = queryCoreTokens.filter(qt => !matchedQueryTokenSet.has(qt));
+    // Compute remaining topic tokens that are NOT part of the matched PDF title or its amendment note
+    const amendTokensSet = new Set(
+      voiceEntry?.amendmentNote ? toCoreTitleTokens(voiceEntry.amendmentNote) : []
+    );
+    const residualTokens = queryCoreTokens.filter(
+      qt => !matchedQueryTokenSet.has(qt) && !amendTokensSet.has(qt)
+    );
     const totalCore = titleCoreTokens.length;
     const coverage = totalCore > 0 ? matchedTitleTokenCount / totalCore : 0;
 
     const isConstitutionHit = queryDocType === 'constitution' && fileDocType === 'constitution';
-    const hasCoreHit = matchedTitleTokenCount >= 1 || isConstitutionHit;
+    const isShortTypeYearHit = Boolean(docTypeMatches && exactEnactmentYearMatch);
+    const hasCoreHit =
+      matchedTitleTokenCount >= 1 || isConstitutionHit || uniqueHintHit || isShortTypeYearHit;
     if (!hasCoreHit) continue;
 
     const dedupKey = canonicalDedupDocKey(doc.filename || doc.path) || doc.path;
     const baseConfident =
       !docTypeConflicts &&
       (isConstitutionHit ||
+        uniqueHintHit ||
         exactTitleMatch ||
+        isShortTypeYearHit ||
         (docTypeMatches && matchedTitleTokenCount >= 1 && (coverage >= 0.5 || matchedTitleTokenCount >= 2)) ||
         (softRulesHint && fileDocType === 'rules' && matchedTitleTokenCount >= 1 && coverage >= 0.5) ||
+        (amendmentHintHit && matchedTitleTokenCount >= 1) ||
         (exactEnactmentYearMatch && matchedTitleTokenCount >= 1 && coverage >= 0.4));
 
     const postDocClause = docTypeMatches ? extractPostDocumentClause(mappedQ) : '';
@@ -1770,7 +2018,7 @@ export function groupPortalSearchMatchesByDocument(
     if (a.isFromLinkingFolder !== b.isFromLinkingFolder) {
       return a.isFromLinkingFolder ? 1 : -1;
     }
-    if (Math.abs(b.bestScore - a.bestScore) <= 28 && b.authorityRank !== a.authorityRank) {
+    if (Math.abs(b.bestScore - a.bestScore) <= 85 && b.authorityRank !== a.authorityRank) {
       return b.authorityRank - a.authorityRank;
     }
     return b.bestScore - a.bestScore;
@@ -2191,18 +2439,31 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 5. Folder / Tab navigation
+  // 5. Folder / Tab navigation vs Strict Folder-Scoped Search
   const wantsOpenVerb = /(खोल|खोल्नु|देखाऊ|जाऊ|open|show|go to|switch)/i.test(transcript);
   const folderAlias = matchFolderFromTranscript(transcript);
-  const hasSectionNumber = /(?:दफा|धारा|नियम|अनुसूची|उपदफा|section|article|rule|schedule)\s*[०-९0-9]+/i.test(
-    transcript
-  );
+  const asksPublicationDate = isPublicationDateQuestion(transcript);
+  const hasSectionNumber = Boolean(explicitSection);
 
-  if (folderAlias && (wantsOpenVerb || !hasSectionNumber)) {
+  let lockedFolder: FolderAliasSpec | null = null;
+  let queryForScopedSearch = transcript;
+
+  if (folderAlias) {
+    const isSpecialUiTab = ['all', 'compare', 'md-sync'].includes(folderAlias.folderId);
     const isExplicitFolderPhrase = /(फोल्डर|फोलडर|folder|ट्याब|tab|तुलना|compare|md sync|पुर्जा बाँड्ने|सबै दस्तावेज|मुख्य पृष्ठ)/i.test(
       transcript
     );
-    if (isExplicitFolderPhrase) {
+    const remainingAfterFolder = stripFolderScopePhrase(transcript, folderAlias);
+    const folderTargetCandidate = remainingAfterFolder
+      ? matchExplicitTargetDocument(remainingAfterFolder, kb.documents)
+      : null;
+    const hasScopedTopicOrSection =
+      hasSectionNumber ||
+      asksPublicationDate ||
+      Boolean(folderTargetCandidate?.confident) ||
+      toCoreTitleTokens(remainingAfterFolder).length > 0;
+
+    if (isSpecialUiTab || (isExplicitFolderPhrase && !hasScopedTopicOrSection)) {
       return {
         action: 'open_folder',
         params: {
@@ -2217,13 +2478,79 @@ export async function resolveLocalVoiceCommand(params: {
         displayText: `${folderAlias.labelNe} खोलियो।`,
       };
     }
+
+    if (isExplicitFolderPhrase && hasScopedTopicOrSection) {
+      lockedFolder = folderAlias;
+      queryForScopedSearch = remainingAfterFolder || transcript;
+    }
   }
 
-  // 6. Tier-1 Strict Direct PDF Targeting (lock PDF + folder + exact section/header BEFORE cross-PDF search)
-  const targetMatch = matchExplicitTargetDocument(transcript, kb.documents);
+  // Build strict folder-scoped knowledge base whenever user targeted a specific folder
+  const scopedKb: LocalPortalKnowledgeBase = lockedFolder
+    ? (() => {
+        const scopedDocs = kb.documents.filter(d => docBelongsToFolderSpec(d, lockedFolder!));
+        const scopedDocPaths = new Set(scopedDocs.map(d => d.path));
+        const scopedRows = kb.allRows.filter(
+          r =>
+            scopedDocPaths.has(r.pdf_path) ||
+            rowBelongsToFolder(r, lockedFolder!.folderId, lockedFolder!.labelNe)
+        );
+        const scopedSummaries = kb.cachedPdfSummaries.filter(
+          ps =>
+            scopedDocPaths.has(ps.pdfPath) ||
+            toAsciiDigits(ps.folderId || ps.folderName || '').startsWith(
+              toAsciiDigits(lockedFolder!.folderId).replace(/\.+$/, '')
+            )
+        );
+        return {
+          ...kb,
+          documents: scopedDocs,
+          allRows: scopedRows,
+          cachedPdfSummaries: scopedSummaries,
+        };
+      })()
+    : kb;
+
+  // 5.5 Publication date question ("यो कहिले प्रकाशित भएको?", "जग्गा नापजाँच ऐन २०१९ कहिले प्रकाशित भएको?")
+  const targetMatch = matchExplicitTargetDocument(queryForScopedSearch, scopedKb.documents);
+  if (asksPublicationDate) {
+    const activeDoc =
+      targetMatch?.doc ||
+      (active.pdfPath
+        ? scopedKb.documents.find(d => d.path === active.pdfPath) ||
+          kb.documents.find(d => d.path === active.pdfPath)
+        : undefined);
+    if (activeDoc) {
+      const cleanDocName = cleanPdfTitleForSpeech(activeDoc.filename) || activeDoc.filename;
+      const isDocConst = isConstitutionDocument({
+        pdfName: activeDoc.filename,
+        pdfPath: activeDoc.path,
+        folderName: activeDoc.folderName,
+      });
+      const { issueDateBs } = extractPdfPublicationDate(activeDoc.filename, activeDoc as any);
+      const formattedBs = formatBsDateForSpeech(issueDateBs);
+      const dateAnswer = formattedBs
+        ? `${cleanDocName} को प्रकाशित मिति वि.सं. ${formattedBs} हो।`
+        : `${cleanDocName} को फाइल वा विवरणमा ठ्याक्कै प्रकाशित मिति उल्लेख गरिएको छैन।`;
+      return {
+        action: 'ask_question',
+        params: {
+          pdfPath: activeDoc.path,
+          question: transcript,
+          language: lang,
+        },
+        matchedPdfPath: activeDoc.path,
+        matchedPdfName: activeDoc.filename,
+        spokenReply: cleanSpokenNepali(dateAnswer, { isConstitution: isDocConst, preserveDates: true }),
+        displayText: `**${cleanDocName}**\n\n${dateAnswer}`,
+      };
+    }
+  }
+
+  // 6. Tier-1 Strict Direct PDF Targeting (NEVER search or speak other PDFs when a target PDF matches!)
   const wantsSearchFilterEarly = /(खोज|खोजिदेऊ|देखाऊ|search|find|filter)/i.test(lower);
 
-  if (targetMatch?.confident) {
+  if (targetMatch && targetMatch.confident) {
     const lockedDoc = targetMatch.doc;
     const cleanDocName = cleanPdfTitleForSpeech(lockedDoc.filename) || lockedDoc.filename;
     const isDocConst = isConstitutionDocument({
@@ -2232,7 +2559,7 @@ export async function resolveLocalVoiceCommand(params: {
       folderName: lockedDoc.folderName,
     });
 
-    const { docRows, dafaMap, canonicalIdx } = await resolveLockedDocumentRowsAndSummaries(lockedDoc, kb);
+    const { docRows, dafaMap, canonicalIdx } = await resolveLockedDocumentRowsAndSummaries(lockedDoc, scopedKb);
 
     // Tier 1A: PDF fixed + exact section/dafa/dhara/niyam/anusuchi fixed
     if (explicitSection) {
@@ -2319,9 +2646,9 @@ export async function resolveLocalVoiceCommand(params: {
         };
       }
 
-      // Locked PDF explicitly matched, but that section number doesn't exist inside it — do NOT mix unrelated PDFs
+      // Locked PDF explicitly matched, but that section number doesn't exist inside it — NEVER mix outside PDFs
       const missingMsg = cleanSpokenNepali(
-        `${cleanDocName} मा ${secLabelShort} भेटिएन। कृपया दफा नम्बर एकपटक यकिन गरेर पुनः भन्नुहोस् वा तलबाट उक्त दस्तावेज खोल्नुहोस्।`,
+        `${cleanDocName} भित्र ${secLabelShort} भेटिएन। कृपया दफा नम्बर एकपटक यकिन गरेर पुनः भन्नुहोस्।`,
         { isConstitution: isDocConst }
       );
       const singleDocRef: MatchedVoiceDocRef = {
@@ -2350,7 +2677,7 @@ export async function resolveLocalVoiceCommand(params: {
       };
     }
 
-    // Tier 1B: PDF fixed + remaining topic keywords (search strictly inside that locked PDF's rows & summaries first)
+    // Tier 1B: PDF fixed + remaining topic keywords — STRICTLY locked to this PDF only (zero outside fallback!)
     if (targetMatch.residualTopicQuery) {
       const inDocHits = searchTopicInsideLockedDoc(
         targetMatch.residualTopicQuery,
@@ -2429,12 +2756,140 @@ export async function resolveLocalVoiceCommand(params: {
           displayText: `**${cleanDocName}** (${secBadges}, पृ. ${leadPage})\n${details}`,
         };
       }
-      // If zero matches inside the named PDF for that topic, fall through gracefully to cross-PDF summary search below.
+
+      // Check semantic AI strictly inside ONLY this locked PDF's rows & summary
+      const lockedPdfSum = findPdfSummaryRecord(lockedDoc.path, lockedDoc.filename, scopedKb.cachedPdfSummaries);
+      if (docRows.length > 0) {
+        const lockedHybrid = await querySemanticBrainHybrid(
+          targetMatch.residualTopicQuery,
+          docRows,
+          dafaMap,
+          3,
+          lockedPdfSum ? [lockedPdfSum] : []
+        );
+        const topScore = lockedHybrid.topHits[0]?.score ?? 0;
+        if (lockedHybrid.bestRow && topScore >= 0.48) {
+          const hitRow = lockedHybrid.bestRow;
+          const hitRec =
+            findBestDafaRecordForRow(hitRow, dafaMap, canonicalIdx) ||
+            dafaMap.get(buildDafaSummaryDocId(hitRow));
+          const leadPage = hitRow.title_page || hitRow.anusuchi_print_page || '1';
+          const shortCit = formatSectionUnitShort(hitRow);
+          const spokenBody = hitRec
+            ? buildSectionSpokenNepali({
+                pdfName: lockedDoc.filename,
+                pdfPath: lockedDoc.path,
+                folderName: lockedDoc.folderName,
+                recordType: hitRow.type,
+                sectionId: getDisplaySectionId(hitRow) || hitRow.section_id,
+                anusuchiId: hitRow.anusuchi_id,
+                titleName: getDisplaySectionTitle(hitRow) || hitRow.title_name || hitRow.anusuchi_title,
+                isAnusuchi: isAnusuchiRow(hitRow),
+                summaryNepali: hitRec.summaryNepali,
+                updafaSummary: hitRec.updafaSummary,
+                updafaItems: hitRec.updafaItems,
+                keyObligations: hitRec.keyObligations,
+                includeDocNamePrefix: true,
+              })
+            : `${cleanDocName} को ${shortCit} मा सम्बन्धित व्यवस्था उल्लेख छ।`;
+          const finalSpoken = cleanSpokenNepali(spokenBody, { isConstitution: isDocConst });
+          return {
+            action: 'ask_question',
+            params: {
+              pdfPath: lockedDoc.path,
+              page: leadPage,
+              question: transcript,
+              language: lang,
+            },
+            matchedPdfPath: lockedDoc.path,
+            matchedPdfName: lockedDoc.filename,
+            matchedPage: leadPage,
+            matchedRow: hitRow,
+            matchedDocs: [
+              {
+                pdfPath: lockedDoc.path,
+                pdfName: lockedDoc.filename,
+                cleanTitle: cleanDocName,
+                folderName: lockedDoc.folderName,
+                page: leadPage,
+                sectionSummaryLabel: shortCit,
+                fullSpokenText: finalSpoken,
+              },
+            ],
+            spokenReply: finalSpoken,
+            displayText: `**${cleanDocName}** (${shortCit}, पृ. ${leadPage})\n${formatSingleSectionMarkdownLine(hitRow, hitRec)}`,
+          };
+        }
+      }
+
+      // Check locked PDF overview / keyPoints if user asked broadly inside this PDF
+      if (lockedPdfSum) {
+        const resTokens = toCoreTitleTokens(targetMatch.residualTopicQuery);
+        const sumPool = [
+          ...(lockedPdfSum.importantSections || []).map(
+            s => `${s.reference}: ${s.title} — ${s.summary}`
+          ),
+          ...(lockedPdfSum.keyPoints || []),
+          lockedPdfSum.overview || '',
+        ].filter(Boolean);
+        const matchedSumLines = sumPool.filter(line => {
+          const ln = foldNepaliPhonetic(normalizeSearchText(line));
+          return resTokens.some(rt => ln.includes(foldNepaliPhonetic(rt)));
+        });
+        if (matchedSumLines.length > 0) {
+          const joined = matchedSumLines.slice(0, 3).join(' । ');
+          const finalSpoken = cleanSpokenNepali(`${cleanDocName} अनुसार, ${joined}`, {
+            isConstitution: isDocConst,
+          });
+          return {
+            action: 'ask_question',
+            params: {
+              pdfPath: lockedDoc.path,
+              question: transcript,
+              language: lang,
+            },
+            matchedPdfPath: lockedDoc.path,
+            matchedPdfName: lockedDoc.filename,
+            spokenReply: finalSpoken,
+            displayText: `**${cleanDocName}**\n\n${matchedSumLines.slice(0, 3).map(l => `• ${l}`).join('\n')}`,
+          };
+        }
+      }
+
+      // Strict PDF Lock: 0 hits inside this target PDF -> report clearly without searching ANY outside PDF!
+      const notFoundInPdf = cleanSpokenNepali(
+        `“${cleanDocName}” भित्र “${targetMatch.residualTopicQuery}” सम्बन्धी विषय भेटिएन। अन्य PDF को विवरण यस खोजमा समेटिएको छैन।`,
+        { isConstitution: isDocConst }
+      );
+      return {
+        action: 'ask_question',
+        params: {
+          pdfPath: lockedDoc.path,
+          question: transcript,
+          language: lang,
+        },
+        matchedPdfPath: lockedDoc.path,
+        matchedPdfName: lockedDoc.filename,
+        spokenReply: notFoundInPdf,
+        displayText: `**${cleanDocName}**\n\n${notFoundInPdf}`,
+      };
     } else {
       // Tier 1C: Only the specific PDF was named (no section number and no extra topic)
       const requestedPage = explicitPage || '1';
-      const pdfSum = findPdfSummaryRecord(lockedDoc.path, lockedDoc.filename, kb.cachedPdfSummaries);
-      const intro = pdfSum?.overview ? ` संक्षिप्त विवरण: ${pdfSum.overview.slice(0, 500)}` : '';
+      const pdfSum = findPdfSummaryRecord(lockedDoc.path, lockedDoc.filename, scopedKb.cachedPdfSummaries);
+      let fallbackOverview = '';
+      if (!pdfSum?.overview && docRows.length > 0) {
+        const sampleTopics = docRows
+          .slice(0, 4)
+          .map(r => getDisplaySectionTitle(r) || r.title_name || r.anusuchi_title || '')
+          .filter(Boolean);
+        const topicText = sampleTopics.length > 0
+          ? ` यसका मुख्य विषयहरूमा ${joinNepaliList(sampleTopics.slice(0, 3))} लगायत पर्दछन्।`
+          : '';
+        fallbackOverview = `यस दस्तावेजमा कुल ${toDevaDigits(docRows.length)} दफा तथा अनुसूची विवरण उपलब्ध छन्।${topicText}`;
+      }
+      const overviewText = pdfSum?.overview || fallbackOverview;
+      const intro = overviewText ? ` संक्षिप्त विवरण: ${overviewText.slice(0, 500)}` : '';
       const spoken = cleanSpokenNepali(
         lang === 'en'
           ? `Opening ${cleanDocName} on page ${requestedPage}.${intro}`
@@ -2451,7 +2906,7 @@ export async function resolveLocalVoiceCommand(params: {
         fullSpokenText: spoken,
       };
       return {
-        action: wantsOpenVerb || !pdfSum?.overview ? 'open_pdf' : 'ask_question',
+        action: wantsOpenVerb ? 'open_pdf' : 'ask_question',
         params: {
           pdfPath: lockedDoc.path,
           page: requestedPage,
@@ -2463,19 +2918,19 @@ export async function resolveLocalVoiceCommand(params: {
         matchedDocs: [singleDocRef],
         spokenReply: spoken,
         displayText: `**${cleanDocName}** (पृष्ठ ${requestedPage})${
-          pdfSum?.overview ? `\n\n${pdfSum.overview}` : ' खोलियो।'
+          overviewText ? `\n\n${overviewText}` : ' खोलियो।'
         }`,
       };
     }
   }
 
   // Fallback loose open-PDF match when user explicitly said an open/show verb without a section number
-  const docMatch = matchBestDocument(transcript, kb.documents);
+  const docMatch = matchBestDocument(queryForScopedSearch, scopedKb.documents);
   if (docMatch && wantsOpenVerb && !hasSectionNumber) {
     const requestedPage = explicitPage || '1';
     const cleanDocName = cleanPdfTitleForSpeech(docMatch.doc.filename) || docMatch.doc.filename;
     const isDocConst = isConstitutionDocument({ pdfName: docMatch.doc.filename, pdfPath: docMatch.doc.path });
-    const pdfSum = findPdfSummaryRecord(docMatch.doc.path, docMatch.doc.filename, kb.cachedPdfSummaries);
+    const pdfSum = findPdfSummaryRecord(docMatch.doc.path, docMatch.doc.filename, scopedKb.cachedPdfSummaries);
     const intro = pdfSum?.overview ? ` संक्षिप्त विवरण: ${pdfSum.overview.slice(0, 400)}` : '';
     return {
       action: 'open_pdf',
@@ -2499,8 +2954,12 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 7. Search portal sections/summaries grouped by canonical document (deduplicating Folder 10/11/12 repeats)
-  const { docGroups, matchedPdfSummaries } = groupPortalSearchMatchesByDocument(transcript, kb, 6);
+  // 7. Search portal sections/summaries grouped by canonical document (strictly inside scopedKb if a folder was targeted!)
+  const { docGroups, matchedPdfSummaries } = groupPortalSearchMatchesByDocument(
+    queryForScopedSearch,
+    scopedKb,
+    6
+  );
   const wantsSearchFilter = /(खोज|खोजिदेऊ|देखाऊ|search|find|filter)/i.test(lower);
   const wantsLocationOverview = /(कहाँ|कुन|कति|व्यवस्था|byabastha|kaha|kun)/i.test(transcript);
 
@@ -2510,44 +2969,46 @@ export async function resolveLocalVoiceCommand(params: {
   let preferHybridOverWeakKeyword = false;
   let precomputedHybrid: Awaited<ReturnType<typeof querySemanticBrainHybrid>> | null = null;
   const wordCount = transcript.split(/\s+/).filter(Boolean).length;
-  if (
-    docGroups.length > 0 &&
-    !hasSectionNumber &&
-    !wantsOpenVerb &&
-    wordCount >= 2 &&
-    (docGroups[0].bestMatchedKeywords <= 1 || wordCount >= 3)
-  ) {
-    precomputedHybrid = await querySemanticBrainHybrid(
-      transcript,
-      kb.allRows,
-      kb.cachedDafaMap,
-      4,
-      kb.cachedPdfSummaries
-    );
-    const topHybridScore = precomputedHybrid.topHits[0]?.score ?? 0;
-    const hybridTitle = `${precomputedHybrid.bestRow?.pdf_name || ''} ${precomputedHybrid.bestRow?.title_name || ''}`;
-    const doc0Title = `${docGroups[0].pdfName} ${docGroups[0].sections[0]?.row?.title_name || ''}`;
-    const hybridIsDifferentDoc =
-      Boolean(precomputedHybrid.bestRow) &&
-      canonicalDedupDocKey(
-        precomputedHybrid.bestRow!.pdf_name || precomputedHybrid.bestRow!.pdf_path
-      ) !== docGroups[0].canonKey;
+    if (docGroups.length > 0) {
+      const wordCount = queryForScopedSearch.split(/\s+/).filter(Boolean).length;
+      if (
+        !hasSectionNumber &&
+        !wantsOpenVerb &&
+        wordCount >= 2 &&
+        (docGroups[0].bestMatchedKeywords <= 1 || wordCount >= 3)
+      ) {
+        precomputedHybrid = await querySemanticBrainHybrid(
+          queryForScopedSearch,
+          scopedKb.allRows,
+          scopedKb.cachedDafaMap,
+          4,
+          scopedKb.cachedPdfSummaries
+        );
+        const topHybridScore = precomputedHybrid.topHits[0]?.score ?? 0;
+        const hybridTitle = `${precomputedHybrid.bestRow?.pdf_name || ''} ${precomputedHybrid.bestRow?.title_name || ''}`;
+        const doc0Title = `${docGroups[0].pdfName} ${docGroups[0].sections[0]?.row?.title_name || ''}`;
+        const hybridIsDifferentDoc =
+          Boolean(precomputedHybrid.bestRow) &&
+          canonicalDedupDocKey(
+            precomputedHybrid.bestRow!.pdf_name || precomputedHybrid.bestRow!.pdf_path
+          ) !== docGroups[0].canonKey;
 
-    if (
-      precomputedHybrid.bestRow &&
-      (docGroups[0].bestMatchedKeywords <= 1
-        ? precomputedHybrid.usedSemanticAi
-          ? topHybridScore >= 0.52
-          : topHybridScore >= 0.65
-        : hybridIsDifferentDoc &&
-          ((precomputedHybrid.usedSemanticAi && topHybridScore >= 0.68) ||
-            (topHybridScore >= 0.75 &&
-              /रिसवत|भ्रष्टाचार|जबर्जस्ती करणी|कर्तव्य ज्यान/.test(hybridTitle) &&
-              !/रिसवत|भ्रष्टाचार/.test(doc0Title))))
-    ) {
-      preferHybridOverWeakKeyword = true;
+        if (
+          precomputedHybrid.bestRow &&
+          (docGroups[0].bestMatchedKeywords <= 1
+            ? precomputedHybrid.usedSemanticAi
+              ? topHybridScore >= 0.52
+              : topHybridScore >= 0.65
+            : hybridIsDifferentDoc &&
+              ((precomputedHybrid.usedSemanticAi && topHybridScore >= 0.68) ||
+                (topHybridScore >= 0.75 &&
+                  /रिसवत|भ्रष्टाचार|जबर्जस्ती करणी|कर्तव्य ज्यान/.test(hybridTitle) &&
+                  !/रिसवत|भ्रष्टाचार/.test(doc0Title))))
+        ) {
+          preferHybridOverWeakKeyword = true;
+        }
+      }
     }
-  }
 
   if (docGroups.length > 0 && !preferHybridOverWeakKeyword) {
     const primaryGroup = docGroups[0];
@@ -2606,53 +3067,31 @@ export async function resolveLocalVoiceCommand(params: {
 
     let finalSpokenReply = '';
 
-    // Multi-document answer (e.g. "तायल चेकको व्यवस्था कहाँ छ?" -> 2 or 3 directives + short summary of each)
+    // Multi-document answer: speak Primary/Main Law FIRST, and mention Supporting Laws ("सहायक कानुन") AFTER!
     if (docGroups.length >= 2 && !(wantsOpenVerb && hasSectionNumber)) {
-      const spokenDocCount = Math.min(docGroups.length, 4);
-      const countText =
-        docGroups.length === 2
-          ? 'मुख्यतया २ वटा दस्तावेजमा उल्लेख छ'
-          : docGroups.length === 3
-          ? 'मुख्यतया ३ वटा दस्तावेजमा उल्लेख छ'
-          : `मुख्यतया ${toDevaDigits(docGroups.length)} वटा दस्तावेजमा उल्लेख छ`;
-
-      const citationClauses: string[] = [];
-      const summaryClauses: string[] = [];
-
-      for (let i = 0; i < spokenDocCount; i++) {
-        const grp = docGroups[i];
-        const ord = NEPALI_ORDINALS[i] || `${toDevaDigits(i + 1)} औँ`;
-        const secList = joinNepaliList(
-          grp.sections.slice(0, 4).map(s => formatSectionUnitShort(s.row))
-        );
-        const cleanDocClause = cleanSpokenNepali(`${grp.cleanTitle} को ${secList} मा`, {
-          isConstitution: grp.isConstitution,
-        }).replace(/[।\s]+$/g, '');
-        citationClauses.push(`${ord}, ${cleanDocClause}`);
-
-        if (i < 3) {
+      const primaryFullSpoken = buildFullTextForGroup(primaryGroup);
+      const supportingGroups = docGroups.slice(1, 4);
+      const supportingClauses = supportingGroups
+        .map(grp => {
+          const secList = joinNepaliList(
+            grp.sections.slice(0, 3).map(s => formatSectionUnitShort(s.row))
+          );
           const essence = extractShortSpokenEssence(
             grp.sections[0].row,
             grp.sections[0].rec,
             grp.cleanTitle,
             grp.isConstitution,
-            docGroups.length >= 3 ? 165 : 210
+            150
           );
-          if (essence) {
-            summaryClauses.push(`${ord}मा, ${essence.replace(/^[।\s]+/, '')}`);
-          }
-        }
-      }
+          return `${grp.cleanTitle} को ${secList} मा${essence ? `: ${essence}` : ' पनि उल्लेख छ।'}`;
+        })
+        .filter(Boolean);
 
-      const tailNote =
-        docGroups.length > 3 ? ' बाँकी दस्तावेजहरूको विवरण स्क्रिनमा देखाइएको छ।' : '';
-      const rawCombined = [
-        `यो व्यवस्था ${countText}। ${citationClauses.join(' । ')} ।`,
-        summaryClauses.length > 0 ? `संक्षिप्त विवरण: ${summaryClauses.join(' ')}` : '',
-        tailNote,
-      ]
-        .filter(Boolean)
-        .join(' ');
+      const supportingLabel =
+        supportingClauses.length > 0
+          ? ` यस्तै सहायक कानुन ${supportingClauses.join(' । ')}`
+          : '';
+      const rawCombined = `${primaryFullSpoken}${supportingLabel}`;
 
       finalSpokenReply = cleanSpokenNepali(rawCombined, {
         isConstitution: primaryGroup.isConstitution && docGroups.every(g => g.isConstitution),
@@ -2735,15 +3174,15 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 7.5 Hybrid Semantic AI Brain (MiniLM-L12-v2 q4 cosine similarity + instant 0ms Fuse.js fallback)
+  // 7.5 Hybrid Semantic AI Brain (strictly inside scopedKb when a folder is locked!)
   const hybridRes =
     precomputedHybrid ??
     (await querySemanticBrainHybrid(
-      transcript,
-      kb.allRows,
-      kb.cachedDafaMap,
+      queryForScopedSearch,
+      scopedKb.allRows,
+      scopedKb.cachedDafaMap,
       4,
-      kb.cachedPdfSummaries
+      scopedKb.cachedPdfSummaries
     ));
   if (hybridRes.bestRow) {
     const bestRow = hybridRes.bestRow;
@@ -2916,8 +3355,8 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // Fallback folder match if user only spoke a folder name without "folder" keyword
-  if (folderAlias) {
+  // Fallback folder match only if no target folder was already locked without hits
+  if (folderAlias && !lockedFolder) {
     return {
       action: 'open_folder',
       params: {
@@ -2932,7 +3371,9 @@ export async function resolveLocalVoiceCommand(params: {
 
   // Portal stats helper
   if (/(कति फाइल|कति दस्तावेज|कति दफा|how many)/i.test(transcript)) {
-    const msg = `यस पोर्टलमा कुल ${kb.documents.length} वटा कानुनी PDF दस्तावेज र ${kb.allRows.length} वटा धारा, दफा तथा अनुसूची विवरण उपलब्ध छन्।`;
+    const msg = lockedFolder
+      ? `“${lockedFolder.labelNe}” भित्र कुल ${scopedKb.documents.length} वटा PDF दस्तावेज र ${scopedKb.allRows.length} वटा दफा तथा अनुसूची विवरण उपलब्ध छन्।`
+      : `यस पोर्टलमा कुल ${kb.documents.length} वटा कानुनी PDF दस्तावेज र ${kb.allRows.length} वटा धारा, दफा तथा अनुसूची विवरण उपलब्ध छन्।`;
     return {
       action: 'ask_question',
       params: { question: transcript, language: lang },
@@ -2941,8 +3382,12 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  const notFoundNe = `“${transcript}” सँग मिल्ने दफा वा दस्तावेज भेटिएन। कृपया जस्तै “संविधान धारा २५”, “जग्गा नापजाँच ऐन दफा ३”, “फोल्डर १३ खोल”, वा “यो PDF पढेर सुनाऊ” भनेर सोध्नुहोस्।`;
-  const notFoundEn = `No exact section matched "${transcript}". Try saying "Open folder 13", "Constitution Article 25", or "Read this PDF".`;
+  const notFoundNe = lockedFolder
+    ? `“${lockedFolder.labelNe}” भित्र “${queryForScopedSearch}” सम्बन्धी विवरण भेटिएन। अन्य फोल्डरका दस्तावेज यस खोजमा समेटिएका छैनन्।`
+    : `“${transcript}” सँग मिल्ने दफा वा दस्तावेज भेटिएन। कृपया जस्तै “संविधान धारा २५”, “जग्गा नापजाँच ऐन दफा ३”, “फोल्डर १३ खोल”, वा “यो PDF पढेर सुनाऊ” भनेर सोध्नुहोस्।`;
+  const notFoundEn = lockedFolder
+    ? `No matching section was found inside "${lockedFolder.labelEn}" for "${queryForScopedSearch}".`
+    : `No exact section matched "${transcript}". Try saying "Open folder 13", "Constitution Article 25", or "Read this PDF".`;
   return {
     action: 'ask_question',
     params: { question: transcript, language: lang },
@@ -2958,12 +3403,47 @@ export async function answerLocalLegalQuestion(params: {
   const q = (params.question || '').trim();
   const lang = detectQueryLanguage(q, 'auto');
 
-  const targetMatch = matchExplicitTargetDocument(q, params.kb.documents);
+  const folderAlias = matchFolderFromTranscript(q);
+  const explicitFolderPhrase = /(फोल्डर|फोलडर|folder)/i.test(q);
+  const scopedKb: LocalPortalKnowledgeBase =
+    folderAlias && explicitFolderPhrase && !['all', 'compare', 'md-sync'].includes(folderAlias.folderId)
+      ? (() => {
+          const scopedDocs = params.kb.documents.filter(d => docBelongsToFolderSpec(d, folderAlias));
+          const scopedPaths = new Set(scopedDocs.map(d => d.path));
+          return {
+            ...params.kb,
+            documents: scopedDocs,
+            allRows: params.kb.allRows.filter(
+              r => scopedPaths.has(r.pdf_path) || rowBelongsToFolder(r, folderAlias.folderId, folderAlias.labelNe)
+            ),
+            cachedPdfSummaries: params.kb.cachedPdfSummaries.filter(ps => scopedPaths.has(ps.pdfPath)),
+          };
+        })()
+      : params.kb;
+
+  const cleanQ = folderAlias && explicitFolderPhrase ? stripFolderScopePhrase(q, folderAlias) || q : q;
+  const targetMatch = matchExplicitTargetDocument(cleanQ, scopedKb.documents);
   const explicitSec = extractExplicitSectionQuery(q);
-  if (targetMatch?.confident && (explicitSec || targetMatch.residualTopicQuery)) {
+
+  if (targetMatch && isPublicationDateQuestion(q)) {
+    const cleanTitle = cleanPdfTitleForSpeech(targetMatch.doc.filename) || targetMatch.doc.filename;
+    const { issueDateBs } = extractPdfPublicationDate(targetMatch.doc.filename, targetMatch.doc as any);
+    const formatted = formatBsDateForSpeech(issueDateBs);
+    return {
+      language: lang,
+      matchedCount: 1,
+      reply: `**${cleanTitle}**\n\n${
+        formatted
+          ? `${cleanTitle} को प्रकाशित मिति वि.सं. ${formatted} हो।`
+          : `${cleanTitle} को प्रकाशित मिति विवरण उपलब्ध छैन।`
+      }`,
+    };
+  }
+
+  if (targetMatch && targetMatch.confident) {
     const lockedDoc = targetMatch.doc;
     const cleanTitle = cleanPdfTitleForSpeech(lockedDoc.filename) || lockedDoc.filename;
-    const { docRows, dafaMap, canonicalIdx } = await resolveLockedDocumentRowsAndSummaries(lockedDoc, params.kb);
+    const { docRows, dafaMap, canonicalIdx } = await resolveLockedDocumentRowsAndSummaries(lockedDoc, scopedKb);
     if (explicitSec) {
       const exactHit = findExactSectionInLockedDoc(explicitSec, lockedDoc, docRows, dafaMap, canonicalIdx);
       if (exactHit && (exactHit.row || exactHit.rec)) {
@@ -2976,7 +3456,13 @@ export async function answerLocalLegalQuestion(params: {
           reply: `**${cleanTitle}**\n${line}`,
         };
       }
-    } else if (targetMatch.residualTopicQuery) {
+      return {
+        language: lang,
+        matchedCount: 0,
+        reply: `**${cleanTitle}**\n\n“${cleanTitle}” भित्र ${explicitSec.unitLabel} ${explicitSec.displayNum} भेटिएन।`,
+      };
+    }
+    if (targetMatch.residualTopicQuery) {
       const inDocHits = searchTopicInsideLockedDoc(targetMatch.residualTopicQuery, docRows, dafaMap, canonicalIdx, 4);
       if (inDocHits.length > 0) {
         const lines = inDocHits.map(h => formatSingleSectionMarkdownLine(h.row, h.rec)).join('\n\n');
@@ -2986,10 +3472,15 @@ export async function answerLocalLegalQuestion(params: {
           reply: `**${cleanTitle}**\n${lines}`,
         };
       }
+      return {
+        language: lang,
+        matchedCount: 0,
+        reply: `**${cleanTitle}**\n\n“${cleanTitle}” भित्र “${targetMatch.residualTopicQuery}” सम्बन्धी विवरण भेटिएन।`,
+      };
     }
   }
 
-  const { docGroups, matchedPdfSummaries } = groupPortalSearchMatchesByDocument(q, params.kb, 6);
+  const { docGroups, matchedPdfSummaries } = groupPortalSearchMatchesByDocument(cleanQ, scopedKb, 6);
 
   if (docGroups.length === 0 && matchedPdfSummaries.length === 0) {
     // Check if user wants current activeContext explained

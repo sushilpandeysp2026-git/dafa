@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import {
   MessageSquareText,
@@ -143,6 +143,29 @@ function cleanRawErrorText(raw: string, fallback = 'आवाज प्रशो
   return trimmed;
 }
 
+function renderFormattedVoiceReply(text: string): React.ReactNode {
+  if (!text) return null;
+  const lines = text.split('\n');
+  return lines.map((line, lineIdx) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    return (
+      <React.Fragment key={lineIdx}>
+        {parts.map((part, partIdx) => {
+          if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+            return (
+              <strong key={partIdx} className="font-bold text-amber-200">
+                {part.slice(2, -2)}
+              </strong>
+            );
+          }
+          return <React.Fragment key={partIdx}>{part}</React.Fragment>;
+        })}
+        {lineIdx < lines.length - 1 ? <br /> : null}
+      </React.Fragment>
+    );
+  });
+}
+
 export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps> = ({
   onOpenChat,
   isOpen = false,
@@ -161,6 +184,49 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   useEffect(() => {
     return subscribeSemanticBrainStatus(setSemanticBrainStatus);
   }, []);
+
+  const [voiceIndexDocs, setVoiceIndexDocs] = useState<DocumentSummary[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void safeFetchJson('/data/pdf_voice_index.json')
+      .then(res => {
+        if (cancelled || !res.ok || !Array.isArray(res.data?.folders)) return;
+        const extraDocs: DocumentSummary[] = [];
+        for (const folder of res.data.folders) {
+          for (const pdf of folder?.pdfs || []) {
+            if (!pdf?.path || !pdf?.filename) continue;
+            extraDocs.push({
+              path: pdf.path,
+              filename: pdf.filename,
+              folderId: pdf.folderId || folder.folderId || '',
+              folderName: pdf.folderName || folder.folderName || '',
+              subfolderId: pdf.subfolderId || '',
+              subfolderName: pdf.subfolderName || '',
+              category: pdf.folderName || folder.folderName || '',
+              size: 0,
+              totalSections: 0,
+              totalSchedules: 0,
+              totalRows: 0,
+            });
+          }
+        }
+        if (!cancelled && extraDocs.length > 0) {
+          setVoiceIndexDocs(extraDocs);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const effectiveVoiceDocuments = useMemo(() => {
+    if (voiceIndexDocs.length === 0) return documents;
+    const seenPaths = new Set(documents.map(d => d.path));
+    const additions = voiceIndexDocs.filter(d => d.path && !seenPaths.has(d.path));
+    return additions.length > 0 ? [...documents, ...additions] : documents;
+  }, [documents, voiceIndexDocs]);
 
   const widgetRef = useRef<HTMLDivElement>(null);
   const quickInputRef = useRef<HTMLInputElement>(null);
@@ -598,7 +664,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             preferredLanguage: preferredLang,
             kb: {
               allRows,
-              documents,
+              documents: effectiveVoiceDocuments,
               cachedDafaMap: cachedDafaMap || new Map(),
               cachedPdfSummaries,
               activeContext: ctx,
@@ -649,7 +715,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       allRows,
       cachedDafaMap,
       cachedPdfSummaries,
-      documents,
+      effectiveVoiceDocuments,
       getActiveContext,
       onExecuteVoiceAction,
       preferredLang,
@@ -716,7 +782,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         preferredLanguage: preferredLang,
         kb: {
           allRows,
-          documents,
+          documents: effectiveVoiceDocuments,
           cachedDafaMap: cachedDafaMap || new Map(),
           cachedPdfSummaries,
           activeContext: ctx,
@@ -1216,9 +1282,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               <div
                 data-no-drag="true"
                 style={{ touchAction: 'pan-y' }}
-                className="text-slate-100 leading-relaxed max-h-40 overflow-y-auto whitespace-pre-wrap select-text"
+                className="text-slate-100 text-[11.5px] leading-relaxed max-h-56 overflow-y-auto select-text break-words"
               >
-                {lastReply}
+                {renderFormattedVoiceReply(lastReply)}
               </div>
               {lastMatchedDocs.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1" data-no-drag="true">
@@ -1321,7 +1387,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
           {!isListening && !isProcessing && !lastTranscript && !voiceError && (
             <div className="text-[11px] text-slate-300 leading-relaxed">
-              उदाहरण: “फोल्डर १३ खोल”, “यो PDF पढेर सुनाऊ”, “संविधान धारा २५ खोज”, वा “जग्गा नापजाँच ऐन दफा ३”
+              उदाहरण: “ऐन २०१९ दफा ३”, “भूमि नियम २०२१ दफा ५”, “ऐन फोल्डरमा हदबन्दी”, वा “संविधान धारा २५”
             </div>
           )}
 

@@ -106,6 +106,9 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   sambandi: 'सम्बन्धी',
   samandi: 'सम्बन्धी',
   ekaisau: 'एक्काइसौ',
+  ekais: 'एक्काइसौ',
+  dsndidan: 'संशोधन',
+  dsndhidan: 'संशोधन',
   bunda: 'बुँदा',
   buda: 'बुँदा',
   point: 'बुँदा',
@@ -483,10 +486,11 @@ const NORM_SPELL_MAP: Record<string, string> = {
   मुआवजा: 'मुआब्जा',
   क्षतिपुर्ति: 'क्षतिपूर्ति',
   पुनरवलोकन: 'पुनरावलोकन',
+  बसोबासी: 'बसोबासी',
   बसोबास: 'बसोबासी',
 };
 const NORM_SPELL_RE =
-  /संविधान|भुमि|संसोधन|नागरीक|सम्बन्धि|संबन्धि|संबन्धी|सम्वन्धी|सम्वन्धि|अध्यावधिक|ब्यवस्था|ब्यबस्था|व्यबस्था|कार्याबिधि|कार्यबिधि|प्रकृया|बिभाग|बिबरण|नाप\s+जाँच|कित्ता\s+काट|अंश\s+बण्डा|अनसुूची|दुरूपयोग|मुआवजा|क्षतिपुर्ति|पुनरवलोकन|बसोबास/g;
+  /संविधान|भुमि|संसोधन|नागरीक|सम्बन्धि|संबन्धि|संबन्धी|सम्वन्धी|सम्वन्धि|अध्यावधिक|ब्यवस्था|ब्यबस्था|व्यबस्था|कार्याबिधि|कार्यबिधि|प्रकृया|बिभाग|बिबरण|नाप\s+जाँच|कित्ता\s+काट|अंश\s+बण्डा|अनसुूची|दुरूपयोग|मुआवजा|क्षतिपुर्ति|पुनरवलोकन|बसोबासी|बसोबास/g;
 const NORM_PUNCT_RE = /[()[\]{}.,।:;ः'"`\-–—/?!|]+/g;
 
 export function normalizeSearchText(text: string): string {
@@ -776,7 +780,7 @@ function ensureDpBuf(needed: number): Int32Array {
   return sharedDpBuf;
 }
 
-function damerauDistanceBounded(a: string, b: string, maxDist: number): number {
+export function damerauDistanceBounded(a: string, b: string, maxDist: number): number {
   const la = a.length;
   const lb = b.length;
   if (Math.abs(la - lb) > maxDist) return maxDist + 1;
