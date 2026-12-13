@@ -474,6 +474,18 @@ const CANONICAL_ROMAN_ALIASES: Record<string, string> = {
   tayar: 'तयार',
   tayer: 'टायर',
   tyre: 'टायर',
+  arta: 'अर्थ',
+  paribasa: 'परिभाषा',
+  banale: 'भन्नाले',
+  spastikaran: 'स्पष्टीकरण',
+  bitaran: 'वितरण',
+  badne: 'बाँड्ने',
+  prakriya: 'प्रक्रिया',
+  upalabda: 'उपलब्ध',
+  meaning: 'परिभाषा',
+  definition: 'परिभाषा',
+  process: 'प्रक्रिया',
+  punishment: 'सजाय',
 };
 
 function lookupRomanAlias(rawToken: string): string | undefined {

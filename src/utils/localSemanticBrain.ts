@@ -20,6 +20,8 @@ import {
   normalizeSectionLookupKey,
 } from './summaryDocIds';
 import { foldNepaliPhonetic, normalizeSearchText, toAsciiDigits } from './legalSearch';
+import { analyzeLegalQueryIntent, type AnalyzedLegalQuery } from './legalQueryIntent';
+import { extractDefinitionClauses } from './cleanSpokenNepali';
 import type { AiWorkerInMessage, AiWorkerOutMessage, WorkerLegalItem } from '../workers/aiWorker';
 
 export type SemanticBrainStatus =
@@ -42,6 +44,11 @@ export interface HybridSemanticResult {
   fuseMatchedCount: number;
 }
 
+interface FuseDefClauseMeta {
+  headFold: string;
+  isComplete: boolean;
+}
+
 interface FuseRowEntry {
   key: string;
   row: LegalRow;
@@ -55,6 +62,10 @@ interface FuseRowEntry {
   summaryText: string;
   normMeta: string;
   normSummary: string;
+  definedTermsNorm: string;
+  defClauses: FuseDefClauseMeta[];
+  isDefinitionSection: boolean;
+  hasSelfContainedDef: boolean;
 }
 
 export function getCanonicalLegalRowKey(row: LegalRow): string {
@@ -84,7 +95,12 @@ function pickPreferredSummaryText(
   dafaMap?: Map<string, StoredDafaSummaryRecord>,
   canonicalIdx?: ReturnType<typeof getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>>,
   pdfOverviewByDocKey?: Map<string, string>
-): string {
+): {
+  fullSummary: string;
+  compactWorkerSummary: string;
+  definedTerms: string[];
+  defClauses: FuseDefClauseMeta[];
+} {
   // Check any inline summary text directly embedded on the LegalRow object if present
   const inlineRaw = row as unknown as Record<string, unknown>;
   const inlineSummary = [
@@ -96,6 +112,14 @@ function pickPreferredSummaryText(
     .filter(Boolean)
     .join(' ');
 
+  const toDefMeta = (clauses: ReturnType<typeof extractDefinitionClauses>): FuseDefClauseMeta[] =>
+    clauses.map(c => ({
+      headFold: foldNepaliPhonetic(normalizeSearchText(c.headTerm)),
+      isComplete:
+        /(?:सम्झनु\s*पर्दछ|सम्झनुपर्छ|सम्झनु\s*पर्छ|जनाउँछ|बुझ्नुपर्छ|बुझ्नु\s*पर्दछ)/.test(c.fullText) &&
+        /[।.?!]['"”’)]*$/.test(c.fullText.trim()),
+    }));
+
   const rec =
     dafaMap && dafaMap.size > 0
       ? (canonicalIdx ? findBestDafaRecordForRow(row, dafaMap, canonicalIdx) : undefined) ||
@@ -103,38 +127,72 @@ function pickPreferredSummaryText(
       : undefined;
 
   if (!rec) {
-    if (inlineSummary) return inlineSummary.replace(/\s+/g, ' ').trim().slice(0, 950);
+    if (inlineSummary) {
+      const cleanInline = inlineSummary.replace(/\s+/g, ' ').trim();
+      const cls = extractDefinitionClauses(cleanInline);
+      return {
+        fullSummary: cleanInline.slice(0, 3600),
+        compactWorkerSummary: cleanInline.slice(0, 650),
+        definedTerms: cls.map(c => c.headTerm),
+        defClauses: toDefMeta(cls),
+      };
+    }
     if (pdfOverviewByDocKey && pdfOverviewByDocKey.size > 0) {
       const docKey = canonicalDedupDocKey(row.pdf_name || row.pdf_path);
-      if (docKey) return pdfOverviewByDocKey.get(docKey) || '';
+      if (docKey) {
+        const ov = pdfOverviewByDocKey.get(docKey) || '';
+        return { fullSummary: ov, compactWorkerSummary: ov, definedTerms: [], defClauses: [] };
+      }
     }
-    return '';
+    return { fullSummary: '', compactWorkerSummary: '', definedTerms: [], defClauses: [] };
   }
 
-  const updafaDetails = Array.isArray(rec.updafaItems)
-    ? rec.updafaItems
-        .slice(0, 6)
-        .map(u => {
-          const obs = Array.isArray(u.obligations) ? u.obligations.slice(0, 2).join(' ') : '';
-          return [u.label || '', u.title || '', u.summaryNepali || '', obs]
-            .filter(Boolean)
-            .join(' ');
-        })
+  const updafaArr = Array.isArray(rec.updafaItems) ? rec.updafaItems : [];
+  const updafaDetails = updafaArr
+    .slice(0, 12)
+    .map(u => {
+      const obs = Array.isArray(u.obligations) ? u.obligations.slice(0, 2).join(' ') : '';
+      return [u.label || '', u.title || '', u.summaryNepali || '', obs]
         .filter(Boolean)
-        .join(' | ')
-    : '';
+        .join(' ');
+    })
+    .filter(Boolean)
+    .join('\n');
 
-  return [
+  const blockRawForDefs = [
     inlineSummary,
-    rec.summaryNepali || '',
     updafaDetails || rec.updafaSummary || '',
-    ...(rec.keyObligations || []).slice(0, 3),
+    rec.summaryNepali || '',
+    ...(rec.keyObligations || []).slice(0, 4),
   ]
     .filter(Boolean)
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 950);
+    .join('\n');
+
+  const fullSummary = blockRawForDefs.replace(/\s+/g, ' ').trim().slice(0, 3600);
+  const definedClauses = extractDefinitionClauses(blockRawForDefs);
+  const definedTerms = Array.from(new Set(definedClauses.map(c => c.headTerm)));
+  const defClauses = toDefMeta(definedClauses);
+  const updafaTitles = updafaArr
+    .slice(0, 8)
+    .map(u => [u.label || '', u.title || ''].filter(Boolean).join(' '))
+    .filter(Boolean)
+    .join(', ');
+
+  // Build compact high-signal worker text so MiniLM-L12-v2's token window sees ALL defined terms & updafa topics
+  const workerParts = [
+    definedTerms.length > 0 ? `परिभाषित शब्द: ${definedTerms.join(', ')}` : '',
+    updafaTitles && definedTerms.length === 0 ? `उपदफा: ${updafaTitles}` : '',
+    fullSummary.slice(0, 620),
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  return {
+    fullSummary,
+    compactWorkerSummary: workerParts.slice(0, 780),
+    definedTerms,
+    defClauses,
+  };
 }
 
 /**
@@ -303,7 +361,7 @@ function ensureIndexesBuilt(
     const displayAnuId = formatAnusuchiIdOnly(r.anusuchi_id) || r.anusuchi_id || '';
     const displayTitle = getDisplaySectionTitle(r) || r.title_name || '';
     const displayAnuTitle = formatAnusuchiTitleClean(r.anusuchi_title) || r.anusuchi_title || '';
-    const summaryText = pickPreferredSummaryText(
+    const { fullSummary, compactWorkerSummary, definedTerms, defClauses } = pickPreferredSummaryText(
       r,
       cachedDafaMap,
       canonicalIdx,
@@ -316,7 +374,11 @@ function ensureIndexesBuilt(
         `${r.folder_name || ''} ${r.subfolder_name || ''} ${r.pdf_name || ''} ${displaySecId} ${displayAnuId} ${displayTitle} ${displayAnuTitle}`
       )
     );
-    const normSummary = normalizeSearchText(toAsciiDigits(summaryText));
+    const normSummary = normalizeSearchText(toAsciiDigits(fullSummary));
+    const definedTermsNorm = normalizeSearchText(toAsciiDigits(definedTerms.join(' | ')));
+    const isDefinitionSection =
+      /परिभाषा|अर्थ|स्पष्टीकरण/.test(displayTitle) || definedTerms.length >= 2;
+    const hasSelfContainedDef = /(?:सम्झनु\s*पर्दछ|सम्झनुपर्छ|जनाउँछ|बुझ्नुपर्छ)/.test(fullSummary);
 
     entries.push({
       key: rowKey,
@@ -328,9 +390,13 @@ function ensureIndexesBuilt(
       idText: `${displaySecId} ${displayAnuId}`.trim(),
       titleName: displayTitle,
       anusuchiTitle: displayAnuTitle,
-      summaryText: summaryText.slice(0, 180),
+      summaryText: fullSummary.slice(0, 320),
       normMeta,
       normSummary,
+      definedTermsNorm,
+      defClauses,
+      isDefinitionSection,
+      hasSelfContainedDef,
     });
 
     // Deduplicate Folder 10/11/12 mirrors in the embedding matrix while keeping primary folders first
@@ -342,7 +408,7 @@ function ensureIndexesBuilt(
       seenCanonicalForWorker.add(workerDedupKey);
       const compactDocName = (r.pdf_name || '').replace(/\.pdf$/gi, '').replace(/\([^)]*\)/g, '').trim();
       const idLabel = [displaySecId, displayAnuId].filter(Boolean).join(' ');
-      // Enriched searchText: Folder Name + Subfolder Name + PDF Name + ID + Title Name + अनुसूची Title + Offline Summary
+      // Enriched searchText: Folder Name + Subfolder Name + PDF Name + ID + Title Name + अनुसूची Title + Defined Terms + Summary
       const searchText = [
         r.folder_name || '',
         r.subfolder_name || '',
@@ -350,7 +416,7 @@ function ensureIndexesBuilt(
         idLabel,
         displayTitle,
         displayAnuTitle,
-        summaryText.slice(0, 520),
+        compactWorkerSummary,
       ]
         .filter(Boolean)
         .join(' | ');
@@ -366,7 +432,7 @@ function ensureIndexesBuilt(
     includeScore: true,
     ignoreLocation: false,
     location: 0,
-    distance: 140,
+    distance: 180,
     threshold: 0.42,
     minMatchCharLength: 2,
     keys: [
@@ -381,7 +447,7 @@ function ensureIndexesBuilt(
   });
 
   const contentHash = computeDatasetContentHash(workerItems);
-  const nextDatasetKey = `minilm_q4_v2_${contentHash}_n${workerItems.length}`;
+  const nextDatasetKey = `minilm_q4_v3_${contentHash}_n${workerItems.length}`;
   lastFuseRowsRef = rows;
   lastFuseDafaSize = dafaSize;
   lastFusePdfSummarySize = pdfSummarySize;
@@ -694,7 +760,9 @@ const COLLOQUIAL_FUSE_BRIDGES: Array<[RegExp, string[]]> = [
   [/(?:करणी|बलात्कार|rape|assault)/iu, ['जबर्जस्ती करणी']],
   [/(?:अंश|अंशबण्डा|inheritance|partition)/iu, ['अंशबण्डा']],
   [/(?:रोक्का|फुकुवा|freeze|release)/iu, ['रोक्का', 'फुकुवा']],
-  [/(?:लालपुर्जा|पुर्जा|purja|certificate)/iu, ['जग्गाधनी प्रमाण पुर्जा']],
+  [/(?:लालपुर्जा|पुर्जा|वितरण|बाँड्ने|purja|certificate|bitaaran|bitaran)/iu, ['जग्गाधनी प्रमाण पुर्जा', 'जग्गा उपलब्ध गराउने', 'दर्ता']],
+  [/(?:अर्थ|परिभाषा|भनेको|भन्नाले|स्पष्टीकरण|meaning|definition|artha|bhaneko)/iu, ['परिभाषा', 'भन्नाले', 'स्पष्टीकरण']],
+  [/(?:सुकुम्बासी|भूमिहीन|अव्यवस्थित|सुकुम्वासी|sukumbasi|bhumihin)/iu, ['भूमिहीन सुकुम्बासी', 'भूमिहीन दलित', 'अव्यवस्थित बसोबासी']],
 ];
 
 function buildFuseSearchCandidates(rawQuery: string): {
@@ -710,9 +778,20 @@ function buildFuseSearchCandidates(rawQuery: string): {
     }
   }
 
+  const stripCase = (tok: string): string => {
+    if (!tok || tok.length <= 3) return tok;
+    if (/(?:लाई|बाट|सँग|संग)$/.test(tok) && tok.length > 5 && tok[tok.length - 4] !== '\u094D') {
+      return tok.slice(0, -3);
+    }
+    if (/(?:को|का|की|मा|ले)$/.test(tok) && tok.length > 4 && tok[tok.length - 3] !== '\u094D') {
+      return tok.slice(0, -2);
+    }
+    return tok;
+  };
+
   const contentTokens = normalizeSearchText(toAsciiDigits(rawQuery))
     .split(/\s+/)
-    .map(t => t.trim())
+    .map(t => stripCase(t.trim()))
     .filter(t => (t.length >= 2 || /^[0-9]+$/.test(t)) && !FUSE_FILLER_STOPWORDS.has(t));
 
   const combined = Array.from(new Set([...bridgeTerms, ...contentTokens])).slice(0, 10);
@@ -720,29 +799,114 @@ function buildFuseSearchCandidates(rawQuery: string): {
   return { primaryQuery, bridgeTerms };
 }
 
+function computeIntentRowBoost(
+  entry: FuseRowEntry | undefined,
+  analyzed: AnalyzedLegalQuery
+): number {
+  if (!entry) return 0;
+  const { intent, subjectTokens, subjectPhrase, intentFocusKeywords } = analyzed;
+  const subNorms = subjectTokens.map(t => foldNepaliPhonetic(normalizeSearchText(t))).filter(Boolean);
+  const subPhraseNorm = foldNepaliPhonetic(normalizeSearchText(subjectPhrase));
+  const titleNorm = foldNepaliPhonetic(normalizeSearchText(`${entry.titleName} ${entry.anusuchiTitle}`));
+  const summaryFolded = foldNepaliPhonetic(entry.normSummary);
+  const defsFolded = foldNepaliPhonetic(entry.definedTermsNorm);
+
+  let boost = 0;
+
+  if (intent === 'definition') {
+    if (entry.isDefinitionSection) boost += 0.22;
+    let matchedClauseComplete = false;
+    let matchedClauseFound = false;
+    if (entry.defClauses.length > 0 && subNorms.length > 0) {
+      for (const dc of entry.defClauses) {
+        const hitExact =
+          (subPhraseNorm && dc.headFold === subPhraseNorm) ||
+          subNorms.every(t => dc.headFold.includes(t));
+        if (hitExact) {
+          matchedClauseFound = true;
+          if (dc.isComplete) matchedClauseComplete = true;
+        }
+      }
+    }
+    if (matchedClauseComplete) {
+      boost += 0.48;
+    } else if (matchedClauseFound) {
+      boost -= 0.14;
+    } else if (subPhraseNorm && defsFolded.includes(subPhraseNorm)) {
+      boost += 0.26;
+    } else if (subNorms.length > 0 && subNorms.every(t => defsFolded.includes(t))) {
+      boost += 0.22;
+    } else if (subNorms.some(t => defsFolded.includes(t))) {
+      boost += 0.10;
+    }
+    if (!entry.isDefinitionSection && /(?:कागजात|दण्ड|सजाय|नापनक्सा|दर्ताको\s*निर्णय|अनुसूची)/.test(entry.titleName)) {
+      boost -= 0.18;
+    }
+  } else if (intent === 'process_purja') {
+    if (/(?:उपलब्ध\s*गरा|वितरण|पुर्जा|दर्ता|प्रक्रिया|नापनक्सा)/.test(`${entry.titleName} ${entry.summaryText}`)) {
+      boost += 0.18;
+    }
+    if (/परिभाषा/.test(entry.titleName) && entry.isDefinitionSection) {
+      boost -= 0.14;
+    }
+  } else if (intentFocusKeywords.length > 0) {
+    let fHits = 0;
+    for (const kw of intentFocusKeywords) {
+      const fkw = foldNepaliPhonetic(normalizeSearchText(kw));
+      if (fkw && (titleNorm.includes(fkw) || summaryFolded.includes(fkw))) {
+        fHits += 1;
+      }
+    }
+    if (fHits > 0) {
+      boost += Math.min(0.20, fHits * 0.08);
+    }
+    if (/परिभाषा/.test(entry.titleName) && entry.isDefinitionSection) {
+      boost -= 0.10;
+    }
+  }
+
+  // Subject coverage bonus so target concept must be present in title/summary
+  if (subNorms.length > 0) {
+    const allInSummary = subNorms.every(t => summaryFolded.includes(t) || titleNorm.includes(t));
+    if (allInSummary) boost += 0.08;
+  }
+
+  return boost;
+}
+
 /**
  * Hybrid Smart Search:
- * - Instant 0ms Fuse.js fuzzy index across all 10 columns + dafa summary snippets
+ * - Instant 0ms Fuse.js fuzzy index across all 10 columns + full dafa summary snippets
  * - Plus MiniLM-L12-v2 q4 cosine similarity from Web Worker when ready (handles indirect
  *   semantic Nepali & English queries like "घुस खाएमा के सजाय हुन्छ" -> "रिसवत लिने दिनेलाई सजाय")
+ * - Plus Intent-Aware reranking (definition vs process/purja vs penalty vs limit vs authority)
  */
 export async function querySemanticBrainHybrid(
   query: string,
   rows: LegalRow[],
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>,
   topK = 5,
-  cachedPdfSummaries?: StoredPdfSummaryRecord[]
+  cachedPdfSummaries?: StoredPdfSummaryRecord[],
+  analyzedIntentOverride?: AnalyzedLegalQuery
 ): Promise<HybridSemanticResult> {
   const clean = (query || '').trim();
   if (!clean || !rows || rows.length === 0) {
     return { bestRow: null, topHits: [], usedSemanticAi: false, fuseMatchedCount: 0 };
   }
 
+  const analyzed = analyzedIntentOverride || analyzeLegalQueryIntent(clean);
+  const semanticQuery = analyzed.transliteratedQuery || clean;
+
   const { fuse, entries, rowByKey, workerItems, datasetKey, dafaSize } = ensureIndexesBuilt(
     rows,
     cachedDafaMap,
     cachedPdfSummaries
   );
+
+  const entryByKey = new Map<string, FuseRowEntry>();
+  for (const e of entries) {
+    if (!entryByKey.has(e.key)) entryByKey.set(e.key, e);
+  }
 
   // Kick off background indexing silently if model already preloaded and not yet indexed/in-flight
   if (
@@ -756,10 +920,19 @@ export async function querySemanticBrainHybrid(
   }
 
   // 1A. Ultra-fast <5ms deterministic multi-term & phrase coverage scan across ALL 10 columns + full offline summaries
-  const { primaryQuery, bridgeTerms } = buildFuseSearchCandidates(clean);
-  const normalizedContentTokens = normalizeSearchText(toAsciiDigits(clean))
+  const { primaryQuery, bridgeTerms } = buildFuseSearchCandidates(semanticQuery);
+  const normalizedContentTokens = normalizeSearchText(toAsciiDigits(semanticQuery))
     .split(/\s+/)
-    .map(t => t.trim())
+    .map(t => {
+      const c = t.trim();
+      if (/(?:लाई|बाट|सँग|संग)$/.test(c) && c.length > 5 && c[c.length - 4] !== '\u094D') {
+        return c.slice(0, -3);
+      }
+      if (/(?:को|का|की|मा|ले)$/.test(c) && c.length > 4 && c[c.length - 3] !== '\u094D') {
+        return c.slice(0, -2);
+      }
+      return c;
+    })
     .filter(t => (t.length >= 2 || /^[0-9]+$/.test(t)) && !FUSE_FILLER_STOPWORDS.has(t));
   const normalizedBridgeSet = new Set(
     bridgeTerms.map(b => normalizeSearchText(toAsciiDigits(b))).filter(Boolean)
@@ -780,7 +953,7 @@ export async function querySemanticBrainHybrid(
 
   const scoreMap = new Map<
     string,
-    { row: LegalRow; fuseScore: number; matchedTerms: number; semanticScore: number }
+    { key: string; row: LegalRow; fuseScore: number; matchedTerms: number; semanticScore: number }
   >();
 
   let totalFuseHits = 0;
@@ -826,20 +999,22 @@ export async function querySemanticBrainHybrid(
       const avgQuality = Math.min(1.2, weightedSum / effectiveDenom);
       const multiBridgeBonus = matchedBridges > 1 ? Math.min(0.14, (matchedBridges - 1) * 0.07) : 0;
       const primaryBonus = e.isLinking ? 0 : 0.05;
-      const scanScore = Math.min(
-        0.98,
-        coverageRatio * 0.56 +
-          avgQuality * 0.26 +
+      const intentDelta = computeIntentRowBoost(e, analyzed);
+      const baseScan = Math.min(
+        1.05,
+        coverageRatio * 0.54 +
+          avgQuality * 0.24 +
           multiBridgeBonus +
           Math.min(0.24, bigramBonus) +
           primaryBonus
       );
+      const scanScore = Math.max(0, baseScan + intentDelta);
       if (scanScore >= 0.24) {
         totalFuseHits += 1;
-        if (fastTop.length < 24 || scanScore > fastTop[fastTop.length - 1].score) {
+        if (fastTop.length < 30 || scanScore > fastTop[fastTop.length - 1].score) {
           fastTop.push({ entry: e, score: scanScore, matched: matchedDistinct });
           fastTop.sort((a, b) => b.score - a.score);
-          if (fastTop.length > 24) fastTop.length = 24;
+          if (fastTop.length > 30) fastTop.length = 30;
         }
       }
     }
@@ -848,6 +1023,7 @@ export async function querySemanticBrainHybrid(
     fastCount = fastTop.length;
     for (const item of fastTop) {
       scoreMap.set(item.entry.key, {
+        key: item.entry.key,
         row: item.entry.row,
         fuseScore: item.score,
         matchedTerms: item.matched,
@@ -882,6 +1058,7 @@ export async function querySemanticBrainHybrid(
         if (!prev) {
           const primaryBonus = item.item.isLinking ? 0 : 0.04;
           scoreMap.set(key, {
+            key,
             row: item.item.row,
             fuseScore: Math.min(0.75, rawFuse * 0.42 + primaryBonus),
             matchedTerms: 1,
@@ -894,8 +1071,8 @@ export async function querySemanticBrainHybrid(
     }
   }
 
-  // 2. Semantic cosine similarity search via Web Worker when ready
-  const semanticMatches = await runWorkerSemanticSearch(clean, Math.max(10, topK * 2));
+  // 2. Semantic cosine similarity search via Web Worker when ready (always using transliterated Nepali Devanagari!)
+  const semanticMatches = await runWorkerSemanticSearch(semanticQuery, Math.max(12, topK * 2));
   const usedSemanticAi = semanticMatches.length > 0;
 
   for (const sm of semanticMatches) {
@@ -910,6 +1087,7 @@ export async function querySemanticBrainHybrid(
       prev.semanticScore = Math.max(prev.semanticScore, boostedSem);
     } else {
       scoreMap.set(sm.id, {
+        key: sm.id,
         row,
         fuseScore: 0,
         matchedTerms: 0,
@@ -920,13 +1098,16 @@ export async function querySemanticBrainHybrid(
 
   const hits: HybridSemanticRowHit[] = Array.from(scoreMap.values())
     .map(entry => {
-      const lexBonus = computeLexicalBoost(primaryQuery || clean, entry.row);
-      const combined =
+      const lexBonus = computeLexicalBoost(primaryQuery || semanticQuery, entry.row);
+      const intentBoost = computeIntentRowBoost(entryByKey.get(entry.key), analyzed);
+      const baseCombined =
         entry.semanticScore > 0 && entry.fuseScore > 0
-          ? entry.semanticScore * 0.65 + entry.fuseScore * 0.35 + lexBonus * 0.25
+          ? entry.semanticScore * 0.58 + entry.fuseScore * 0.42 + lexBonus * 0.20 + intentBoost * 0.45
           : entry.semanticScore > 0
-          ? entry.semanticScore + lexBonus * 0.25
-          : entry.fuseScore + lexBonus * 0.25;
+          ? entry.semanticScore + lexBonus * 0.20 + intentBoost * 0.70
+          : entry.fuseScore + lexBonus * 0.20;
+
+      const combined = Math.max(0, baseCombined);
 
       const source: HybridSemanticRowHit['source'] =
         entry.semanticScore > 0 && entry.fuseScore > 0
