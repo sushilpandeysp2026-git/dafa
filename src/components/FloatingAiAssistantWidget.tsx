@@ -118,9 +118,9 @@ interface FloatingAiAssistantWidgetProps {
 
 const STORAGE_KEY = 'nepal_legal_floating_ai_pos_v2';
 
-// Remembers within the browser session if /api/free-tts is unreachable/unavailable
-// so subsequent voice replies start immediately via browser speech without waiting 3.2s.
-let freeTtsUnavailableInSession = false;
+// Remembers within the browser session ONLY if /api/free-tts route is absent (404/405 on static CDN)
+// so offline/static builds fall back immediately without disabling SagarNeural on transient slow responses.
+let freeTtsRouteMissingInDeployment = false;
 
 function cleanRawErrorText(raw: string, fallback = 'आवाज प्रशोधनमा समस्या आयो।'): string {
   if (!raw) return fallback;
@@ -488,10 +488,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       }
 
       // Zero-key voice playback:
-      // 1) If offline or /api/free-tts failed earlier in this session, jump straight to browser speechSynthesis
-      // 2) Otherwise stream free ne-NP-SagarNeural with a 3.2s timeout and instant session-remembered fallback
+      // 1) If offline or /api/free-tts route is missing (404/405), jump straight to browser speechSynthesis
+      // 2) Otherwise stream free ne-NP-SagarNeural (Nepali Male Pahadi) in compact chunks so Chunk 0 starts fast
       const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (offlineNow || freeTtsUnavailableInSession) {
+      if (offlineNow || freeTtsRouteMissingInDeployment) {
         const spokeOffline = speakWithBrowserFallback(clean, lang, {
           voiceStyle,
           onStart: () => setIsSpeaking(true),
@@ -510,8 +510,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       const selectedVoiceName = 'FREE_SAGAR';
       setIsTtsPreparing(true);
 
-      // Short first chunk (~180 chars) starts playing fast while subsequent chunks prefetch in parallel
-      const chunks = splitSpeechChunksProgressive(clean, 180, 950, 24);
+      // Compact first chunk (~160 chars) + moderate subsequent chunks (~420 chars) keep every
+      // ne-NP-SagarNeural request fast (<3s) even on mobile cellular networks.
+      const chunks = splitSpeechChunksProgressive(clean, 160, 420, 24);
       const makeTtsCacheKey = (chunkText: string) =>
         `${selectedVoiceName}::${lang}::${chunkText}`;
 
@@ -525,33 +526,54 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             data: { success: true, audioBase64: cachedHit },
           };
         }
-        if (freeTtsUnavailableInSession) {
-          return { ok: false, status: 503, data: null };
+        if (freeTtsRouteMissingInDeployment) {
+          return { ok: false, status: 404, data: null };
         }
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
-        try {
-          const resp = await safeFetchJson('/api/free-tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: ctrl?.signal,
-            body: JSON.stringify({
-              text: chunkText,
-              language: lang,
-            }),
-          });
-          if (resp.ok && resp.data?.success && resp.data?.audioBase64) {
-            setCachedClientTtsAudio(cKey, String(resp.data.audioBase64));
-          } else {
-            freeTtsUnavailableInSession = true;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          if (isCancelled()) {
+            return { ok: false, status: 0, data: null };
           }
-          return resp;
-        } catch {
-          freeTtsUnavailableInSession = true;
-          return { ok: false, status: 0, data: null };
-        } finally {
-          if (timer !== null) window.clearTimeout(timer);
+          const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 11000) : null;
+          try {
+            const res = await fetch('/api/free-tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl?.signal,
+              body: JSON.stringify({
+                text: chunkText,
+                language: lang,
+              }),
+            });
+            if (res.status === 404 || res.status === 405) {
+              freeTtsRouteMissingInDeployment = true;
+              return { ok: false, status: res.status, data: null };
+            }
+            const rawText = await res.text();
+            let parsed: any = null;
+            try {
+              parsed = rawText ? JSON.parse(rawText) : null;
+            } catch {
+              parsed = null;
+            }
+            if (res.ok && parsed?.success && parsed?.audioBase64) {
+              setCachedClientTtsAudio(cKey, String(parsed.audioBase64));
+              return { ok: true, status: res.status, data: parsed };
+            }
+            if (attempt === 0 && !isCancelled()) {
+              continue;
+            }
+            return { ok: false, status: res.status, data: parsed };
+          } catch {
+            if (attempt === 0 && !isCancelled() && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
+              continue;
+            }
+            return { ok: false, status: 0, data: null };
+          } finally {
+            if (timer !== null) window.clearTimeout(timer);
+          }
         }
+        return { ok: false, status: 0, data: null };
       };
 
       try {
@@ -567,7 +589,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           if (isCancelled()) return;
 
           if (!currentResp.ok || !currentResp.data?.success || !currentResp.data?.audioBase64) {
-            freeTtsUnavailableInSession = true;
             const remainingText = chunks.slice(i).join(' ');
             const usedBrowserVoice = speakWithBrowserFallback(remainingText, lang, {
               voiceStyle,
@@ -613,7 +634,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         }
       } catch {
         if (isCancelled()) return;
-        freeTtsUnavailableInSession = true;
         const usedBrowserVoice = speakWithBrowserFallback(clean, lang, {
           voiceStyle,
           onStart: () => setIsSpeaking(true),
