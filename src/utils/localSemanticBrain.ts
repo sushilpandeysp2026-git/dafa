@@ -189,6 +189,44 @@ interface PendingSearchWaiter {
   timer: number;
 }
 const pendingSearches = new Map<string, PendingSearchWaiter>();
+const indexingWaiters = new Map<string, Array<(ok: boolean) => void>>();
+
+function resolveIndexingWaiters(datasetKey: string, ok: boolean): void {
+  if (!datasetKey) {
+    for (const [k, list] of indexingWaiters.entries()) {
+      indexingWaiters.delete(k);
+      for (const fn of list) fn(ok);
+    }
+    return;
+  }
+  const list = indexingWaiters.get(datasetKey);
+  if (list) {
+    indexingWaiters.delete(datasetKey);
+    for (const fn of list) fn(ok);
+  }
+}
+
+function waitForActiveIndexing(datasetKey: string, maxWaitMs = 4500): Promise<boolean> {
+  if (!datasetKey || workerIndexedDatasetKey === datasetKey) {
+    return Promise.resolve(true);
+  }
+  if (workerPostingDatasetKey !== datasetKey) {
+    return Promise.resolve(false);
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => finish(false), maxWaitMs);
+    const list = indexingWaiters.get(datasetKey) || [];
+    list.push(finish);
+    indexingWaiters.set(datasetKey, list);
+  });
+}
 
 function emitStatus(next: SemanticBrainStatus) {
   if (brainStatus === next) return;
@@ -423,7 +461,9 @@ function getOrCreateWorker(): Worker | null {
       }
 
       if (msg.type === 'PRELOAD_ERROR') {
+        workerPostingDatasetKey = '';
         emitStatus('unavailable');
+        resolveIndexingWaiters('', false);
         return;
       }
 
@@ -433,6 +473,15 @@ function getOrCreateWorker(): Worker | null {
           workerPostingDatasetKey = '';
         }
         emitStatus('ready');
+        resolveIndexingWaiters(msg.datasetKey, true);
+        return;
+      }
+
+      if (msg.type === 'INDEX_ERROR') {
+        if (workerPostingDatasetKey === msg.datasetKey) {
+          workerPostingDatasetKey = '';
+        }
+        resolveIndexingWaiters(msg.datasetKey, false);
         return;
       }
 
@@ -447,7 +496,9 @@ function getOrCreateWorker(): Worker | null {
     };
 
     worker.onerror = () => {
+      workerPostingDatasetKey = '';
       emitStatus('unavailable');
+      resolveIndexingWaiters('', false);
       for (const [reqId, waiter] of pendingSearches.entries()) {
         window.clearTimeout(waiter.timer);
         waiter.resolve([]);
@@ -476,15 +527,30 @@ export function triggerAiPreloadNow(): void {
   worker.postMessage(msg);
 }
 
+function shouldDeferAiPreloadOnConnection(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+    mozConnection?: { saveData?: boolean; effectiveType?: string };
+    webkitConnection?: { saveData?: boolean; effectiveType?: string };
+  };
+  const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
+  if (!conn) return false;
+  if (conn.saveData) return true;
+  const eff = String(conn.effectiveType || '').toLowerCase();
+  return eff === 'slow-2g' || eff === '2g' || eff === '3g';
+}
+
 /**
  * Triggers the silent background AI brain PRELOAD 3 seconds after initial page load
- * with zero popups or UI blocking.
+ * on Wi-Fi/broadband with zero popups or UI blocking. On slow cellular or Save-Data,
+ * defers model download until the user first taps the mic button.
  */
 export function scheduleSilentAiPreload(delayMs = 3000): () => void {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') {
     return () => {};
   }
-  if (preloadStarted) {
+  if (preloadStarted || shouldDeferAiPreloadOnConnection()) {
     return () => {};
   }
   if (preloadTimerId !== null) {
@@ -548,6 +614,12 @@ async function runWorkerSemanticSearch(
   if (typeof window === 'undefined' || !workerInstance || !workerPreloadDone) {
     return [];
   }
+  if (workerPostingDatasetKey) {
+    await waitForActiveIndexing(workerPostingDatasetKey, 4500);
+  }
+  if (!workerInstance) {
+    return [];
+  }
   const reqId = `sem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   return new Promise(resolve => {
     const timer = window.setTimeout(() => {
@@ -605,6 +677,15 @@ const FUSE_FILLER_STOPWORDS = new Set([
 
 const COLLOQUIAL_FUSE_BRIDGES: Array<[RegExp, string[]]> = [
   [/(?:घुस|घूस|कमिसन|bribe|bribery|kickback|corrupt|corruption)/iu, ['रिसवत', 'भ्रष्टाचार']],
+  [/(?:नागरिकता|citizenship)/iu, ['वंशज', 'अङ्गीकृत', 'नागरिकता प्रमाणपत्र']],
+  [/(?:नामसारी|दाखिल\s*खारेज|dakhil\s*kharej|namsari|mutation)/iu, ['दाखिल खारेज', 'नामसारी', 'हक हस्तान्तरण']],
+  [/(?:कित्ताकाट|प्लटिङ|plotting|subdivision|fragmentation)/iu, ['कित्ताकाट', 'भूउपयोग', 'खण्डीकरण']],
+  [/(?:मोही|तल्सिङ|कुत|mohi|talsing|tenancy)/iu, ['मोही', 'मोहियानी हक', 'तल्सिङ', 'कुत']],
+  [/(?:गुठी|बिर्ता|उखडा|guthi|birta|ukhada|raikar)/iu, ['गुठी', 'बिर्ता', 'उखडा', 'रैकर']],
+  [/(?:हदबन्दी|मुआब्जा|hadbandi|ceiling|compensation|acquisition)/iu, ['हदबन्दी', 'मुआब्जा', 'जग्गा प्राप्ति']],
+  [/(?:ड्रोन|नक्सा|हालसाविक|drone|uav|map|halsabik)/iu, ['मानवरहित हवाई उपकरण', 'कित्तानापी', 'नक्सा', 'हालसाविक']],
+  [/(?:अख्तियार|मुद्दा|पुनरावेदन|ciaa|appeal|lawsuit|prosecution)/iu, ['अख्तियार', 'अनुसन्धान', 'अभियोग', 'पुनरावेदन', 'हदम्याद']],
+  [/(?:संविधान|मौलिक\s*हक|महाभियोग|constitution|fundamental\s*right|impeachment)/iu, ['मौलिक हक', 'संकटकालीन', 'महाभियोग', 'अविश्वासको प्रस्ताव']],
   [/(?:सजाय|दण्ड|कैद|जरिवाना|punishment|penalty|jail|fine|sentence)/iu, ['सजाय']],
   [/(?:हत्या|मारेमा|murder|homicide)/iu, ['कर्तव्य ज्यान']],
   [/(?:जमीन|जमिन|land)/iu, ['जग्गा', 'भूमि']],
@@ -634,7 +715,7 @@ function buildFuseSearchCandidates(rawQuery: string): {
     .map(t => t.trim())
     .filter(t => (t.length >= 2 || /^[0-9]+$/.test(t)) && !FUSE_FILLER_STOPWORDS.has(t));
 
-  const combined = Array.from(new Set([...bridgeTerms, ...contentTokens])).slice(0, 6);
+  const combined = Array.from(new Set([...bridgeTerms, ...contentTokens])).slice(0, 10);
   const primaryQuery = combined.length > 0 ? combined.join(' ') : rawQuery.trim();
   return { primaryQuery, bridgeTerms };
 }
@@ -680,15 +761,15 @@ export async function querySemanticBrainHybrid(
     .split(/\s+/)
     .map(t => t.trim())
     .filter(t => (t.length >= 2 || /^[0-9]+$/.test(t)) && !FUSE_FILLER_STOPWORDS.has(t));
-  const normalizedBridgeTerms = bridgeTerms
-    .map(b => normalizeSearchText(toAsciiDigits(b)))
-    .filter(Boolean);
+  const normalizedBridgeSet = new Set(
+    bridgeTerms.map(b => normalizeSearchText(toAsciiDigits(b))).filter(Boolean)
+  );
   const allScanTerms = Array.from(
-    new Set([...normalizedBridgeTerms, ...normalizedContentTokens])
-  ).slice(0, 8);
-  const termMatchers = allScanTerms.map((tok, t) => ({
+    new Set([...normalizedBridgeSet, ...normalizedContentTokens])
+  ).slice(0, 12);
+  const termMatchers = allScanTerms.map(tok => ({
     tok,
-    isBridge: t < normalizedBridgeTerms.length,
+    isBridge: normalizedBridgeSet.has(tok),
     isNumeric: /^[0-9]+$/.test(tok),
     numRegex: /^[0-9]+$/.test(tok) ? new RegExp(`(?:^|\\s)${tok}(?:\\s|$)`) : null,
   }));
@@ -709,17 +790,24 @@ export async function querySemanticBrainHybrid(
     const fastTop: Array<{ entry: FuseRowEntry; score: number; matched: number }> = [];
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
-      let matchedDistinct = 0;
+      let matchedContent = 0;
+      let matchedBridges = 0;
       let weightedSum = 0;
       for (let t = 0; t < termMatchers.length; t++) {
         const m = termMatchers[t];
         const inMeta = m.numRegex ? m.numRegex.test(e.normMeta) : e.normMeta.includes(m.tok);
         const inSummary = !inMeta && !m.isNumeric && e.normSummary.includes(m.tok);
         if (inMeta || inSummary) {
-          matchedDistinct += 1;
-          weightedSum += inMeta ? (m.isBridge ? 1.25 : m.isNumeric ? 1.35 : 1.0) : m.isBridge ? 0.95 : 0.72;
+          if (m.isBridge) {
+            matchedBridges += 1;
+            weightedSum += inMeta ? 1.25 : 0.95;
+          } else {
+            matchedContent += 1;
+            weightedSum += inMeta ? (m.isNumeric ? 1.35 : 1.0) : 0.72;
+          }
         }
       }
+      const matchedDistinct = matchedContent + matchedBridges;
       if (matchedDistinct === 0) continue;
 
       let bigramBonus = 0;
@@ -729,12 +817,22 @@ export async function querySemanticBrainHybrid(
         else if (e.normSummary.includes(bg)) bigramBonus += 0.12;
       }
 
-      const coverageRatio = matchedDistinct / termMatchers.length;
-      const avgQuality = weightedSum / termMatchers.length;
+      const effectiveDenom = Math.max(
+        1,
+        normalizedContentTokens.length + (matchedBridges > 0 ? 1 : 0)
+      );
+      const effectiveMatched = matchedContent + (matchedBridges > 0 ? 1 : 0);
+      const coverageRatio = Math.min(1, effectiveMatched / effectiveDenom);
+      const avgQuality = Math.min(1.2, weightedSum / effectiveDenom);
+      const multiBridgeBonus = matchedBridges > 1 ? Math.min(0.14, (matchedBridges - 1) * 0.07) : 0;
       const primaryBonus = e.isLinking ? 0 : 0.05;
       const scanScore = Math.min(
         0.98,
-        coverageRatio * 0.56 + avgQuality * 0.28 + Math.min(0.24, bigramBonus) + primaryBonus
+        coverageRatio * 0.56 +
+          avgQuality * 0.26 +
+          multiBridgeBonus +
+          Math.min(0.24, bigramBonus) +
+          primaryBonus
       );
       if (scanScore >= 0.24) {
         totalFuseHits += 1;

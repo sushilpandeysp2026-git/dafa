@@ -56,6 +56,7 @@ import {
 import {
   getSemanticBrainStatus,
   subscribeSemanticBrainStatus,
+  triggerAiPreloadNow,
   type SemanticBrainStatus,
 } from '../utils/localSemanticBrain';
 import {
@@ -116,6 +117,10 @@ interface FloatingAiAssistantWidgetProps {
 }
 
 const STORAGE_KEY = 'nepal_legal_floating_ai_pos_v2';
+
+// Remembers within the browser session if /api/free-tts is unreachable/unavailable
+// so subsequent voice replies start immediately via browser speech without waiting 3.2s.
+let freeTtsUnavailableInSession = false;
 
 function cleanRawErrorText(raw: string, fallback = 'आवाज प्रशोधनमा समस्या आयो।'): string {
   if (!raw) return fallback;
@@ -284,13 +289,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const lastReplySpeechTextRef = useRef<string>('');
   const lastMatchedDocsRef = useRef<MatchedVoiceDocRef[]>([]);
   const recentCommandRef = useRef<{ text: string; ts: number }>({ text: '', ts: 0 });
-  type SpeculativePrewarmEntry = {
-    transcript: string;
-    payloadPromise: Promise<VoiceActionPayload>;
-    chunk0Key?: string;
-    chunk0Promise?: Promise<string | undefined>;
-  };
-  const speculativePrewarmRef = useRef<SpeculativePrewarmEntry | null>(null);
   const [isTtsPreparing, setIsTtsPreparing] = useState<boolean>(false);
 
   const dragStartRef = useRef<{
@@ -490,10 +488,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       }
 
       // Zero-key voice playback:
-      // 1) If offline, jump immediately to device/browser offline male speechSynthesis
-      // 2) If online, stream free ne-NP-SagarNeural with a crisp 3.2s timeout and seamless offline fallback
+      // 1) If offline or /api/free-tts failed earlier in this session, jump straight to browser speechSynthesis
+      // 2) Otherwise stream free ne-NP-SagarNeural with a 3.2s timeout and instant session-remembered fallback
       const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (offlineNow) {
+      if (offlineNow || freeTtsUnavailableInSession) {
         const spokeOffline = speakWithBrowserFallback(clean, lang, {
           voiceStyle,
           onStart: () => setIsSpeaking(true),
@@ -503,6 +501,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         setVoiceStage('');
         setIsTtsPreparing(false);
         if (!spokeOffline) {
+          setIsSpeaking(false);
           setVoiceNotice('यो डिभाइसमा अफलाइन आवाज उपलब्ध छैन।');
         }
         return;
@@ -526,6 +525,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             data: { success: true, audioBase64: cachedHit },
           };
         }
+        if (freeTtsUnavailableInSession) {
+          return { ok: false, status: 503, data: null };
+        }
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 3200) : null;
         try {
@@ -540,8 +542,13 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           });
           if (resp.ok && resp.data?.success && resp.data?.audioBase64) {
             setCachedClientTtsAudio(cKey, String(resp.data.audioBase64));
+          } else {
+            freeTtsUnavailableInSession = true;
           }
           return resp;
+        } catch {
+          freeTtsUnavailableInSession = true;
+          return { ok: false, status: 0, data: null };
         } finally {
           if (timer !== null) window.clearTimeout(timer);
         }
@@ -560,6 +567,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           if (isCancelled()) return;
 
           if (!currentResp.ok || !currentResp.data?.success || !currentResp.data?.audioBase64) {
+            freeTtsUnavailableInSession = true;
             const remainingText = chunks.slice(i).join(' ');
             const usedBrowserVoice = speakWithBrowserFallback(remainingText, lang, {
               voiceStyle,
@@ -568,7 +576,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               onError: () => setIsSpeaking(false),
             });
             setVoiceStage('');
+            setIsTtsPreparing(false);
             if (!usedBrowserVoice) {
+              setIsSpeaking(false);
               setVoiceNotice('अफलाइन आवाज उपलब्ध नभए पनि सारांश स्क्रिनमा देखाइएको छ।');
             }
             return;
@@ -603,6 +613,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         }
       } catch {
         if (isCancelled()) return;
+        freeTtsUnavailableInSession = true;
         const usedBrowserVoice = speakWithBrowserFallback(clean, lang, {
           voiceStyle,
           onStart: () => setIsSpeaking(true),
@@ -610,8 +621,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           onError: () => setIsSpeaking(false),
         });
         setVoiceStage('');
-        setIsSpeaking(false);
         if (!usedBrowserVoice) {
+          setIsSpeaking(false);
           setVoiceNotice('अफलाइन आवाज प्ले गर्न सकिएन।');
         }
       } finally {
@@ -647,30 +658,19 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       setVoiceStage('पोर्टल डेटाबेसमा खोज्दैछ...');
 
       try {
-        const spec = speculativePrewarmRef.current;
-        let payload: VoiceActionPayload;
-        if (spec && spec.transcript === cleanTranscript) {
-          payload = await spec.payloadPromise;
-          if (spec.chunk0Promise) {
-            await spec.chunk0Promise.catch(() => undefined);
-          }
-          speculativePrewarmRef.current = null;
-        } else {
-          speculativePrewarmRef.current = null;
-          const baseCtx = getActiveContext ? getActiveContext(cleanTranscript) : {};
-          const ctx = { ...baseCtx, lastMatchedDocs: lastMatchedDocsRef.current };
-          payload = await resolveLocalVoiceCommand({
-            transcript: cleanTranscript,
-            preferredLanguage: preferredLang,
-            kb: {
-              allRows,
-              documents: effectiveVoiceDocuments,
-              cachedDafaMap: cachedDafaMap || new Map(),
-              cachedPdfSummaries,
-              activeContext: ctx,
-            },
-          });
-        }
+        const baseCtx = getActiveContext ? getActiveContext(cleanTranscript) : {};
+        const ctx = { ...baseCtx, lastMatchedDocs: lastMatchedDocsRef.current };
+        const payload = await resolveLocalVoiceCommand({
+          transcript: cleanTranscript,
+          preferredLanguage: preferredLang,
+          kb: {
+            allRows,
+            documents: effectiveVoiceDocuments,
+            cachedDafaMap: cachedDafaMap || new Map(),
+            cachedPdfSummaries,
+            activeContext: ctx,
+          },
+        });
 
         const replyLang: 'ne' | 'en' = payload.params?.language === 'en' ? 'en' : 'ne';
         const replyToShow = (payload.displayText || payload.spokenReply || '').trim();
@@ -762,77 +762,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       return;
     }
 
-    speculativePrewarmRef.current = null;
     setIsListening(true);
     setVoiceStage(
       preferredLang === 'en'
         ? 'Listening (holds 3s after speech -> plays)...'
         : 'मोबाइलमा सुन्दैछ — बोलिसकेपछि ३ सेकेन्डमा तुरुन्त बज्नेछ...'
     );
-
-    const startSpeculativeWarmup = (previewText: string) => {
-      const clean = previewText.trim();
-      if (!clean || !voiceReplyEnabled) return;
-      if (speculativePrewarmRef.current?.transcript === clean) return;
-
-      const baseCtx = getActiveContext ? getActiveContext(clean) : {};
-      const ctx = { ...baseCtx, lastMatchedDocs: lastMatchedDocsRef.current };
-      const payloadPromise = resolveLocalVoiceCommand({
-        transcript: clean,
-        preferredLanguage: preferredLang,
-        kb: {
-          allRows,
-          documents: effectiveVoiceDocuments,
-          cachedDafaMap: cachedDafaMap || new Map(),
-          cachedPdfSummaries,
-          activeContext: ctx,
-        },
-      });
-
-      const entry: SpeculativePrewarmEntry = {
-        transcript: clean,
-        payloadPromise,
-      };
-      speculativePrewarmRef.current = entry;
-
-      const useFreeWarmup = true; // Always warm up free male neural TTS ne-NP-SagarNeural (0 cost)
-
-      entry.chunk0Promise = payloadPromise
-        .then(async payload => {
-          if (speculativePrewarmRef.current?.transcript !== clean) return undefined;
-          const replyLang: 'ne' | 'en' = payload.params?.language === 'en' ? 'en' : 'ne';
-          const replyToSpeak = (payload.spokenReply || payload.displayText || '').trim();
-          const cleaned = cleanSpokenNepali(replyToSpeak, {
-            isConstitution: isConstitutionDocument({
-              pdfName: payload.matchedPdfName,
-              textSample: replyToSpeak,
-            }),
-          });
-          if (!cleaned) return undefined;
-          const chunks = splitSpeechChunksProgressive(cleaned, 180, 950, 24);
-          if (!chunks[0]) return undefined;
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) return undefined;
-          const cKey = `FREE_SAGAR::${replyLang}::${chunks[0]}`;
-          entry.chunk0Key = cKey;
-          const existing = getCachedClientTtsAudio(cKey);
-          if (existing) return existing;
-          const resp = await safeFetchJson('/api/free-tts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              text: chunks[0],
-              language: replyLang,
-            }),
-          });
-          if (resp.ok && resp.data?.success && resp.data?.audioBase64) {
-            const b64 = String(resp.data.audioBase64);
-            setCachedClientTtsAudio(cKey, b64);
-            return b64;
-          }
-          return undefined;
-        })
-        .catch(() => undefined);
-    };
 
     speechSessionRef.current = startBrowserSpeechRecognition({
       preferredLang,
@@ -842,15 +777,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       },
       onInterim: preview => {
         setInterimTranscript(preview);
-        if (speculativePrewarmRef.current && speculativePrewarmRef.current.transcript !== preview.trim()) {
-          speculativePrewarmRef.current = null;
-        }
       },
       onHoldCountdown: remSec => {
         setVoiceStage(`बोली सकियो — ${remSec} सेकेन्डमा बज्दैछ...`);
-      },
-      onEarlyPreviewStable: preview => {
-        startSpeculativeWarmup(preview);
       },
       onFinal: transcript => {
         speechSessionRef.current = null;
@@ -860,7 +789,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       },
       onError: errMsg => {
         speechSessionRef.current = null;
-        speculativePrewarmRef.current = null;
         setIsListening(false);
         setInterimTranscript('');
         setVoiceStage('');
@@ -875,15 +803,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       },
     });
   }, [
-    allRows,
-    cachedDafaMap,
-    cachedPdfSummaries,
-    documents,
     focusQuickTypeFallback,
-    getActiveContext,
     handleLocalTranscriptCommand,
     preferredLang,
-    voiceReplyEnabled,
   ]);
 
   const startVoiceRecording = useCallback(async (e?: React.MouseEvent | React.PointerEvent) => {
@@ -896,6 +818,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     }
 
     if (isProcessing) return;
+
+    // Trigger AI Brain preload if it was deferred on slow cellular / Save-Data
+    triggerAiPreloadNow();
 
     // Hardcoded: fire getUserMedia({ audio: true }) synchronously as the very first action
     // inside the mic button click handler (0ms delay), then immediately release tracks & launch Web Speech API.
@@ -1003,6 +928,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       setVoiceStage('');
       setInterimTranscript('');
     }
+    triggerAiPreloadNow();
     unlockVoiceAudioPlayback();
     stopAudioPlayback();
     setQuickTextInput('');

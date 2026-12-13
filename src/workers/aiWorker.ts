@@ -25,6 +25,7 @@ export type AiWorkerOutMessage =
   | { type: 'PRELOAD_ERROR'; error: string }
   | { type: 'INDEX_PROGRESS'; indexed: number; total: number }
   | { type: 'INDEX_COMPLETE'; datasetKey: string; count: number; fromCache: boolean }
+  | { type: 'INDEX_ERROR'; datasetKey: string; error: string }
   | {
       type: 'SEARCH_RESULT';
       requestId: string;
@@ -412,8 +413,12 @@ self.addEventListener('message', (event: MessageEvent<AiWorkerInMessage>) => {
   }
 
   if (msg.type === 'INDEX_ITEMS') {
-    void handleIndexItems(msg.datasetKey, msg.items).catch(() => {
-      // non-fatal background indexing error
+    void handleIndexItems(msg.datasetKey, msg.items).catch((err: any) => {
+      postOut({
+        type: 'INDEX_ERROR',
+        datasetKey: msg.datasetKey,
+        error: err?.message || 'Background indexing failed',
+      });
     });
     return;
   }
