@@ -4,6 +4,13 @@ import { pipeline, env } from '@huggingface/transformers';
 // (never store large binary model weights in Git LFS or Vercel bundle)
 env.allowLocalModels = false;
 env.useBrowserCache = true;
+if (env.backends?.onnx?.wasm) {
+  // Use 1 WASM thread unless crossOriginIsolated is enabled (prevents SharedArrayBuffer failures on Vercel/iframes)
+  const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
+  if (!isolated) {
+    env.backends.onnx.wasm.numThreads = 1;
+  }
+}
 
 const MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
 const EMBED_IDB_NAME = 'nepal_legal_semantic_vectors_v2';
@@ -404,9 +411,10 @@ self.addEventListener('message', (event: MessageEvent<AiWorkerInMessage>) => {
         postOut({ type: 'PRELOAD_COMPLETE' });
       })
       .catch((err: any) => {
+        console.error('[aiWorker] Model preload failed:', err);
         postOut({
           type: 'PRELOAD_ERROR',
-          error: err?.message || 'Model preload failed',
+          error: err?.message || String(err) || 'Model preload failed',
         });
       });
     return;
@@ -414,10 +422,11 @@ self.addEventListener('message', (event: MessageEvent<AiWorkerInMessage>) => {
 
   if (msg.type === 'INDEX_ITEMS') {
     void handleIndexItems(msg.datasetKey, msg.items).catch((err: any) => {
+      console.error('[aiWorker] Background indexing failed:', err);
       postOut({
         type: 'INDEX_ERROR',
         datasetKey: msg.datasetKey,
-        error: err?.message || 'Background indexing failed',
+        error: err?.message || String(err) || 'Background indexing failed',
       });
     });
     return;

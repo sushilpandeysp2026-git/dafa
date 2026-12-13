@@ -64,6 +64,7 @@ import {
   getStoredVoiceMemory,
   recordVoiceInteraction,
 } from '../utils/voiceMemory';
+import { loadFolderPdfRegistry } from '../utils/nepaliPhoneticMatch';
 
 export interface MatchedVoiceDocRef {
   pdfPath: string;
@@ -102,6 +103,8 @@ export interface VoiceActionPayload {
   matchedPage?: string;
   matchedRow?: LegalRow;
   matchedDocs?: MatchedVoiceDocRef[];
+  searchScopeLabel?: string;
+  searchScopeTier?: 1 | 2 | 3 | 4;
 }
 
 interface FloatingAiAssistantWidgetProps {
@@ -190,10 +193,21 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     return subscribeSemanticBrainStatus(setSemanticBrainStatus);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const timer = window.setTimeout(() => {
+      triggerAiPreloadNow(false);
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   const [voiceIndexDocs, setVoiceIndexDocs] = useState<DocumentSummary[]>([]);
 
   useEffect(() => {
     let cancelled = false;
+    void loadFolderPdfRegistry();
     void safeFetchJson('/data/pdf_voice_index.json')
       .then(res => {
         if (cancelled || !res.ok || !Array.isArray(res.data?.folders)) return;
@@ -250,6 +264,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [quickTextInput, setQuickTextInput] = useState<string>('');
   const [lastTranscript, setLastTranscript] = useState<string>('');
   const [lastReply, setLastReply] = useState<string>('');
+  const [lastSearchScope, setLastSearchScope] = useState<string>('');
   const [lastMatchedDocs, setLastMatchedDocs] = useState<MatchedVoiceDocRef[]>([]);
   const [lastReplyLang, setLastReplyLang] = useState<'ne' | 'en'>('ne');
   const [lastAudioBase64, setLastAudioBase64] = useState<string>('');
@@ -700,6 +715,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         const nextDocs = Array.isArray(payload.matchedDocs) ? payload.matchedDocs : [];
         lastMatchedDocsRef.current = nextDocs;
         setLastMatchedDocs(nextDocs);
+        setLastSearchScope(payload.searchScopeLabel || '');
 
         setLastReply(replyToShow);
         setLastReplyLang(replyLang);
@@ -785,13 +801,14 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     setIsListening(true);
     setVoiceStage(
       preferredLang === 'en'
-        ? 'Listening (holds 3s after speech -> plays)...'
-        : 'मोबाइलमा सुन्दैछ — बोलिसकेपछि ३ सेकेन्डमा तुरुन्त बज्नेछ...'
+        ? 'Listening continuously (4.5s pause or Send -> answers)...'
+        : 'निरन्तर सुन्दैछ — पूरा प्रश्न बोल्नुहोस् (४.५ सेकेन्ड रोकिँदा वा Send थिच्दा उत्तर बज्नेछ)...'
     );
 
     speechSessionRef.current = startBrowserSpeechRecognition({
       preferredLang,
-      silenceHoldMs: 3000,
+      silenceHoldMs: 4500,
+      maxDurationMs: 60000,
       onStart: () => {
         markMicPermissionGranted();
       },
@@ -799,7 +816,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         setInterimTranscript(preview);
       },
       onHoldCountdown: remSec => {
-        setVoiceStage(`बोली सकियो — ${remSec} सेकेन्डमा बज्दैछ...`);
+        setVoiceStage(`बोली सकियो — ${remSec} सेकेन्डमा उत्तर बज्दैछ (वा तुरुन्त Send थिच्नुहोस्)...`);
       },
       onFinal: transcript => {
         speechSessionRef.current = null;
@@ -839,8 +856,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
     if (isProcessing) return;
 
-    // Trigger AI Brain preload if it was deferred on slow cellular / Save-Data
-    triggerAiPreloadNow();
+    // Force AI Brain preload when user taps mic even if previously deferred on 2G/Save-Data
+    triggerAiPreloadNow(true);
 
     // Hardcoded: fire getUserMedia({ audio: true }) synchronously as the very first action
     // inside the mic button click handler (0ms delay), then immediately release tracks & launch Web Speech API.
@@ -948,7 +965,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       setVoiceStage('');
       setInterimTranscript('');
     }
-    triggerAiPreloadNow();
+    triggerAiPreloadNow(true);
     unlockVoiceAudioPlayback();
     stopAudioPlayback();
     setQuickTextInput('');
@@ -1117,12 +1134,28 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
           {/* 100% Local Browser AI + Speech Status Strip */}
           <div className="flex items-center justify-between gap-2 text-[10px] px-1">
-            <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold truncate">
-              <CheckCircle2 className="w-3 h-3 shrink-0" />
+            <span
+              className={`inline-flex items-center gap-1 font-semibold truncate ${
+                semanticBrainStatus === 'ready'
+                  ? 'text-emerald-300'
+                  : semanticBrainStatus === 'preloading' || semanticBrainStatus === 'indexing'
+                  ? 'text-amber-300'
+                  : 'text-sky-300'
+              }`}
+            >
+              {semanticBrainStatus === 'preloading' || semanticBrainStatus === 'indexing' ? (
+                <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+              )}
               <span className="truncate">
-                {semanticBrainStatus === 'ready'
-                  ? 'स्थानीय AI खोज तयार · पहाडी पुरुष आवाज'
-                  : '१००% स्थानीय आवाज र स्मार्ट खोज (Key बिना)'}
+                {semanticBrainStatus === 'preloading'
+                  ? 'AI Brain डाउनलोड हुँदैछ...'
+                  : semanticBrainStatus === 'indexing'
+                  ? 'डेटा इन्डेक्स हुँदैछ...'
+                  : semanticBrainStatus === 'ready'
+                  ? 'AI Brain तयार छ (50ms)'
+                  : 'स्मार्ट BM25 स्थानीय खोज सक्रिय'}
               </span>
             </span>
           </div>
@@ -1153,27 +1186,51 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           </div>
 
           {isListening && (
-            <div className="space-y-1.5 bg-rose-950/70 border border-rose-500/40 rounded-lg px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2">
+            <div className="space-y-2 bg-rose-950/75 border border-rose-500/50 rounded-lg px-2.5 py-2">
+              <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shrink-0" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <div className="font-semibold text-rose-200 truncate">{voiceStage}</div>
+                    <div className="font-semibold text-rose-200 leading-snug text-[11px]">
+                      {voiceStage}
+                    </div>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => stopVoiceRecording()}
-                  className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                  onClick={() => {
+                    speechSessionRef.current?.abort();
+                    speechSessionRef.current = null;
+                    setIsListening(false);
+                    setInterimTranscript('');
+                    setVoiceStage('');
+                  }}
+                  className="p-1 rounded text-rose-300 hover:text-white hover:bg-rose-900/70 shrink-0 cursor-pointer"
+                  title="रद्द गर्नुहोस्"
+                  aria-label="रद्द गर्नुहोस्"
                 >
-                  रोक्नुहोस्
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {interimTranscript && (
-                <div className="text-[11px] text-amber-200 bg-slate-900/70 rounded px-2 py-1">
-                  “{interimTranscript}”
-                </div>
-              )}
+              <div
+                data-no-drag="true"
+                style={{ touchAction: 'pan-y' }}
+                className="text-[11.5px] text-amber-200 bg-slate-900/80 border border-slate-700/80 rounded-md px-2.5 py-1.5 max-h-28 overflow-y-auto select-text leading-relaxed break-words"
+              >
+                {interimTranscript
+                  ? `“${interimTranscript}”`
+                  : 'बोल्न सुरु गर्नुहोस् — लामो वा धेरै भाग भएको प्रश्न पनि बीचमै काटिँदैन...'}
+              </div>
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => stopVoiceRecording()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow cursor-pointer"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>पूरा भयो / उत्तर सुन्नुहोस् (Send)</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -1225,6 +1282,13 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
           {lastReply && (
             <div className="bg-indigo-950/50 rounded-lg px-2.5 py-2 border border-indigo-500/30 space-y-2">
+              {lastSearchScope && (
+                <div className="flex items-center justify-between gap-1.5 border-b border-indigo-500/20 pb-1">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/90 border border-indigo-400/30 text-[10px] font-semibold text-sky-200 max-w-full truncate">
+                    <span>खोज क्षेत्र: {lastSearchScope}</span>
+                  </span>
+                </div>
+              )}
               <div
                 data-no-drag="true"
                 style={{ touchAction: 'pan-y' }}
@@ -1333,7 +1397,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
           {!isListening && !isProcessing && !lastTranscript && !voiceError && (
             <div className="text-[11px] text-slate-300 leading-relaxed">
-              उदाहरण: “ऐन २०१९ दफा ३”, “भूमि नियम २०२१ दफा ५”, “ऐन फोल्डरमा हदबन्दी”, वा “संविधान धारा २५”
+              उदाहरण: “ऐन २०१९ दफा ३”, “नियमावलीमा कित्ताकाट”, “ऐन र नियममा नागरिकता”, वा “सुकुम्बासीले कहाँ निवेदन दिने र शुल्क कति लाग्छ?”
             </div>
           )}
 

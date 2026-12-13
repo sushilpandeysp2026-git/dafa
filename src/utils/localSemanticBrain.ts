@@ -22,6 +22,11 @@ import {
 import { foldNepaliPhonetic, normalizeSearchText, toAsciiDigits } from './legalSearch';
 import { analyzeLegalQueryIntent, type AnalyzedLegalQuery } from './legalQueryIntent';
 import { extractDefinitionClauses } from './cleanSpokenNepali';
+import {
+  detectNepaliLegalIntent,
+  getCachedNepaliBm25Index,
+  scoreNepaliBm25Query,
+} from './nepaliLegalRanker';
 import type { AiWorkerInMessage, AiWorkerOutMessage, WorkerLegalItem } from '../workers/aiWorker';
 
 export type SemanticBrainStatus =
@@ -181,15 +186,15 @@ function pickPreferredSummaryText(
   // Build compact high-signal worker text so MiniLM-L12-v2's token window sees ALL defined terms & updafa topics
   const workerParts = [
     definedTerms.length > 0 ? `परिभाषित शब्द: ${definedTerms.join(', ')}` : '',
-    updafaTitles && definedTerms.length === 0 ? `उपदफा: ${updafaTitles}` : '',
-    fullSummary.slice(0, 620),
+    updafaTitles ? `उपदफा: ${updafaTitles}` : '',
+    fullSummary.slice(0, 720),
   ]
     .filter(Boolean)
     .join(' | ');
 
   return {
     fullSummary,
-    compactWorkerSummary: workerParts.slice(0, 780),
+    compactWorkerSummary: workerParts.slice(0, 920),
     definedTerms,
     defClauses,
   };
@@ -241,6 +246,7 @@ let cachedEntries: FuseRowEntry[] = [];
 let cachedRowByKey = new Map<string, LegalRow>();
 let cachedWorkerItems: WorkerLegalItem[] = [];
 let cachedDatasetKey = '';
+let fullDatasetRowCount = 0;
 
 interface PendingSearchWaiter {
   resolve: (matches: Array<{ id: string; score: number }>) => void;
@@ -447,7 +453,7 @@ function ensureIndexesBuilt(
   });
 
   const contentHash = computeDatasetContentHash(workerItems);
-  const nextDatasetKey = `minilm_q4_v3_${contentHash}_n${workerItems.length}`;
+  const nextDatasetKey = `minilm_q4_v4_${contentHash}_n${workerItems.length}`;
   lastFuseRowsRef = rows;
   lastFuseDafaSize = dafaSize;
   lastFusePdfSummarySize = pdfSummarySize;
@@ -527,6 +533,7 @@ function getOrCreateWorker(): Worker | null {
       }
 
       if (msg.type === 'PRELOAD_ERROR') {
+        console.error('[AI Brain] Model preload failed:', msg.error);
         workerPostingDatasetKey = '';
         emitStatus('unavailable');
         resolveIndexingWaiters('', false);
@@ -544,14 +551,19 @@ function getOrCreateWorker(): Worker | null {
       }
 
       if (msg.type === 'INDEX_ERROR') {
+        console.error('[AI Brain] Dataset indexing failed:', msg.error);
         if (workerPostingDatasetKey === msg.datasetKey) {
           workerPostingDatasetKey = '';
         }
+        emitStatus('unavailable');
         resolveIndexingWaiters(msg.datasetKey, false);
         return;
       }
 
       if (msg.type === 'SEARCH_RESULT' || msg.type === 'SEARCH_ERROR') {
+        if (msg.type === 'SEARCH_ERROR') {
+          console.error('[AI Brain] Semantic search failed:', msg.error);
+        }
         const waiter = pendingSearches.get(msg.requestId);
         if (waiter) {
           window.clearTimeout(waiter.timer);
@@ -561,7 +573,8 @@ function getOrCreateWorker(): Worker | null {
       }
     };
 
-    worker.onerror = () => {
+    worker.onerror = (errEv: ErrorEvent) => {
+      console.error('[AI Brain] Web Worker error:', errEv?.message || errEv);
       workerPostingDatasetKey = '';
       emitStatus('unavailable');
       resolveIndexingWaiters('', false);
@@ -574,26 +587,14 @@ function getOrCreateWorker(): Worker | null {
 
     workerInstance = worker;
     return worker;
-  } catch {
+  } catch (err) {
+    console.error('[AI Brain] Failed to start Web Worker:', err);
     emitStatus('unavailable');
     return null;
   }
 }
 
-export function triggerAiPreloadNow(): void {
-  if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
-  if (preloadStarted && workerInstance) return;
-  preloadStarted = true;
-  const worker = getOrCreateWorker();
-  if (!worker) return;
-  if (brainStatus === 'idle') {
-    emitStatus('preloading');
-  }
-  const msg: AiWorkerInMessage = { type: 'PRELOAD' };
-  worker.postMessage(msg);
-}
-
-function shouldDeferAiPreloadOnConnection(): boolean {
+export function shouldDeferAiPreloadOnConnection(): boolean {
   if (typeof navigator === 'undefined') return false;
   const nav = navigator as Navigator & {
     connection?: { saveData?: boolean; effectiveType?: string };
@@ -602,17 +603,31 @@ function shouldDeferAiPreloadOnConnection(): boolean {
   };
   const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
   if (!conn) return false;
-  if (conn.saveData) return true;
+  if (conn.saveData === true) return true;
   const eff = String(conn.effectiveType || '').toLowerCase();
-  return eff === 'slow-2g' || eff === '2g' || eff === '3g';
+  return eff === 'slow-2g' || eff === '2g';
+}
+
+export function triggerAiPreloadNow(force: boolean = false): void {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
+  if (!force && shouldDeferAiPreloadOnConnection()) return;
+  if (preloadStarted && workerInstance) return;
+  preloadStarted = true;
+  const worker = getOrCreateWorker();
+  if (!worker) return;
+  if (brainStatus === 'idle' || brainStatus === 'unavailable') {
+    emitStatus('preloading');
+  }
+  const msg: AiWorkerInMessage = { type: 'PRELOAD' };
+  worker.postMessage(msg);
 }
 
 /**
- * Triggers the silent background AI brain PRELOAD 3 seconds after initial page load
- * on Wi-Fi/broadband with zero popups or UI blocking. On slow cellular or Save-Data,
- * defers model download until the user first taps the mic button.
+ * Triggers the silent background AI brain PRELOAD 1 second after initial page load
+ * on Wi-Fi / 4G / 5G with zero popups or UI blocking. Only defers on Save-Data or 2G
+ * until the user taps the mic button.
  */
-export function scheduleSilentAiPreload(delayMs = 3000): () => void {
+export function scheduleSilentAiPreload(delayMs = 1000): () => void {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') {
     return () => {};
   }
@@ -624,8 +639,8 @@ export function scheduleSilentAiPreload(delayMs = 3000): () => void {
   }
   preloadTimerId = window.setTimeout(() => {
     preloadTimerId = null;
-    triggerAiPreloadNow();
-  }, Math.max(500, delayMs));
+    triggerAiPreloadNow(false);
+  }, Math.max(200, delayMs));
 
   return () => {
     if (preloadTimerId !== null) {
@@ -645,6 +660,7 @@ export function syncRowsWithSemanticBrain(
   cachedPdfSummaries?: StoredPdfSummaryRecord[]
 ): void {
   if (!rows || rows.length === 0) return;
+  fullDatasetRowCount = Math.max(fullDatasetRowCount, rows.length);
   const { workerItems, datasetKey, dafaSize } = ensureIndexesBuilt(
     rows,
     cachedDafaMap,
@@ -908,8 +924,12 @@ export async function querySemanticBrainHybrid(
     if (!entryByKey.has(e.key)) entryByKey.set(e.key, e);
   }
 
-  // Kick off background indexing silently if model already preloaded and not yet indexed/in-flight
+  const isScopedSubset =
+    fullDatasetRowCount > 0 && rows.length < Math.floor(fullDatasetRowCount * 0.85);
+
+  // Kick off background indexing silently ONLY for the full dataset (never overwrite full worker vectors with a folder slice!)
   if (
+    !isScopedSubset &&
     workerPreloadDone &&
     workerInstance &&
     workerIndexedDatasetKey !== datasetKey &&
@@ -953,10 +973,37 @@ export async function querySemanticBrainHybrid(
 
   const scoreMap = new Map<
     string,
-    { key: string; row: LegalRow; fuseScore: number; matchedTerms: number; semanticScore: number }
+    {
+      key: string;
+      row: LegalRow;
+      fuseScore: number;
+      bm25Score: number;
+      matchedTerms: number;
+      semanticScore: number;
+    }
   >();
 
-  let totalFuseHits = 0;
+  // 1A-BM25. Morphological Stemmer + BM25 IDF + 3x Structural Heading + Intent Ranker (<4ms instant)
+  const bm25Index = getCachedNepaliBm25Index(rows, cachedDafaMap, cachedPdfSummaries);
+  const bm25Intent = detectNepaliLegalIntent(clean);
+  const bm25Hits = scoreNepaliBm25Query(bm25Index, clean, {
+    topK: Math.max(24, topK * 4),
+    intentAnalysis: bm25Intent,
+  });
+  let totalFuseHits = bm25Hits.length;
+
+  for (const bHit of bm25Hits) {
+    const key = getCanonicalLegalRowKey(bHit.row);
+    scoreMap.set(key, {
+      key,
+      row: bHit.row,
+      fuseScore: 0,
+      bm25Score: bHit.score,
+      matchedTerms: bHit.matchedDistinctCount,
+      semanticScore: 0,
+    });
+  }
+
   let topFastScore = 0;
   let fastCount = 0;
   if (termMatchers.length > 0) {
@@ -1022,18 +1069,25 @@ export async function querySemanticBrainHybrid(
     topFastScore = fastTop[0]?.score ?? 0;
     fastCount = fastTop.length;
     for (const item of fastTop) {
-      scoreMap.set(item.entry.key, {
-        key: item.entry.key,
-        row: item.entry.row,
-        fuseScore: item.score,
-        matchedTerms: item.matched,
-        semanticScore: 0,
-      });
+      const prev = scoreMap.get(item.entry.key);
+      if (prev) {
+        prev.fuseScore = item.score;
+        prev.matchedTerms = Math.max(prev.matchedTerms, item.matched);
+      } else {
+        scoreMap.set(item.entry.key, {
+          key: item.entry.key,
+          row: item.entry.row,
+          fuseScore: item.score,
+          bm25Score: 0,
+          matchedTerms: item.matched,
+          semanticScore: 0,
+        });
+      }
     }
   }
 
   // 1B. Lean Fuse.js fuzzy rescue ONLY when exact/normalized scan lacks high-confidence coverage
-  if (fastCount < 2 || topFastScore < 0.70) {
+  if ((fastCount < 2 || topFastScore < 0.70) && (bm25Hits[0]?.score ?? 0) < 0.75) {
     const fuzzyTerms = Array.from(
       new Set([
         ...bridgeTerms.slice(0, 2),
@@ -1061,6 +1115,7 @@ export async function querySemanticBrainHybrid(
             key,
             row: item.item.row,
             fuseScore: Math.min(0.75, rawFuse * 0.42 + primaryBonus),
+            bm25Score: 0,
             matchedTerms: 1,
             semanticScore: 0,
           });
@@ -1071,8 +1126,9 @@ export async function querySemanticBrainHybrid(
     }
   }
 
-  // 2. Semantic cosine similarity search via Web Worker when ready (always using transliterated Nepali Devanagari!)
-  const semanticMatches = await runWorkerSemanticSearch(semanticQuery, Math.max(12, topK * 2));
+  // 2. Semantic cosine similarity search via Web Worker when ready (expand topK on scoped folder slices)
+  const workerTopK = isScopedSubset ? Math.max(64, topK * 10) : Math.max(12, topK * 2);
+  const semanticMatches = await runWorkerSemanticSearch(semanticQuery, workerTopK);
   const usedSemanticAi = semanticMatches.length > 0;
 
   for (const sm of semanticMatches) {
@@ -1090,6 +1146,7 @@ export async function querySemanticBrainHybrid(
         key: sm.id,
         row,
         fuseScore: 0,
+        bm25Score: 0,
         matchedTerms: 0,
         semanticScore: boostedSem,
       });
@@ -1100,17 +1157,22 @@ export async function querySemanticBrainHybrid(
     .map(entry => {
       const lexBonus = computeLexicalBoost(primaryQuery || semanticQuery, entry.row);
       const intentBoost = computeIntentRowBoost(entryByKey.get(entry.key), analyzed);
+      const lexicalBest =
+        entry.bm25Score > 0 && entry.fuseScore > 0
+          ? entry.bm25Score * 0.52 + entry.fuseScore * 0.48 + 0.05
+          : Math.max(entry.bm25Score, entry.fuseScore);
+
       const baseCombined =
-        entry.semanticScore > 0 && entry.fuseScore > 0
-          ? entry.semanticScore * 0.58 + entry.fuseScore * 0.42 + lexBonus * 0.20 + intentBoost * 0.45
+        entry.semanticScore > 0 && lexicalBest > 0
+          ? entry.semanticScore * 0.50 + lexicalBest * 0.50 + lexBonus * 0.18 + intentBoost * 0.42
           : entry.semanticScore > 0
-          ? entry.semanticScore + lexBonus * 0.20 + intentBoost * 0.70
-          : entry.fuseScore + lexBonus * 0.20;
+          ? entry.semanticScore + lexBonus * 0.18 + intentBoost * 0.65
+          : lexicalBest + lexBonus * 0.18 + (entry.fuseScore === 0 ? intentBoost * 0.35 : 0);
 
       const combined = Math.max(0, baseCombined);
 
       const source: HybridSemanticRowHit['source'] =
-        entry.semanticScore > 0 && entry.fuseScore > 0
+        entry.semanticScore > 0 && lexicalBest > 0
           ? 'hybrid'
           : entry.semanticScore > 0
           ? 'semantic'

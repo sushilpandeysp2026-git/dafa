@@ -67,6 +67,18 @@ import {
 } from './voiceMemory';
 import { ensurePdfDafaShardLoaded } from '../services/tursoSummaryStore';
 import { querySemanticBrainHybrid } from './localSemanticBrain';
+import {
+  decomposeLongLegalQuery,
+  detectNepaliLegalIntent,
+  extractQuestionFocusedSentences,
+  getCachedNepaliBm25Index,
+  scoreNepaliBm25Query,
+} from './nepaliLegalRanker';
+import {
+  detectSearchScope4Tier,
+  filterDocsAndRowsByFolderIds,
+  type SearchScopeDecision,
+} from './nepaliPhoneticMatch';
 
 export interface LocalPortalKnowledgeBase {
   allRows: LegalRow[];
@@ -222,6 +234,7 @@ export interface BrowserSpeechSession {
 export function startBrowserSpeechRecognition(options: {
   preferredLang: 'ne' | 'en' | 'auto';
   silenceHoldMs?: number;
+  maxDurationMs?: number;
   onStart?: () => void;
   onInterim?: (text: string) => void;
   onHoldCountdown?: (remainingSec: number, transcriptSoFar: string) => void;
@@ -243,20 +256,29 @@ export function startBrowserSpeechRecognition(options: {
     return { stop: () => {}, abort: () => {} };
   }
 
-  const holdMs = Math.max(0, options.silenceHoldMs ?? 0);
-  let recognition: any;
+  const holdMs = Math.max(1000, options.silenceHoldMs ?? 4500);
+  const maxDurationMs = Math.max(15000, options.maxDurationMs ?? 60000);
+  const sessionStartedAt = Date.now();
+  let recognition: any = null;
   let stoppedManually = false;
   let aborted = false;
   let settled = false;
-  let finalText = '';
+  let accumulatedTranscript = '';
+  let latestSessionFinal = '';
   let latestInterim = '';
   let lastSpeechAt = 0;
   let holdIntervalId: number | null = null;
+  let restartTimerId: number | null = null;
+  let hasNotifiedStart = false;
 
-  const clearHoldTimer = () => {
+  const clearTimers = () => {
     if (holdIntervalId !== null) {
       window.clearInterval(holdIntervalId);
       holdIntervalId = null;
+    }
+    if (restartTimerId !== null) {
+      window.clearTimeout(restartTimerId);
+      restartTimerId = null;
     }
   };
 
@@ -270,16 +292,21 @@ export function startBrowserSpeechRecognition(options: {
     return `${cleanAcc} ${cleanNext}`.replace(/\s+/g, ' ').trim();
   };
 
+  const getBestCombinedTranscript = (): string => {
+    const withFinals = mergeTranscriptSegment(accumulatedTranscript, latestSessionFinal);
+    return mergeTranscriptSegment(withFinals, latestInterim);
+  };
+
   const finishWithBestTranscript = () => {
     if (settled || aborted) return;
     settled = true;
-    clearHoldTimer();
+    clearTimers();
+    const combined = getBestCombinedTranscript();
     try {
       recognition?.abort();
     } catch {
       // ignore
     }
-    const combined = mergeTranscriptSegment(finalText, latestInterim);
     if (combined) {
       options.onFinal(combined);
     } else {
@@ -289,13 +316,19 @@ export function startBrowserSpeechRecognition(options: {
 
   const startOrRefreshHoldWatcher = () => {
     if (holdMs <= 0 || settled || aborted) return;
-    clearHoldTimer();
+    if (holdIntervalId !== null) {
+      window.clearInterval(holdIntervalId);
+    }
     holdIntervalId = window.setInterval(() => {
       if (settled || aborted) {
-        clearHoldTimer();
+        clearTimers();
         return;
       }
-      const combined = mergeTranscriptSegment(finalText, latestInterim);
+      if (Date.now() - sessionStartedAt >= maxDurationMs) {
+        finishWithBestTranscript();
+        return;
+      }
+      const combined = getBestCombinedTranscript();
       if (!combined || !lastSpeechAt) return;
       const elapsed = Date.now() - lastSpeechAt;
 
@@ -304,7 +337,7 @@ export function startBrowserSpeechRecognition(options: {
         return;
       }
 
-      if (elapsed >= 450) {
+      if (elapsed >= 900) {
         const remSec = Math.max(1, Math.ceil((holdMs - elapsed) / 1000));
         options.onHoldCountdown?.(remSec, combined);
       }
@@ -316,18 +349,25 @@ export function startBrowserSpeechRecognition(options: {
   let fallbackToEnglishTried = currentSessionLang === 'en-US';
 
   const startRecognitionSession = (langCode: 'ne-NP' | 'en-US') => {
+    if (settled || aborted || stoppedManually) return;
     currentSessionLang = langCode;
-    recognition = new SpeechRecognitionCtor();
-    recognition.lang = langCode;
-    recognition.interimResults = true;
-    recognition.continuous = holdMs > 0;
-    recognition.maxAlternatives = 1;
+    latestSessionFinal = '';
+    latestInterim = '';
+    const rec = new SpeechRecognitionCtor();
+    recognition = rec;
+    rec.lang = langCode;
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.maxAlternatives = 1;
 
-    recognition.onstart = () => {
-      options.onStart?.();
+    rec.onstart = () => {
+      if (!hasNotifiedStart) {
+        hasNotifiedStart = true;
+        options.onStart?.();
+      }
     };
 
-    recognition.onresult = (event: any) => {
+    rec.onresult = (event: any) => {
       if (settled || aborted) return;
       let interim = '';
       let finals = '';
@@ -342,24 +382,36 @@ export function startBrowserSpeechRecognition(options: {
         }
       }
       if (finals) {
-        finalText = mergeTranscriptSegment(finalText, finals);
+        latestSessionFinal = finals;
       }
       latestInterim = interim;
-      const preview = mergeTranscriptSegment(finalText, latestInterim);
+      const preview = getBestCombinedTranscript();
       if (preview) {
         lastSpeechAt = Date.now();
         options.onInterim?.(preview);
-        if (holdMs > 0) {
-          startOrRefreshHoldWatcher();
-        }
+        startOrRefreshHoldWatcher();
       }
     };
 
-    recognition.onerror = (event: any) => {
+    rec.onerror = (event: any) => {
       if (aborted || settled) return;
       const errCode = String(event?.error || '');
-      if (stoppedManually && (finalText || latestInterim)) {
+      const hasAnySpeech = Boolean(getBestCombinedTranscript());
+
+      if (stoppedManually && hasAnySpeech) {
         finishWithBestTranscript();
+        return;
+      }
+
+      // During long multi-sentence speech, Android/desktop browsers often emit transient no-speech/aborted
+      // on brief breathing pauses; ignore if we still have accumulated text within the hold window.
+      if (
+        (errCode === 'no-speech' || errCode === 'aborted') &&
+        hasAnySpeech &&
+        lastSpeechAt > 0 &&
+        Date.now() - lastSpeechAt < holdMs &&
+        Date.now() - sessionStartedAt < maxDurationMs
+      ) {
         return;
       }
 
@@ -367,17 +419,16 @@ export function startBrowserSpeechRecognition(options: {
       const shouldFallbackToEnglish =
         !fallbackToEnglishTried &&
         currentSessionLang === 'ne-NP' &&
-        !finalText &&
-        !latestInterim &&
+        !hasAnySpeech &&
         (errCode === 'language-not-supported' ||
           errCode === 'service-not-allowed' ||
           (errCode === 'no-speech' && options.preferredLang === 'auto'));
 
       if (shouldFallbackToEnglish) {
         fallbackToEnglishTried = true;
-        clearHoldTimer();
+        clearTimers();
         try {
-          recognition?.abort();
+          rec?.abort();
         } catch {
           // ignore
         }
@@ -389,7 +440,7 @@ export function startBrowserSpeechRecognition(options: {
         }
       }
 
-      clearHoldTimer();
+      clearTimers();
       settled = true;
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
         options.onError('कृपया ब्राउजरमा माइक्रोफोन अनुमति (Microphone Permission) दिनुहोस्।');
@@ -404,19 +455,48 @@ export function startBrowserSpeechRecognition(options: {
       }
     };
 
-    recognition.onend = () => {
+    rec.onend = () => {
       if (settled || aborted) return;
-      const combined = mergeTranscriptSegment(finalText, latestInterim);
-      if (holdMs > 0 && !stoppedManually && combined && lastSpeechAt > 0) {
-        const elapsed = Date.now() - lastSpeechAt;
-        if (elapsed < holdMs) {
-          // Android/desktop browsers may end continuous recognition early;
-          // complete the remaining 3s hold + early prewarm cleanly before playing.
-          startOrRefreshHoldWatcher();
-          return;
-        }
+      // Commit this recognition instance's speech into accumulatedTranscript before deciding next step
+      accumulatedTranscript = getBestCombinedTranscript();
+      latestSessionFinal = '';
+      latestInterim = '';
+
+      if (stoppedManually) {
+        finishWithBestTranscript();
+        return;
       }
-      if (!combined && !fallbackToEnglishTried && currentSessionLang === 'ne-NP' && options.preferredLang === 'auto') {
+
+      const elapsedSinceStart = Date.now() - sessionStartedAt;
+      const elapsedSinceSpeech = lastSpeechAt > 0 ? Date.now() - lastSpeechAt : 0;
+
+      // Seamlessly restart SpeechRecognition whenever browser cuts off prematurely during pause/breath
+      if (
+        accumulatedTranscript &&
+        elapsedSinceSpeech < holdMs &&
+        elapsedSinceStart < maxDurationMs
+      ) {
+        startOrRefreshHoldWatcher();
+        if (restartTimerId !== null) window.clearTimeout(restartTimerId);
+        restartTimerId = window.setTimeout(() => {
+          restartTimerId = null;
+          if (!settled && !aborted && !stoppedManually) {
+            try {
+              startRecognitionSession(currentSessionLang);
+            } catch {
+              // holdWatcher will finish gracefully when holdMs completes
+            }
+          }
+        }, 65);
+        return;
+      }
+
+      if (
+        !accumulatedTranscript &&
+        !fallbackToEnglishTried &&
+        currentSessionLang === 'ne-NP' &&
+        options.preferredLang === 'auto'
+      ) {
         fallbackToEnglishTried = true;
         try {
           startRecognitionSession('en-US');
@@ -425,16 +505,17 @@ export function startBrowserSpeechRecognition(options: {
           // fall through
         }
       }
+
       finishWithBestTranscript();
     };
 
-    recognition.start();
+    rec.start();
   };
 
   try {
     startRecognitionSession(currentSessionLang);
   } catch {
-    clearHoldTimer();
+    clearTimers();
     settled = true;
     options.onError('माइक्रोफोन सुरु गर्न सकिएन। कृपया तल प्रश्न टाइप गर्नुहोस्।');
   }
@@ -442,7 +523,7 @@ export function startBrowserSpeechRecognition(options: {
   return {
     stop: () => {
       stoppedManually = true;
-      if (finalText || latestInterim) {
+      if (getBestCombinedTranscript()) {
         finishWithBestTranscript();
         return;
       }
@@ -455,7 +536,7 @@ export function startBrowserSpeechRecognition(options: {
     abort: () => {
       aborted = true;
       settled = true;
-      clearHoldTimer();
+      clearTimers();
       try {
         recognition?.abort();
       } catch {
@@ -1610,7 +1691,30 @@ function searchTopicInsideLockedDoc(
     }
   }
 
-  // Also check raw summary text inside the locked PDF if searchLegalRowsWithFallback returned sparse results
+  // Enrich / rescue inside the locked PDF using morphological stemmer + BM25 + intent ranker
+  if (docRows.length > 0) {
+    const lockedBm25 = scoreNepaliBm25Query(
+      getCachedNepaliBm25Index(docRows, dafaMap),
+      cleanTopic,
+      { topK: Math.max(limit * 2, 6), intentAnalysis: detectNepaliLegalIntent(cleanTopic) }
+    );
+    for (const bHit of lockedBm25) {
+      const k = `${isAnusuchiRow(bHit.row) ? 'A' : 'S'}:${normalizeSectionLookupKey(
+        getDisplaySectionId(bHit.row) || bHit.row.section_id || bHit.row.anusuchi_id || ''
+      )}`;
+      const prev = bySec.get(k);
+      const bmScore = Math.round(bHit.score * 190);
+      if (!prev) {
+        if (bHit.score >= 0.30) {
+          bySec.set(k, { row: bHit.row, rec: getRec(bHit.row), score: bmScore });
+        }
+      } else {
+        prev.score += Math.round(bHit.score * 90);
+      }
+    }
+  }
+
+  // Also check raw summary text inside the locked PDF if results remain empty
   if (bySec.size === 0) {
     const topicNorm = normalizeSearchText(toAsciiDigits(cleanTopic));
     const topicFolded = foldNepaliPhonetic(topicNorm);
@@ -1931,6 +2035,20 @@ export function groupPortalSearchMatchesByDocument(
     .filter(Boolean);
   const subPhraseNorm = foldNepaliPhonetic(normalizeSearchText(analyzedIntent.subjectPhrase));
 
+  // Run instant BM25 + Stemmer + IDF + 3x Structural Boost + Intent scoring across full inner summaries
+  const bm25Index = getCachedNepaliBm25Index(kb.allRows, kb.cachedDafaMap, kb.cachedPdfSummaries);
+  const bm25Hits = scoreNepaliBm25Query(bm25Index, clean, {
+    topK: 28,
+    intentAnalysis: detectNepaliLegalIntent(clean),
+  });
+  const bm25ScoreByRow = new Map<LegalRow, { score: number; matchedDistinctCount: number }>();
+  for (const bh of bm25Hits) {
+    bm25ScoreByRow.set(bh.row, {
+      score: bh.score,
+      matchedDistinctCount: bh.matchedDistinctCount,
+    });
+  }
+
   // Group row hits by canonical document key and suppress Folder 10/11/12 duplicates
   const groupMap = new Map<
     string,
@@ -1940,12 +2058,15 @@ export function groupPortalSearchMatchesByDocument(
     }
   >();
 
-  for (const hit of scored) {
-    const { row, score, matchMeta } = hit;
+  const pushIntentScoredRow = (
+    row: LegalRow,
+    baseScore: number,
+    matchedKeywordCount: number
+  ) => {
     const rec =
       findBestDafaRecordForRow(row, kb.cachedDafaMap, canonicalIdx) ||
       kb.cachedDafaMap.get(buildDafaSummaryDocId(row));
-    let boosted = rec?.summaryNepali && rec.summaryNepali.trim().length > 20 ? score + 35 : score;
+    let boosted = rec?.summaryNepali && rec.summaryNepali.trim().length > 20 ? baseScore + 35 : baseScore;
 
     // Intent-aware section scoring so definitions beat procedure sections on "अर्थ/भनेको",
     // and complete self-contained definitions cleanly beat truncated stubs;
@@ -2012,7 +2133,7 @@ export function groupPortalSearchMatchesByDocument(
     }
 
     const canonKey = canonicalDedupDocKey(row.pdf_name || row.pdf_path);
-    if (!canonKey) continue;
+    if (!canonKey) return;
 
     let bucket = groupMap.get(canonKey);
     if (!bucket) {
@@ -2023,7 +2144,7 @@ export function groupPortalSearchMatchesByDocument(
     const entry: GroupedPortalSectionHit = {
       row,
       score: boosted,
-      matchedKeywordCount: matchMeta.rowMatchedKeywordCount,
+      matchedKeywordCount,
       rec,
     };
     if (isLinkRow) {
@@ -2031,6 +2152,20 @@ export function groupPortalSearchMatchesByDocument(
     } else {
       bucket.primaryHits.push(entry);
     }
+  };
+
+  const seenScoredRows = new Set<LegalRow>();
+  for (const hit of scored) {
+    seenScoredRows.add(hit.row);
+    const bm = bm25ScoreByRow.get(hit.row);
+    const bmBonus = bm ? Math.round(bm.score * 165) : 0;
+    const kwCount = Math.max(hit.matchMeta.rowMatchedKeywordCount, bm?.matchedDistinctCount || 0);
+    pushIntentScoredRow(hit.row, hit.score + bmBonus, kwCount);
+  }
+
+  for (const bh of bm25Hits) {
+    if (seenScoredRows.has(bh.row) || bh.score < 0.34) continue;
+    pushIntentScoredRow(bh.row, Math.round(bh.score * 240), Math.max(1, bh.matchedDistinctCount));
   }
 
   const docGroups: GroupedPortalDocMatch[] = [];
@@ -2549,7 +2684,7 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 5. Folder / Tab navigation vs Strict Folder-Scoped Search
+  // 5. 4-Tier Phonetic Scope Lock (Single PDF / Single Folder / Multi-Folder Union / All 84 PDFs)
   const wantsOpenVerb = /(खोल|खोल्नु|देखाऊ|जाऊ|open|show|go to|switch)/i.test(transcript);
   const folderAlias = matchFolderFromTranscript(transcript);
   const asksPublicationDate = isPublicationDateQuestion(transcript);
@@ -2557,6 +2692,10 @@ export async function resolveLocalVoiceCommand(params: {
 
   let lockedFolder: FolderAliasSpec | null = null;
   let queryForScopedSearch = transcript;
+  let scopeDecision: SearchScopeDecision = detectSearchScope4Tier({
+    transcript,
+    totalPdfCount: kb.documents.length || 84,
+  });
 
   if (folderAlias) {
     const isSpecialUiTab = ['all', 'compare', 'md-sync'].includes(folderAlias.folderId);
@@ -2581,6 +2720,8 @@ export async function resolveLocalVoiceCommand(params: {
           folderTabId: folderAlias.folderTabId,
           language: lang,
         },
+        searchScopeTier: 2,
+        searchScopeLabel: folderAlias.labelNe,
         spokenReply:
           lang === 'en'
             ? `Opening ${folderAlias.labelEn}.`
@@ -2595,34 +2736,63 @@ export async function resolveLocalVoiceCommand(params: {
     }
   }
 
-  // Build strict folder-scoped knowledge base whenever user targeted a specific folder
-  const scopedKb: LocalPortalKnowledgeBase = lockedFolder
-    ? (() => {
-        const scopedDocs = kb.documents.filter(d => docBelongsToFolderSpec(d, lockedFolder!));
-        const scopedDocPaths = new Set(scopedDocs.map(d => d.path));
-        const scopedRows = kb.allRows.filter(
-          r =>
-            scopedDocPaths.has(r.pdf_path) ||
-            rowBelongsToFolder(r, lockedFolder!.folderId, lockedFolder!.labelNe)
-        );
-        const scopedSummaries = kb.cachedPdfSummaries.filter(
-          ps =>
-            scopedDocPaths.has(ps.pdfPath) ||
-            toAsciiDigits(ps.folderId || ps.folderName || '').startsWith(
-              toAsciiDigits(lockedFolder!.folderId).replace(/\.+$/, '')
-            )
-        );
-        return {
-          ...kb,
-          documents: scopedDocs,
-          allRows: scopedRows,
-          cachedPdfSummaries: scopedSummaries,
-        };
-      })()
-    : kb;
+  // Re-evaluate 4-tier scope taking explicit folder alias into account
+  scopeDecision = detectSearchScope4Tier({
+    transcript,
+    totalPdfCount: kb.documents.length || 84,
+    lockedFolderFromAlias: lockedFolder
+      ? { folderId: lockedFolder.folderId, labelNe: lockedFolder.labelNe }
+      : null,
+  });
+
+  if (scopeDecision.tier === 2 || scopeDecision.tier === 3) {
+    queryForScopedSearch = scopeDecision.cleanedQuery || queryForScopedSearch;
+  }
+
+  // Build strict folder-scoped knowledge base for Tier 2 (Single Folder) or Tier 3 (Multi-Folder Union)
+  const scopedKb: LocalPortalKnowledgeBase =
+    (scopeDecision.tier === 2 || scopeDecision.tier === 3) && scopeDecision.folderIds.length > 0
+      ? (() => {
+          const { documents: scopedDocs, allRows: scopedRows } = filterDocsAndRowsByFolderIds(
+            kb.documents,
+            kb.allRows,
+            scopeDecision.folderIds,
+            scopeDecision.folderLabels
+          );
+          const scopedDocPaths = new Set(scopedDocs.map(d => d.path));
+          const scopedPrefixes = scopeDecision.folderIds.map(id =>
+            toAsciiDigits(id).replace(/\.+$/, '')
+          );
+          const scopedSummaries = kb.cachedPdfSummaries.filter(
+            ps =>
+              scopedDocPaths.has(ps.pdfPath) ||
+              scopedPrefixes.some(p =>
+                toAsciiDigits(ps.folderId || ps.folderName || '').startsWith(p)
+              )
+          );
+          return {
+            ...kb,
+            documents: scopedDocs,
+            allRows: scopedRows,
+            cachedPdfSummaries: scopedSummaries,
+          };
+        })()
+      : kb;
 
   // 5.5 Publication date question ("यो कहिले प्रकाशित भएको?", "जग्गा नापजाँच ऐन २०१९ कहिले प्रकाशित भएको?")
-  const targetMatch = matchExplicitTargetDocument(queryForScopedSearch, scopedKb.documents);
+  // Skip Tier-1 single-PDF lock when Tier 3 explicitly requested multi-folder union ("संविधान, ऐन र नियममा...")
+  const targetMatch =
+    scopeDecision.tier === 3
+      ? null
+      : matchExplicitTargetDocument(queryForScopedSearch, scopedKb.documents);
+
+  if (targetMatch?.confident) {
+    scopeDecision = detectSearchScope4Tier({
+      transcript,
+      totalPdfCount: kb.documents.length || 84,
+      lockedTargetPdfName: targetMatch.doc.filename,
+    });
+  }
   if (asksPublicationDate) {
     const activeDoc =
       targetMatch?.doc ||
@@ -2649,6 +2819,8 @@ export async function resolveLocalVoiceCommand(params: {
           question: transcript,
           language: lang,
         },
+        searchScopeTier: scopeDecision.tier,
+        searchScopeLabel: scopeDecision.scopeBadge,
         matchedPdfPath: activeDoc.path,
         matchedPdfName: activeDoc.filename,
         spokenReply: cleanSpokenNepali(dateAnswer, { isConstitution: isDocConst, preserveDates: true }),
@@ -2656,6 +2828,273 @@ export async function resolveLocalVoiceCommand(params: {
       };
     }
   }
+
+  // Decompose long / multi-part conversational questions cleanly while preserving shared legal subject
+  const queryPlan = decomposeLongLegalQuery(queryForScopedSearch);
+  const wantsFullDetails = queryPlan.wantsFullDetails;
+
+  const extractFocusedBodyForSection = (
+    row: LegalRow,
+    rec: StoredDafaSummaryRecord | undefined,
+    subQuery: string
+  ): string => {
+    if (!rec) {
+      const title = (getDisplaySectionTitle(row) || row.title_name || row.anusuchi_title || '').trim();
+      return title ? `${title} सम्बन्धी व्यवस्था उल्लेख छ।` : 'सम्बन्धित कानुनी व्यवस्था उल्लेख छ।';
+    }
+    const updafaArr = Array.isArray(rec.updafaItems) ? rec.updafaItems : [];
+    let bestUpdafaText = '';
+    if (updafaArr.length > 0) {
+      const scoredUps = updafaArr
+        .map(u => {
+          const txt = `${u.label || ''} ${u.title || ''} ${u.summaryNepali || ''} ${(u.obligations || []).join(' ')}`.trim();
+          const focused = extractQuestionFocusedSentences({
+            text: txt,
+            query: subQuery,
+            maxSentences: 2,
+            maxChars: 280,
+            wantsFullDetails,
+          });
+          let bonus = 0;
+          if (/(?:शुल्क|दस्तुर|निःशुल्क|निशुल्क)/.test(subQuery) && /(?:शुल्क|दस्तुर|निःशुल्क|निशुल्क|राजश्व)/.test(txt)) {
+            bonus += 50;
+          }
+          if (/(?:निवेदन|आवेदन|कहाँ)/.test(subQuery) && /(?:निवेदन|आवेदन|वडा|स्थानीय\s*तह|समिति|आयोग|दर्ता)/.test(txt)) {
+            bonus += 50;
+          }
+          if (/(?:कति\s*जग्गा|क्षेत्रफल|रोपनी|बिघा|कठ्ठा|हदबन्दी|सीमा)/.test(subQuery) && /(?:क्षेत्रफल|रोपनी|बिघा|कठ्ठा|हदबन्दी|सीमा|तोकिए|[०-९0-9]+)/.test(txt)) {
+            bonus += 50;
+          }
+          return {
+            txt: String(u.summaryNepali || '').trim(),
+            focused,
+            score: bonus + (focused ? focused.length * 0.05 : 0),
+          };
+        })
+        .filter(x => x.txt.length > 8);
+      scoredUps.sort((a, b) => b.score - a.score);
+      if (scoredUps.length > 0) {
+        bestUpdafaText = scoredUps.slice(0, 2).map(s => s.txt).join(' ');
+      }
+    }
+    const combinedRaw = [
+      bestUpdafaText,
+      rec.summaryNepali || '',
+      rec.updafaSummary || '',
+      ...(Array.isArray(rec.keyObligations) ? rec.keyObligations : []),
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return extractQuestionFocusedSentences({
+      text: combinedRaw,
+      query: subQuery,
+      maxSentences: 2,
+      maxChars: 280,
+      wantsFullDetails,
+    });
+  };
+
+  const resolveMultiPartScopedQuery = async (
+    targetKb: LocalPortalKnowledgeBase,
+    lockedDocName?: string
+  ): Promise<VoiceActionPayload | null> => {
+    if (!queryPlan.isMultiPart || queryPlan.subIntents.length < 2) return null;
+
+    const usedSecCounts = new Map<string, number>();
+    let activeDafaMap = targetKb.cachedDafaMap;
+    let activeIdx = getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>(activeDafaMap);
+
+    const hydrateCandidateRec = async (row: LegalRow): Promise<StoredDafaSummaryRecord | undefined> => {
+      let r = findBestDafaRecordForRow(row, activeDafaMap, activeIdx) || activeDafaMap.get(buildDafaSummaryDocId(row));
+      if (!r && typeof fetch === 'function') {
+        try {
+          const shardItems = await ensurePdfDafaShardLoaded(row.pdf_path || row.pdf_name);
+          if (Array.isArray(shardItems) && shardItems.length > 0) {
+            const merged = new Map(activeDafaMap);
+            for (const item of shardItems) {
+              if (item?.docId && !merged.has(item.docId)) merged.set(item.docId, item);
+            }
+            activeDafaMap = merged;
+            activeIdx = getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>(merged);
+            r = findBestDafaRecordForRow(row, merged, activeIdx) || merged.get(buildDafaSummaryDocId(row));
+          }
+        } catch {
+          // ignore offline
+        }
+      }
+      return r;
+    };
+
+    const resolvedParts: Array<{
+      focusTopic: string;
+      row: LegalRow;
+      rec?: StoredDafaSummaryRecord;
+      cleanDoc: string;
+      secLabel: string;
+      page: string;
+      conciseText: string;
+    }> = [];
+
+    for (const sub of queryPlan.subIntents) {
+      const subAnalyzed = analyzeLegalQueryIntent(sub.subQuery, {
+        hasExplicitSection: false,
+        wantsOpenVerb: false,
+      });
+      const subSearchKb: LocalPortalKnowledgeBase = {
+        ...targetKb,
+        cachedDafaMap: activeDafaMap,
+      };
+      const kwRes = groupPortalSearchMatchesByDocument(sub.subQuery, subSearchKb, 5);
+      const hybridSub = await querySemanticBrainHybrid(
+        sub.subQuery,
+        subSearchKb.allRows,
+        activeDafaMap,
+        8,
+        subSearchKb.cachedPdfSummaries,
+        subAnalyzed
+      );
+
+      const candidates = new Map<string, { row: LegalRow; baseScore: number }>();
+      const pushCand = (row: LegalRow, pts: number) => {
+        const k = `${canonicalDedupDocKey(row.pdf_name || row.pdf_path)}::${normalizeSectionLookupKey(
+          getDisplaySectionId(row) || row.section_id || row.anusuchi_id || row.title_name || ''
+        )}`;
+        const prev = candidates.get(k);
+        if (!prev || pts > prev.baseScore) {
+          candidates.set(k, { row, baseScore: (prev?.baseScore || 0) + pts });
+        } else {
+          prev.baseScore += pts * 0.4;
+        }
+      };
+
+      kwRes.docGroups.slice(0, 4).forEach((grp, gIdx) => {
+        grp.sections.slice(0, 3).forEach((sec, sIdx) => {
+          pushCand(sec.row, Math.max(20, 120 - gIdx * 22 - sIdx * 14));
+        });
+      });
+      hybridSub.topHits.slice(0, 6).forEach((h, hIdx) => {
+        if (h.score >= 0.35) {
+          pushCand(h.row, Math.round(h.score * 160) - hIdx * 10);
+        }
+      });
+
+      if (candidates.size === 0) continue;
+
+      const scoredEntries = Array.from(candidates.entries()).map(([k, cand]) => {
+        const rec =
+          findBestDafaRecordForRow(cand.row, activeDafaMap, activeIdx) ||
+          activeDafaMap.get(buildDafaSummaryDocId(cand.row));
+        const bodyBlob = [
+          getDisplaySectionTitle(cand.row) || cand.row.title_name || '',
+          rec?.summaryNepali || '',
+          ...(Array.isArray(rec?.updafaItems) ? rec.updafaItems.map(u => `${u.title || ''} ${u.summaryNepali || ''}`) : []),
+          rec?.updafaSummary || '',
+        ]
+          .join(' ');
+        let intentBoost = 0;
+        if (sub.focusTopic.includes('शुल्क') && /(?:शुल्क|दस्तुर|निःशुल्क|निशुल्क|राजश्व|दण्ड|जरिवाना)/.test(bodyBlob)) {
+          intentBoost += 85;
+        }
+        if (sub.focusTopic.includes('निवेदन') && /(?:निवेदन|आवेदन|वडा|स्थानीय\s*तह|समिति|आयोग|दर्ता|छानबिन)/.test(bodyBlob)) {
+          intentBoost += 85;
+        }
+        if (sub.focusTopic.includes('क्षेत्रफल') && /(?:क्षेत्रफल|रोपनी|बिघा|कठ्ठा|हदबन्दी|सीमा|तोकिए|वर्गमिटर)/.test(bodyBlob)) {
+          intentBoost += 85;
+        }
+        const repeatPenalty = (usedSecCounts.get(k) || 0) * 18;
+        return {
+          k,
+          row: cand.row,
+          rec,
+          score: cand.baseScore + intentBoost - repeatPenalty,
+        };
+      });
+
+      scoredEntries.sort((a, b) => b.score - a.score);
+      const chosen = scoredEntries[0];
+      if (!chosen) continue;
+
+      usedSecCounts.set(chosen.k, (usedSecCounts.get(chosen.k) || 0) + 1);
+      const hydratedRec = chosen.rec || (await hydrateCandidateRec(chosen.row));
+      const cleanDoc = cleanPdfTitleForSpeech(chosen.row.pdf_name) || chosen.row.pdf_name;
+      const secLabel = formatSectionUnitShort(chosen.row);
+      const pg = isAnusuchiRow(chosen.row)
+        ? chosen.row.anusuchi_print_page || chosen.row.title_page || '१'
+        : chosen.row.title_page || chosen.row.anusuchi_print_page || '१';
+      const focusedRaw = extractFocusedBodyForSection(chosen.row, hydratedRec, sub.subQuery);
+      const isRowConst = isConstitutionDocument({
+        pdfName: chosen.row.pdf_name,
+        pdfPath: chosen.row.pdf_path,
+        folderName: chosen.row.folder_name,
+      });
+      const conciseClean = cleanSpokenNepali(focusedRaw, { isConstitution: isRowConst });
+
+      resolvedParts.push({
+        focusTopic: sub.focusTopic,
+        row: chosen.row,
+        rec: hydratedRec,
+        cleanDoc,
+        secLabel,
+        page: pg,
+        conciseText: conciseClean || `${cleanDoc} को ${secLabel} मा यससम्बन्धी व्यवस्था उल्लेख छ।`,
+      });
+    }
+
+    if (resolvedParts.length < 2) return null;
+
+    const spokenSegments = resolvedParts.map(
+      (part, idx) =>
+        `${toDevaDigits(idx + 1)}, ${part.focusTopic}: ${part.cleanDoc} को ${part.secLabel} अनुसार, ${part.conciseText}`
+    );
+    const displaySegments = resolvedParts.map(
+      (part, idx) =>
+        `**${toDevaDigits(idx + 1)}. ${part.focusTopic}** (*${part.cleanDoc} — ${part.secLabel}, पृ. ${part.page}*)\n${part.conciseText}`
+    );
+
+    const matchedDocs: MatchedVoiceDocRef[] = [];
+    const seenChips = new Set<string>();
+    for (const part of resolvedParts) {
+      const chipKey = `${canonicalDedupDocKey(part.row.pdf_name || part.row.pdf_path)}::${part.secLabel}`;
+      if (seenChips.has(chipKey)) continue;
+      seenChips.add(chipKey);
+      matchedDocs.push({
+        pdfPath: part.row.pdf_path,
+        pdfName: part.row.pdf_name,
+        cleanTitle: part.cleanDoc,
+        folderName: part.row.folder_name,
+        page: part.page,
+        sectionSummaryLabel: part.secLabel,
+        fullSpokenText: `${part.cleanDoc} को ${part.secLabel} अनुसार, ${part.conciseText}`,
+      });
+    }
+
+    const lead = resolvedParts[0];
+    const spokenCombined = cleanSpokenNepali(spokenSegments.join(' । '), {
+      isConstitution: resolvedParts.every(p =>
+        isConstitutionDocument({ pdfName: p.row.pdf_name, pdfPath: p.row.pdf_path })
+      ),
+    });
+
+    return {
+      action: 'ask_question',
+      params: {
+        pdfPath: lead.row.pdf_path,
+        sectionQuery: lockedDocName ? `${lockedDocName} ${lead.secLabel}` : formatRowLabel(lead.row),
+        page: lead.page,
+        question: transcript,
+        language: lang,
+      },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
+      matchedPdfPath: lead.row.pdf_path,
+      matchedPdfName: lead.row.pdf_name,
+      matchedPage: lead.page,
+      matchedRow: lead.row,
+      matchedDocs,
+      spokenReply: spokenCombined,
+      displayText: displaySegments.join('\n\n'),
+    };
+  };
 
   // 6. Tier-1 Strict Direct PDF Targeting (NEVER search or speak other PDFs when a target PDF matches!)
   const wantsSearchFilterEarly = /(खोज|खोजिदेऊ|देखाऊ|search|find|filter)/i.test(lower);
@@ -2776,6 +3215,8 @@ export async function resolveLocalVoiceCommand(params: {
             question: transcript,
             language: lang,
           },
+          searchScopeTier: scopeDecision.tier,
+          searchScopeLabel: scopeDecision.scopeBadge,
           matchedPdfPath: lockedDoc.path,
           matchedPdfName: lockedDoc.filename,
           matchedPage: hitPage,
@@ -2808,6 +3249,8 @@ export async function resolveLocalVoiceCommand(params: {
           question: transcript,
           language: lang,
         },
+        searchScopeTier: scopeDecision.tier,
+        searchScopeLabel: scopeDecision.scopeBadge,
         matchedPdfPath: lockedDoc.path,
         matchedPdfName: lockedDoc.filename,
         matchedPage: '1',
@@ -2815,6 +3258,20 @@ export async function resolveLocalVoiceCommand(params: {
         spokenReply: missingMsg,
         displayText: `**${cleanDocName}**\n\n${missingMsg}`,
       };
+    }
+
+    // Multi-part question strictly locked inside this single PDF
+    if (queryPlan.isMultiPart && queryPlan.subIntents.length >= 2 && docRows.length > 0) {
+      const lockedMultiRes = await resolveMultiPartScopedQuery(
+        {
+          ...scopedKb,
+          documents: [lockedDoc],
+          allRows: docRows,
+          cachedDafaMap: dafaMap,
+        },
+        cleanDocName
+      );
+      if (lockedMultiRes) return lockedMultiRes;
     }
 
     // Tier 1B: PDF fixed + remaining topic keywords — STRICTLY locked to this PDF only (zero outside fallback!)
@@ -2848,11 +3305,25 @@ export async function resolveLocalVoiceCommand(params: {
               keyObligations: lead.rec.keyObligations,
             })
           : null;
-        const finalSpoken = focusedLead
+        let finalSpoken = focusedLead
           ? focusedLead.spokenReply
           : cleanSpokenNepali(`${cleanDocName} को ${secBadges} मा यो विषय उल्लेख छ।`, {
               isConstitution: isDocConst,
             });
+        if (
+          !wantsFullDetails &&
+          analyzedIntent.intent !== 'definition' &&
+          !analyzedIntent.requestedUpdafaNum &&
+          lead.rec
+        ) {
+          const concise = extractFocusedBodyForSection(lead.row, lead.rec, targetMatch.residualTopicQuery);
+          if (concise.length >= 25) {
+            finalSpoken = cleanSpokenNepali(
+              `${cleanDocName} को ${focusedLead?.selectedLabel || formatSectionUnitShort(lead.row)} अनुसार, ${concise}`,
+              { isConstitution: isDocConst }
+            );
+          }
+        }
         const singleDocRef: MatchedVoiceDocRef = {
           pdfPath: lockedDoc.path,
           pdfName: lockedDoc.filename,
@@ -2878,6 +3349,8 @@ export async function resolveLocalVoiceCommand(params: {
             question: transcript,
             language: lang,
           },
+          searchScopeTier: scopeDecision.tier,
+          searchScopeLabel: scopeDecision.scopeBadge,
           matchedPdfPath: lockedDoc.path,
           matchedPdfName: lockedDoc.filename,
           matchedPage: leadPage,
@@ -2993,6 +3466,8 @@ export async function resolveLocalVoiceCommand(params: {
               question: transcript,
               language: lang,
             },
+            searchScopeTier: scopeDecision.tier,
+            searchScopeLabel: scopeDecision.scopeBadge,
             matchedPdfPath: lockedDoc.path,
             matchedPdfName: lockedDoc.filename,
             matchedPage: leadPage,
@@ -3032,6 +3507,8 @@ export async function resolveLocalVoiceCommand(params: {
               question: transcript,
               language: lang,
             },
+            searchScopeTier: scopeDecision.tier,
+            searchScopeLabel: scopeDecision.scopeBadge,
             matchedPdfPath: lockedDoc.path,
             matchedPdfName: lockedDoc.filename,
             spokenReply: finalSpoken,
@@ -3052,6 +3529,8 @@ export async function resolveLocalVoiceCommand(params: {
           question: transcript,
           language: lang,
         },
+        searchScopeTier: scopeDecision.tier,
+        searchScopeLabel: scopeDecision.scopeBadge,
         matchedPdfPath: lockedDoc.path,
         matchedPdfName: lockedDoc.filename,
         spokenReply: notFoundInPdf,
@@ -3096,6 +3575,8 @@ export async function resolveLocalVoiceCommand(params: {
           page: requestedPage,
           language: lang,
         },
+        searchScopeTier: scopeDecision.tier,
+        searchScopeLabel: scopeDecision.scopeBadge,
         matchedPdfPath: lockedDoc.path,
         matchedPdfName: lockedDoc.filename,
         matchedPage: requestedPage,
@@ -3123,6 +3604,8 @@ export async function resolveLocalVoiceCommand(params: {
         page: requestedPage,
         language: lang,
       },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
       matchedPdfPath: docMatch.doc.path,
       matchedPdfName: docMatch.doc.filename,
       matchedPage: requestedPage,
@@ -3138,7 +3621,15 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 7. Search portal sections/summaries grouped by canonical document (strictly inside scopedKb if a folder was targeted!)
+  // 6.8 Multi-Part Question Analyzer (up to 3 sub-intents inside scopedKb: Folder / Multi-Folder / All-84)
+  if (queryPlan.isMultiPart && queryPlan.subIntents.length >= 2 && !hasSectionNumber && !wantsOpenVerb) {
+    const multiPayload = await resolveMultiPartScopedQuery(scopedKb);
+    if (multiPayload) {
+      return multiPayload;
+    }
+  }
+
+  // 7. Search portal sections/summaries grouped by canonical document (strictly inside scopedKb if a folder is targeted!)
   const { docGroups, matchedPdfSummaries } = groupPortalSearchMatchesByDocument(
     queryForScopedSearch,
     scopedKb,
@@ -3274,8 +3765,23 @@ export async function resolveLocalVoiceCommand(params: {
             summaryNepali: `${grp.cleanTitle} मा यो व्यवस्था उल्लेख छ।`,
             includeDocNamePrefix: true,
           });
+      let conciseSpoken = cleanSpokenNepali(fullSpoken, { isConstitution: grp.isConstitution });
+      if (
+        !wantsFullDetails &&
+        analyzedIntent.intent !== 'definition' &&
+        !analyzedIntent.requestedUpdafaNum &&
+        sHit.rec
+      ) {
+        const focusedBody = extractFocusedBodyForSection(sHit.row, sHit.rec, queryForScopedSearch);
+        if (focusedBody.length >= 25) {
+          conciseSpoken = cleanSpokenNepali(
+            `${grp.cleanTitle} को ${formatSectionUnitShort(sHit.row)} अनुसार, ${focusedBody}`,
+            { isConstitution: grp.isConstitution }
+          );
+        }
+      }
       return {
-        spoken: cleanSpokenNepali(fullSpoken, { isConstitution: grp.isConstitution }),
+        spoken: conciseSpoken,
         displayDetail: formatSingleSectionMarkdownLine(sHit.row, sHit.rec),
         sectionLabel: formatSectionUnitShort(sHit.row),
       };
@@ -3298,51 +3804,58 @@ export async function resolveLocalVoiceCommand(params: {
     });
 
     let finalSpokenReply = primaryBuilt.spoken;
+    let displayBlocks: string[] = [];
 
-    // For targeted questions, keep speech crisp and direct without dumping multiple secondary laws' bodies;
-    // for general non-targeted multi-doc searches, keep concise supporting doc citation.
-    if (!analyzedIntent.isTargetedQuestion && docGroups.length >= 2 && !(wantsOpenVerb && hasSectionNumber)) {
-      const supportingGroups = docGroups.slice(1, 3);
-      const supportingClauses = supportingGroups
-        .map(grp => {
-          const secList = joinNepaliList(
-            grp.sections.slice(0, 2).map(s => formatSectionUnitShort(s.row))
-          );
-          const essence = extractShortSpokenEssence(
-            grp.sections[0].row,
-            grp.sections[0].rec,
-            grp.cleanTitle,
-            grp.isConstitution,
-            130
-          );
-          return `${grp.cleanTitle} को ${secList} मा${essence ? `: ${essence}` : ' पनि उल्लेख छ।'}`;
-        })
-        .filter(Boolean);
+    const showNumberedMultiDoc =
+      docGroups.length >= 2 &&
+      (wantsLocationOverview || !analyzedIntent.isTargetedQuestion) &&
+      !(wantsOpenVerb && hasSectionNumber);
 
-      const supportingLabel =
-        supportingClauses.length > 0
-          ? ` यस्तै सहायक कानुन ${supportingClauses.join(' । ')}`
+    if (showNumberedMultiDoc) {
+      const multiDocs = docGroups.slice(0, 3);
+      const spokenItems: string[] = [];
+      displayBlocks = multiDocs.map((grp, idx) => {
+        const leadRow = grp.sections[0].row;
+        const leadRec = grp.sections[0].rec;
+        const leadPg = leadRow.title_page || leadRow.anusuchi_print_page || '१';
+        const secLabel = formatSectionUnitShort(leadRow);
+        const focusedBody = leadRec
+          ? extractFocusedBodyForSection(leadRow, leadRec, queryForScopedSearch)
           : '';
-      finalSpokenReply = cleanSpokenNepali(`${primaryBuilt.spoken}${supportingLabel}`, {
-        isConstitution: primaryGroup.isConstitution && docGroups.every(g => g.isConstitution),
-      });
-    } else if (!analyzedIntent.isTargetedQuestion && primaryGroup.sections.length >= 2 && wantsLocationOverview && !hasSectionNumber) {
-      const secList = joinNepaliList(
-        primaryGroup.sections.slice(0, 4).map(s => formatSectionUnitShort(s.row))
-      );
-      const intro = cleanSpokenNepali(
-        `यो व्यवस्था ${primaryGroup.cleanTitle} को ${secList} मा उल्लेख छ।`,
-        { isConstitution: primaryGroup.isConstitution }
-      );
-      finalSpokenReply = `${intro} ${primaryBuilt.spoken}`;
-    }
+        const essence =
+          cleanSpokenNepali(
+            focusedBody ||
+              extractShortSpokenEssence(leadRow, leadRec, grp.cleanTitle, grp.isConstitution, 175),
+            { isConstitution: grp.isConstitution }
+          ) || 'सम्बन्धित व्यवस्था उल्लेख छ।';
 
-    const displayBlocks = docGroups.slice(0, 3).map((grp, idx) => {
-      const leadPg = grp.sections[0].row.title_page || grp.sections[0].row.anusuchi_print_page || '१';
-      const built = idx === 0 ? primaryBuilt : buildAnswerForGroup(grp);
-      const headerPrefix = docGroups.length >= 2 ? `${toDevaDigits(idx + 1)}. ` : '';
-      return `**${headerPrefix}${grp.cleanTitle}** (${built.sectionLabel}, पृ. ${leadPg})\n${built.displayDetail}`;
-    });
+        spokenItems.push(`${toDevaDigits(idx + 1)}, ${grp.cleanTitle} को ${secLabel} मा, ${essence}`);
+        return `**${toDevaDigits(idx + 1)}. ${grp.cleanTitle}** को **${secLabel}** मा (पृ. ${leadPg}) — ${essence}`;
+      });
+
+      finalSpokenReply = cleanSpokenNepali(
+        `यो विषय ${toDevaDigits(multiDocs.length)} मुख्य कानुनी दस्तावेजमा उल्लेख छ: ${spokenItems.join(' । ')}`,
+        { isConstitution: docGroups.every(g => g.isConstitution) }
+      );
+    } else {
+      if (!analyzedIntent.isTargetedQuestion && primaryGroup.sections.length >= 2 && wantsLocationOverview && !hasSectionNumber) {
+        const secList = joinNepaliList(
+          primaryGroup.sections.slice(0, 4).map(s => formatSectionUnitShort(s.row))
+        );
+        const intro = cleanSpokenNepali(
+          `यो व्यवस्था ${primaryGroup.cleanTitle} को ${secList} मा उल्लेख छ।`,
+          { isConstitution: primaryGroup.isConstitution }
+        );
+        finalSpokenReply = `${intro} ${primaryBuilt.spoken}`;
+      }
+
+      displayBlocks = docGroups.slice(0, 3).map((grp, idx) => {
+        const leadPg = grp.sections[0].row.title_page || grp.sections[0].row.anusuchi_print_page || '१';
+        const built = idx === 0 ? primaryBuilt : buildAnswerForGroup(grp);
+        const headerPrefix = docGroups.length >= 2 ? `${toDevaDigits(idx + 1)}. ` : '';
+        return `**${headerPrefix}${grp.cleanTitle}** (${built.sectionLabel}, पृ. ${leadPg})\n${built.displayDetail}`;
+      });
+    }
 
     const shouldOpenExactPdf = wantsOpenVerb && hasSectionNumber;
     const action: VoiceActionPayload['action'] = shouldOpenExactPdf
@@ -3360,6 +3873,8 @@ export async function resolveLocalVoiceCommand(params: {
         question: transcript,
         language: lang,
       },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
       matchedPdfPath: primaryGroup.pdfPath,
       matchedPdfName: primaryGroup.pdfName,
       matchedPage: topPage,
@@ -3469,8 +3984,23 @@ export async function resolveLocalVoiceCommand(params: {
             includeDocNamePrefix: true,
           })
         : `${rTitle} को ${formatSectionUnitShort(row)} मा यो विषय उल्लेख छ।`;
+      let conciseBody = cleanSpokenNepali(spokenBody, { isConstitution: isRowConst });
+      if (
+        !wantsFullDetails &&
+        analyzedIntent.intent !== 'definition' &&
+        !analyzedIntent.requestedUpdafaNum &&
+        rec
+      ) {
+        const focusedBody = extractFocusedBodyForSection(row, rec, queryForScopedSearch);
+        if (focusedBody.length >= 25) {
+          conciseBody = cleanSpokenNepali(
+            `${rTitle} को ${formatSectionUnitShort(row)} अनुसार, ${focusedBody}`,
+            { isConstitution: isRowConst }
+          );
+        }
+      }
       return {
-        spoken: cleanSpokenNepali(spokenBody, { isConstitution: isRowConst }),
+        spoken: conciseBody,
         detail: formatSingleSectionMarkdownLine(row, rec),
         secLabel: formatSectionUnitShort(row),
       };
@@ -3540,6 +4070,8 @@ export async function resolveLocalVoiceCommand(params: {
         question: transcript,
         language: lang,
       },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
       matchedPdfPath: bestRow.pdf_path,
       matchedPdfName: bestRow.pdf_name,
       matchedPage: exactPage,
@@ -3590,6 +4122,8 @@ export async function resolveLocalVoiceCommand(params: {
         question: transcript,
         language: lang,
       },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
       matchedPdfPath: ps.pdfPath,
       matchedPdfName: ps.pdfName,
       matchedDocs,
@@ -3618,6 +4152,8 @@ export async function resolveLocalVoiceCommand(params: {
         folderTabId: folderAlias.folderTabId,
         language: lang,
       },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
       spokenReply: `${folderAlias.labelNe} खोलिएको छ।`,
       displayText: `${folderAlias.labelNe} खोलियो।`,
     };
@@ -3631,20 +4167,26 @@ export async function resolveLocalVoiceCommand(params: {
     return {
       action: 'ask_question',
       params: { question: transcript, language: lang },
+      searchScopeTier: scopeDecision.tier,
+      searchScopeLabel: scopeDecision.scopeBadge,
       spokenReply: msg,
       displayText: msg,
     };
   }
 
-  const notFoundNe = lockedFolder
-    ? `“${lockedFolder.labelNe}” भित्र “${queryForScopedSearch}” सम्बन्धी विवरण भेटिएन। अन्य फोल्डरका दस्तावेज यस खोजमा समेटिएका छैनन्।`
-    : `“${transcript}” सँग मिल्ने दफा वा दस्तावेज भेटिएन। कृपया जस्तै “संविधान धारा २५”, “जग्गा नापजाँच ऐन दफा ३”, “फोल्डर १३ खोल”, वा “यो PDF पढेर सुनाऊ” भनेर सोध्नुहोस्।`;
-  const notFoundEn = lockedFolder
-    ? `No matching section was found inside "${lockedFolder.labelEn}" for "${queryForScopedSearch}".`
-    : `No exact section matched "${transcript}". Try saying "Open folder 13", "Constitution Article 25", or "Read this PDF".`;
+  const notFoundNe =
+    scopeDecision.tier === 2 || scopeDecision.tier === 3
+      ? `“${scopeDecision.scopeBadge}” भित्र “${queryForScopedSearch}” सम्बन्धी विवरण भेटिएन। अन्य फोल्डरका दस्तावेज यस खोजमा समेटिएका छैनन्।`
+      : `“${transcript}” सँग मिल्ने दफा वा दस्तावेज भेटिएन। कृपया जस्तै “संविधान धारा २५”, “जग्गा नापजाँच ऐन दफा ३”, “फोल्डर १३ खोल”, वा “यो PDF पढेर सुनाऊ” भनेर सोध्नुहोस्।`;
+  const notFoundEn =
+    scopeDecision.tier === 2 || scopeDecision.tier === 3
+      ? `No matching section was found inside "${scopeDecision.scopeBadge}" for "${queryForScopedSearch}".`
+      : `No exact section matched "${transcript}". Try saying "Open folder 13", "Constitution Article 25", or "Read this PDF".`;
   return {
     action: 'ask_question',
     params: { question: transcript, language: lang },
+    searchScopeTier: scopeDecision.tier,
+    searchScopeLabel: scopeDecision.scopeBadge,
     spokenReply: lang === 'en' ? notFoundEn : notFoundNe,
     displayText: lang === 'en' ? notFoundEn : notFoundNe,
   };

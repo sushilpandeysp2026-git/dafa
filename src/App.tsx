@@ -435,9 +435,9 @@ export default function App() {
     assistantReply?: string;
   } | null>(null);
 
-  // Silent background AI brain preload 3s after initial page load (zero UI popup)
+  // Silent background AI brain preload 1s after initial page load (zero UI popup)
   useEffect(() => {
-    return scheduleSilentAiPreload(3000);
+    return scheduleSilentAiPreload(1000);
   }, []);
 
   // Pre-selected document filter when user clicks from Directory
