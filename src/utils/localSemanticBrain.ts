@@ -26,6 +26,7 @@ import {
   detectNepaliLegalIntent,
   getCachedNepaliBm25Index,
   scoreNepaliBm25Query,
+  type NepaliBm25ScoredHit,
 } from './nepaliLegalRanker';
 import type { AiWorkerInMessage, AiWorkerOutMessage, WorkerLegalItem } from '../workers/aiWorker';
 
@@ -154,7 +155,7 @@ function pickPreferredSummaryText(
 
   const updafaArr = Array.isArray(rec.updafaItems) ? rec.updafaItems : [];
   const updafaDetails = updafaArr
-    .slice(0, 12)
+    .slice(0, 16)
     .map(u => {
       const obs = Array.isArray(u.obligations) ? u.obligations.slice(0, 2).join(' ') : '';
       return [u.label || '', u.title || '', u.summaryNepali || '', obs]
@@ -173,28 +174,41 @@ function pickPreferredSummaryText(
     .filter(Boolean)
     .join('\n');
 
-  const fullSummary = blockRawForDefs.replace(/\s+/g, ' ').trim().slice(0, 3600);
+  const fullSummary = blockRawForDefs.replace(/\s+/g, ' ').trim().slice(0, 4800);
   const definedClauses = extractDefinitionClauses(blockRawForDefs);
   const definedTerms = Array.from(new Set(definedClauses.map(c => c.headTerm)));
   const defClauses = toDefMeta(definedClauses);
   const updafaTitles = updafaArr
-    .slice(0, 8)
+    .slice(0, 16)
     .map(u => [u.label || '', u.title || ''].filter(Boolean).join(' '))
     .filter(Boolean)
     .join(', ');
 
+  // Build balanced per-updafa compact snippets so later updafas (#4, #5, #6...) are NEVER truncated before MiniLM embedding
+  const perUpdafaCap = updafaArr.length > 0 ? Math.max(70, Math.floor(720 / Math.min(updafaArr.length, 12))) : 0;
+  const updafaBalancedSnippets = updafaArr
+    .slice(0, 14)
+    .map(u => {
+      const lbl = [u.label || '', u.title || ''].filter(Boolean).join(' ');
+      const body = String(u.summaryNepali || '').replace(/\s+/g, ' ').trim().slice(0, perUpdafaCap);
+      return `${lbl ? `${lbl}: ` : ''}${body}`.trim();
+    })
+    .filter(Boolean)
+    .join(' | ');
+
   // Build compact high-signal worker text so MiniLM-L12-v2's token window sees ALL defined terms & updafa topics
   const workerParts = [
     definedTerms.length > 0 ? `परिभाषित शब्द: ${definedTerms.join(', ')}` : '',
-    updafaTitles ? `उपदफा: ${updafaTitles}` : '',
-    fullSummary.slice(0, 720),
+    updafaTitles ? `उपदफा शीर्षक: ${updafaTitles}` : '',
+    updafaBalancedSnippets || fullSummary.slice(0, 820),
+    updafaBalancedSnippets && rec.summaryNepali ? String(rec.summaryNepali).slice(0, 220) : '',
   ]
     .filter(Boolean)
     .join(' | ');
 
   return {
     fullSummary,
-    compactWorkerSummary: workerParts.slice(0, 920),
+    compactWorkerSummary: workerParts.slice(0, 1180),
     definedTerms,
     defClauses,
   };
@@ -238,15 +252,37 @@ let preloadTimerId: number | null = null;
 let preloadStarted = false;
 let deferredIndexTimerId: number | null = null;
 
-let lastFuseRowsRef: LegalRow[] | null = null;
-let lastFuseDafaSize = -1;
-let lastFusePdfSummarySize = -1;
-let cachedFuseInstance: Fuse<FuseRowEntry> | null = null;
-let cachedEntries: FuseRowEntry[] = [];
-let cachedRowByKey = new Map<string, LegalRow>();
+interface CachedSemanticBundle {
+  fuse: Fuse<FuseRowEntry>;
+  entries: FuseRowEntry[];
+  entryByKey: Map<string, FuseRowEntry>;
+  rowByKey: Map<string, LegalRow>;
+  workerItems: WorkerLegalItem[];
+  datasetKey: string;
+  dafaSize: number;
+}
+
+const MAX_SCOPED_INDEX_CACHE = 6;
+const scopedBundleByRef = new WeakMap<LegalRow[], { sig: string; bundle: CachedSemanticBundle }>();
+const scopedBundleLru = new Map<string, CachedSemanticBundle>();
+let bm25WarmupTimerId: number | null = null;
+
+let rowEntryCacheDafaSize = -1;
+let rowEntryCachePdfSize = -1;
+let cachedRowEntryByRow = new WeakMap<
+  LegalRow,
+  { entry: FuseRowEntry; workerItem: WorkerLegalItem; workerDedupKey: string }
+>();
+
 let cachedWorkerItems: WorkerLegalItem[] = [];
 let cachedDatasetKey = '';
+let lastFuseDafaSize = -1;
 let fullDatasetRowCount = 0;
+let pendingSyncSnapshot: {
+  rows: LegalRow[];
+  cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
+  cachedPdfSummaries?: StoredPdfSummaryRecord[];
+} | null = null;
 
 interface PendingSearchWaiter {
   resolve: (matches: Array<{ id: string; score: number }>) => void;
@@ -317,104 +353,116 @@ export function subscribeSemanticBrainStatus(
   };
 }
 
+function buildRowsCacheSignature(
+  rows: LegalRow[],
+  dafaSize: number,
+  pdfSummarySize: number
+): string {
+  const n = rows.length;
+  if (n === 0) return `0|${dafaSize}|${pdfSummarySize}`;
+  const firstKey = getCanonicalLegalRowKey(rows[0]);
+  const midKey = getCanonicalLegalRowKey(rows[n >> 1]);
+  const lastKey = getCanonicalLegalRowKey(rows[n - 1]);
+  return `${n}|${dafaSize}|${pdfSummarySize}|${firstKey}|${midKey}|${lastKey}`;
+}
+
 function ensureIndexesBuilt(
   rows: LegalRow[],
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>,
-  cachedPdfSummaries?: StoredPdfSummaryRecord[]
-): {
-  fuse: Fuse<FuseRowEntry>;
-  entries: FuseRowEntry[];
-  rowByKey: Map<string, LegalRow>;
-  workerItems: WorkerLegalItem[];
-  datasetKey: string;
-  dafaSize: number;
-} {
+  cachedPdfSummaries?: StoredPdfSummaryRecord[],
+  skipWorkerHash = false
+): CachedSemanticBundle {
   const dafaSize = cachedDafaMap?.size ?? 0;
   const pdfSummarySize = cachedPdfSummaries?.length ?? 0;
-  if (
-    cachedFuseInstance &&
-    lastFuseRowsRef === rows &&
-    lastFuseDafaSize === dafaSize &&
-    lastFusePdfSummarySize === pdfSummarySize
-  ) {
-    return {
-      fuse: cachedFuseInstance,
-      entries: cachedEntries,
-      rowByKey: cachedRowByKey,
-      workerItems: cachedWorkerItems,
-      datasetKey: cachedDatasetKey,
-      dafaSize,
-    };
+  const sig = buildRowsCacheSignature(rows, dafaSize, pdfSummarySize);
+
+  const byRef = scopedBundleByRef.get(rows);
+  if (byRef && byRef.sig === sig && (skipWorkerHash || byRef.bundle.datasetKey)) {
+    return byRef.bundle;
   }
 
-  const canonicalIdx = cachedDafaMap
-    ? getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>(cachedDafaMap)
-    : undefined;
-  const pdfOverviewByDocKey = buildPdfSummaryOverviewIndex(cachedPdfSummaries);
+  const lruHit = scopedBundleLru.get(sig);
+  if (lruHit && (skipWorkerHash || lruHit.datasetKey)) {
+    scopedBundleLru.delete(sig);
+    scopedBundleLru.set(sig, lruHit);
+    scopedBundleByRef.set(rows, { sig, bundle: lruHit });
+    return lruHit;
+  }
+
+  if (rowEntryCacheDafaSize !== dafaSize || rowEntryCachePdfSize !== pdfSummarySize) {
+    cachedRowEntryByRow = new WeakMap();
+    rowEntryCacheDafaSize = dafaSize;
+    rowEntryCachePdfSize = pdfSummarySize;
+  }
+
+  let canonicalIdx: ReturnType<typeof getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>> | undefined;
+  let pdfOverviewByDocKey: Map<string, string> | undefined;
 
   const entries: FuseRowEntry[] = [];
+  const entryByKey = new Map<string, FuseRowEntry>();
   const nextRowByKey = new Map<string, LegalRow>();
   const workerItems: WorkerLegalItem[] = [];
   const seenCanonicalForWorker = new Set<string>();
 
-  for (const r of rows) {
-    const rowKey = getCanonicalLegalRowKey(r);
-    if (!nextRowByKey.has(rowKey)) {
-      nextRowByKey.set(rowKey, r);
-    }
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    let cachedRowMeta = cachedRowEntryByRow.get(r);
+    if (!cachedRowMeta) {
+      if (!canonicalIdx && cachedDafaMap) {
+        canonicalIdx = getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>(cachedDafaMap);
+      }
+      if (!pdfOverviewByDocKey) {
+        pdfOverviewByDocKey = buildPdfSummaryOverviewIndex(cachedPdfSummaries);
+      }
 
-    const displaySecId = getDisplaySectionId(r) || r.section_id || '';
-    const displayAnuId = formatAnusuchiIdOnly(r.anusuchi_id) || r.anusuchi_id || '';
-    const displayTitle = getDisplaySectionTitle(r) || r.title_name || '';
-    const displayAnuTitle = formatAnusuchiTitleClean(r.anusuchi_title) || r.anusuchi_title || '';
-    const { fullSummary, compactWorkerSummary, definedTerms, defClauses } = pickPreferredSummaryText(
-      r,
-      cachedDafaMap,
-      canonicalIdx,
-      pdfOverviewByDocKey
-    );
-    const isLinking = isLinkingCompendiumFolder(r.folder_id || r.folder_name || r.pdf_path);
+      const rowKey = getCanonicalLegalRowKey(r);
+      const displaySecId = getDisplaySectionId(r) || r.section_id || '';
+      const displayAnuId = formatAnusuchiIdOnly(r.anusuchi_id) || r.anusuchi_id || '';
+      const displayTitle = getDisplaySectionTitle(r) || r.title_name || '';
+      const displayAnuTitle = formatAnusuchiTitleClean(r.anusuchi_title) || r.anusuchi_title || '';
+      const { fullSummary, compactWorkerSummary, definedTerms, defClauses } = pickPreferredSummaryText(
+        r,
+        cachedDafaMap,
+        canonicalIdx,
+        pdfOverviewByDocKey
+      );
+      const isLinking = isLinkingCompendiumFolder(r.folder_id || r.folder_name || r.pdf_path);
 
-    const normMeta = normalizeSearchText(
-      toAsciiDigits(
-        `${r.folder_name || ''} ${r.subfolder_name || ''} ${r.pdf_name || ''} ${displaySecId} ${displayAnuId} ${displayTitle} ${displayAnuTitle}`
-      )
-    );
-    const normSummary = normalizeSearchText(toAsciiDigits(fullSummary));
-    const definedTermsNorm = normalizeSearchText(toAsciiDigits(definedTerms.join(' | ')));
-    const isDefinitionSection =
-      /परिभाषा|अर्थ|स्पष्टीकरण/.test(displayTitle) || definedTerms.length >= 2;
-    const hasSelfContainedDef = /(?:सम्झनु\s*पर्दछ|सम्झनुपर्छ|जनाउँछ|बुझ्नुपर्छ)/.test(fullSummary);
+      const normMeta = normalizeSearchText(
+        toAsciiDigits(
+          `${r.folder_name || ''} ${r.subfolder_name || ''} ${r.pdf_name || ''} ${displaySecId} ${displayAnuId} ${displayTitle} ${displayAnuTitle}`
+        )
+      );
+      const normSummary = normalizeSearchText(toAsciiDigits(fullSummary));
+      const definedTermsNorm = normalizeSearchText(toAsciiDigits(definedTerms.join(' | ')));
+      const isDefinitionSection =
+        /परिभाषा|अर्थ|स्पष्टीकरण/.test(displayTitle) || definedTerms.length >= 2;
+      const hasSelfContainedDef = /(?:सम्झनु\s*पर्दछ|सम्झनुपर्छ|जनाउँछ|बुझ्नुपर्छ)/.test(fullSummary);
 
-    entries.push({
-      key: rowKey,
-      row: r,
-      isLinking,
-      folderName: r.folder_name || '',
-      subfolderName: r.subfolder_name || '',
-      pdfName: r.pdf_name || '',
-      idText: `${displaySecId} ${displayAnuId}`.trim(),
-      titleName: displayTitle,
-      anusuchiTitle: displayAnuTitle,
-      summaryText: fullSummary.slice(0, 320),
-      normMeta,
-      normSummary,
-      definedTermsNorm,
-      defClauses,
-      isDefinitionSection,
-      hasSelfContainedDef,
-    });
+      const entry: FuseRowEntry = {
+        key: rowKey,
+        row: r,
+        isLinking,
+        folderName: r.folder_name || '',
+        subfolderName: r.subfolder_name || '',
+        pdfName: r.pdf_name || '',
+        idText: `${displaySecId} ${displayAnuId}`.trim(),
+        titleName: displayTitle,
+        anusuchiTitle: displayAnuTitle,
+        summaryText: fullSummary.slice(0, 320),
+        normMeta,
+        normSummary,
+        definedTermsNorm,
+        defClauses,
+        isDefinitionSection,
+        hasSelfContainedDef,
+      };
 
-    // Deduplicate Folder 10/11/12 mirrors in the embedding matrix while keeping primary folders first
-    const lawKey = canonicalDedupDocKey(r.pdf_name || r.pdf_path) || canonicalPdfKey(r.pdf_path);
-    const secNorm = normalizeSectionLookupKey(displaySecId || displayAnuId || displayTitle.slice(0, 24));
-    const workerDedupKey = `${lawKey}__${secNorm}__${r.title_page || r.anusuchi_print_page || ''}`;
-
-    if (!isLinking || !seenCanonicalForWorker.has(workerDedupKey)) {
-      seenCanonicalForWorker.add(workerDedupKey);
+      const lawKey = canonicalDedupDocKey(r.pdf_name || r.pdf_path) || canonicalPdfKey(r.pdf_path);
+      const secNorm = normalizeSectionLookupKey(displaySecId || displayAnuId || displayTitle.slice(0, 24));
+      const workerDedupKey = `${lawKey}__${secNorm}__${r.title_page || r.anusuchi_print_page || ''}`;
       const compactDocName = (r.pdf_name || '').replace(/\.pdf$/gi, '').replace(/\([^)]*\)/g, '').trim();
       const idLabel = [displaySecId, displayAnuId].filter(Boolean).join(' ');
-      // Enriched searchText: Folder Name + Subfolder Name + PDF Name + ID + Title Name + अनुसूची Title + Defined Terms + Summary
       const searchText = [
         r.folder_name || '',
         r.subfolder_name || '',
@@ -427,10 +475,24 @@ function ensureIndexesBuilt(
         .filter(Boolean)
         .join(' | ');
 
-      workerItems.push({
-        id: rowKey,
-        searchText,
-      });
+      cachedRowMeta = {
+        entry,
+        workerDedupKey,
+        workerItem: { id: rowKey, searchText },
+      };
+      cachedRowEntryByRow.set(r, cachedRowMeta);
+    }
+
+    const { entry, workerItem, workerDedupKey } = cachedRowMeta;
+    if (!nextRowByKey.has(entry.key)) {
+      nextRowByKey.set(entry.key, r);
+      entryByKey.set(entry.key, entry);
+    }
+    entries.push(entry);
+
+    if (!skipWorkerHash && (!entry.isLinking || !seenCanonicalForWorker.has(workerDedupKey))) {
+      seenCanonicalForWorker.add(workerDedupKey);
+      workerItems.push(workerItem);
     }
   }
 
@@ -452,25 +514,35 @@ function ensureIndexesBuilt(
     ],
   });
 
-  const contentHash = computeDatasetContentHash(workerItems);
-  const nextDatasetKey = `minilm_q4_v4_${contentHash}_n${workerItems.length}`;
-  lastFuseRowsRef = rows;
-  lastFuseDafaSize = dafaSize;
-  lastFusePdfSummarySize = pdfSummarySize;
-  cachedFuseInstance = fuse;
-  cachedEntries = entries;
-  cachedRowByKey = nextRowByKey;
-  cachedWorkerItems = workerItems;
-  cachedDatasetKey = nextDatasetKey;
+  const nextDatasetKey =
+    !skipWorkerHash && workerItems.length > 0
+      ? `minilm_q4_v5_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
+      : '';
 
-  return {
+  if (!skipWorkerHash && nextDatasetKey) {
+    lastFuseDafaSize = dafaSize;
+    cachedWorkerItems = workerItems;
+    cachedDatasetKey = nextDatasetKey;
+  }
+
+  const bundle: CachedSemanticBundle = {
     fuse,
     entries,
+    entryByKey,
     rowByKey: nextRowByKey,
     workerItems,
     datasetKey: nextDatasetKey,
     dafaSize,
   };
+
+  scopedBundleByRef.set(rows, { sig, bundle });
+  scopedBundleLru.set(sig, bundle);
+  if (scopedBundleLru.size > MAX_SCOPED_INDEX_CACHE) {
+    const oldestKey = scopedBundleLru.keys().next().value;
+    if (oldestKey) scopedBundleLru.delete(oldestKey);
+  }
+
+  return bundle;
 }
 
 function postIndexItemsToWorker(worker: Worker, datasetKey: string, items: WorkerLegalItem[]): void {
@@ -507,6 +579,13 @@ function getOrCreateWorker(): Worker | null {
 
       if (msg.type === 'PRELOAD_COMPLETE') {
         workerPreloadDone = true;
+        if (pendingSyncSnapshot && pendingSyncSnapshot.rows.length > 0) {
+          ensureIndexesBuilt(
+            pendingSyncSnapshot.rows,
+            pendingSyncSnapshot.cachedDafaMap,
+            pendingSyncSnapshot.cachedPdfSummaries
+          );
+        }
         if (cachedWorkerItems.length > 0 && cachedDatasetKey && workerIndexedDatasetKey !== cachedDatasetKey) {
           if (lastFuseDafaSize > 0) {
             postIndexItemsToWorker(worker, cachedDatasetKey, cachedWorkerItems);
@@ -544,6 +623,11 @@ function getOrCreateWorker(): Worker | null {
         workerIndexedDatasetKey = msg.datasetKey;
         if (workerPostingDatasetKey === msg.datasetKey) {
           workerPostingDatasetKey = '';
+        }
+        // Free ~10-15MB of worker payload strings once the worker owns or restores vectors
+        cachedWorkerItems = [];
+        for (const b of scopedBundleLru.values()) {
+          if (b.workerItems.length > 0) b.workerItems = [];
         }
         emitStatus('ready');
         resolveIndexingWaiters(msg.datasetKey, true);
@@ -596,16 +680,24 @@ function getOrCreateWorker(): Worker | null {
 
 export function shouldDeferAiPreloadOnConnection(): boolean {
   if (typeof navigator === 'undefined') return false;
+  // Defer automatic 65MB ONNX download + WASM indexing on mobile viewports so initial browsing & PDFs stay instant
+  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    return true;
+  }
   const nav = navigator as Navigator & {
     connection?: { saveData?: boolean; effectiveType?: string };
     mozConnection?: { saveData?: boolean; effectiveType?: string };
     webkitConnection?: { saveData?: boolean; effectiveType?: string };
+    hardwareConcurrency?: number;
   };
+  if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0 && nav.hardwareConcurrency <= 4) {
+    return true;
+  }
   const conn = nav.connection || nav.mozConnection || nav.webkitConnection;
   if (!conn) return false;
   if (conn.saveData === true) return true;
   const eff = String(conn.effectiveType || '').toLowerCase();
-  return eff === 'slow-2g' || eff === '2g';
+  return eff === 'slow-2g' || eff === '2g' || eff === '3g';
 }
 
 export function triggerAiPreloadNow(force: boolean = false): void {
@@ -623,11 +715,11 @@ export function triggerAiPreloadNow(force: boolean = false): void {
 }
 
 /**
- * Triggers the silent background AI brain PRELOAD 1 second after initial page load
- * on Wi-Fi / 4G / 5G with zero popups or UI blocking. Only defers on Save-Data or 2G
- * until the user taps the mic button.
+ * Triggers the silent background AI brain PRELOAD only after initial page & PDFs settle
+ * on fast desktop broadband, while deferring automatically on mobile/low-core/3G/Save-Data
+ * until the user taps the AI / mic button.
  */
-export function scheduleSilentAiPreload(delayMs = 1000): () => void {
+export function scheduleSilentAiPreload(delayMs = 8000): () => void {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') {
     return () => {};
   }
@@ -639,8 +731,13 @@ export function scheduleSilentAiPreload(delayMs = 1000): () => void {
   }
   preloadTimerId = window.setTimeout(() => {
     preloadTimerId = null;
-    triggerAiPreloadNow(false);
-  }, Math.max(200, delayMs));
+    const idleCb = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof idleCb === 'function') {
+      idleCb(() => triggerAiPreloadNow(false), { timeout: 3000 });
+    } else {
+      triggerAiPreloadNow(false);
+    }
+  }, Math.max(1000, delayMs));
 
   return () => {
     if (preloadTimerId !== null) {
@@ -652,7 +749,7 @@ export function scheduleSilentAiPreload(delayMs = 1000): () => void {
 
 /**
  * Keeps the Web Worker semantic index synced with the loaded dataset + offline summaries
- * once the background model preload has finished cleanly.
+ * once the background model preload has finished cleanly (avoids synchronous Fuse/hash work on startup).
  */
 export function syncRowsWithSemanticBrain(
   rows: LegalRow[],
@@ -661,12 +758,35 @@ export function syncRowsWithSemanticBrain(
 ): void {
   if (!rows || rows.length === 0) return;
   fullDatasetRowCount = Math.max(fullDatasetRowCount, rows.length);
+  pendingSyncSnapshot = { rows, cachedDafaMap, cachedPdfSummaries };
+
+  // Pre-warm BM25 index silently during browser idle so even the very first search/voice tap executes in ms
+  if (typeof window !== 'undefined') {
+    if (bm25WarmupTimerId !== null) window.clearTimeout(bm25WarmupTimerId);
+    bm25WarmupTimerId = window.setTimeout(() => {
+      bm25WarmupTimerId = null;
+      const runWarmup = () => {
+        const snap = pendingSyncSnapshot;
+        if (snap && snap.rows.length > 0) {
+          getCachedNepaliBm25Index(snap.rows, snap.cachedDafaMap, snap.cachedPdfSummaries);
+        }
+      };
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(runWarmup, { timeout: 2500 });
+      } else {
+        runWarmup();
+      }
+    }, 1500);
+  }
+
+  if (!workerPreloadDone || !workerInstance) return;
+
   const { workerItems, datasetKey, dafaSize } = ensureIndexesBuilt(
     rows,
     cachedDafaMap,
     cachedPdfSummaries
   );
-  if (!workerPreloadDone || !workerInstance) return;
   if (workerIndexedDatasetKey === datasetKey) return;
 
   if (dafaSize > 0) {
@@ -691,15 +811,17 @@ export function syncRowsWithSemanticBrain(
 async function runWorkerSemanticSearch(
   query: string,
   topK = 8,
-  timeoutMs = 1800
+  timeoutMs = 550
 ): Promise<Array<{ id: string; score: number }>> {
-  if (typeof window === 'undefined' || !workerInstance || !workerPreloadDone) {
-    return [];
-  }
-  if (workerPostingDatasetKey) {
-    await waitForActiveIndexing(workerPostingDatasetKey, 4500);
-  }
-  if (!workerInstance) {
+  // Never block live queries waiting up to 4.5s for background ONNX indexing!
+  // Only query the worker vector matrix once indexing for the dataset has completed (or loaded from IDB).
+  if (
+    typeof window === 'undefined' ||
+    !workerInstance ||
+    !workerPreloadDone ||
+    !workerIndexedDatasetKey ||
+    workerPostingDatasetKey
+  ) {
     return [];
   }
   const reqId = `sem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -903,7 +1025,10 @@ export async function querySemanticBrainHybrid(
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>,
   topK = 5,
   cachedPdfSummaries?: StoredPdfSummaryRecord[],
-  analyzedIntentOverride?: AnalyzedLegalQuery
+  analyzedIntentOverride?: AnalyzedLegalQuery,
+  options?: {
+    precomputedBm25Hits?: NepaliBm25ScoredHit[];
+  }
 ): Promise<HybridSemanticResult> {
   const clean = (query || '').trim();
   if (!clean || !rows || rows.length === 0) {
@@ -913,25 +1038,23 @@ export async function querySemanticBrainHybrid(
   const analyzed = analyzedIntentOverride || analyzeLegalQueryIntent(clean);
   const semanticQuery = analyzed.transliteratedQuery || clean;
 
-  const { fuse, entries, rowByKey, workerItems, datasetKey, dafaSize } = ensureIndexesBuilt(
-    rows,
-    cachedDafaMap,
-    cachedPdfSummaries
-  );
-
-  const entryByKey = new Map<string, FuseRowEntry>();
-  for (const e of entries) {
-    if (!entryByKey.has(e.key)) entryByKey.set(e.key, e);
-  }
-
   const isScopedSubset =
     fullDatasetRowCount > 0 && rows.length < Math.floor(fullDatasetRowCount * 0.85);
+
+  const { fuse, entries, entryByKey, rowByKey, workerItems, datasetKey, dafaSize } =
+    ensureIndexesBuilt(
+      rows,
+      cachedDafaMap,
+      cachedPdfSummaries,
+      isScopedSubset || !workerPreloadDone
+    );
 
   // Kick off background indexing silently ONLY for the full dataset (never overwrite full worker vectors with a folder slice!)
   if (
     !isScopedSubset &&
     workerPreloadDone &&
     workerInstance &&
+    datasetKey &&
     workerIndexedDatasetKey !== datasetKey &&
     workerPostingDatasetKey !== datasetKey &&
     (dafaSize > 0 || deferredIndexTimerId === null)
@@ -984,12 +1107,16 @@ export async function querySemanticBrainHybrid(
   >();
 
   // 1A-BM25. Morphological Stemmer + BM25 IDF + 3x Structural Heading + Intent Ranker (<4ms instant)
-  const bm25Index = getCachedNepaliBm25Index(rows, cachedDafaMap, cachedPdfSummaries);
-  const bm25Intent = detectNepaliLegalIntent(clean);
-  const bm25Hits = scoreNepaliBm25Query(bm25Index, clean, {
-    topK: Math.max(24, topK * 4),
-    intentAnalysis: bm25Intent,
-  });
+  const bm25Hits =
+    options?.precomputedBm25Hits ??
+    scoreNepaliBm25Query(
+      getCachedNepaliBm25Index(rows, cachedDafaMap, cachedPdfSummaries),
+      clean,
+      {
+        topK: Math.max(24, topK * 4),
+        intentAnalysis: detectNepaliLegalIntent(clean),
+      }
+    );
   let totalFuseHits = bm25Hits.length;
 
   for (const bHit of bm25Hits) {
@@ -1008,6 +1135,8 @@ export async function querySemanticBrainHybrid(
   let fastCount = 0;
   if (termMatchers.length > 0) {
     const fastTop: Array<{ entry: FuseRowEntry; score: number; matched: number }> = [];
+    let minFastIdx = 0;
+    let minFastScore = -Infinity;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       let matchedContent = 0;
@@ -1058,14 +1187,33 @@ export async function querySemanticBrainHybrid(
       const scanScore = Math.max(0, baseScan + intentDelta);
       if (scanScore >= 0.24) {
         totalFuseHits += 1;
-        if (fastTop.length < 30 || scanScore > fastTop[fastTop.length - 1].score) {
+        if (fastTop.length < 30) {
           fastTop.push({ entry: e, score: scanScore, matched: matchedDistinct });
-          fastTop.sort((a, b) => b.score - a.score);
-          if (fastTop.length > 30) fastTop.length = 30;
+          if (fastTop.length === 30) {
+            minFastIdx = 0;
+            minFastScore = fastTop[0].score;
+            for (let k = 1; k < fastTop.length; k++) {
+              if (fastTop[k].score < minFastScore) {
+                minFastScore = fastTop[k].score;
+                minFastIdx = k;
+              }
+            }
+          }
+        } else if (scanScore > minFastScore) {
+          fastTop[minFastIdx] = { entry: e, score: scanScore, matched: matchedDistinct };
+          minFastIdx = 0;
+          minFastScore = fastTop[0].score;
+          for (let k = 1; k < fastTop.length; k++) {
+            if (fastTop[k].score < minFastScore) {
+              minFastScore = fastTop[k].score;
+              minFastIdx = k;
+            }
+          }
         }
       }
     }
 
+    fastTop.sort((a, b) => b.score - a.score);
     topFastScore = fastTop[0]?.score ?? 0;
     fastCount = fastTop.length;
     for (const item of fastTop) {

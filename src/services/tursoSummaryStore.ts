@@ -775,9 +775,8 @@ function hydrateAllShardsSilentlyInIdle(
 
   idleHydrationActive = true;
   const collected: StoredDafaSummaryRecord[] = [...initialDafas];
-  const BATCH_SIZE = 8;
+  const BATCH_SIZE = 12;
   let cursor = 0;
-  let batchNum = 0;
 
   const processNextBatch = () => {
     if (cursor >= remaining.length) {
@@ -785,6 +784,15 @@ function hydrateAllShardsSilentlyInIdle(
       const mergedFinal = smartMergeDafaRecords([], collected);
       const snapshotIso = manifest.updatedAt || computeMaxUpdatedIso(pdfSummaries, mergedFinal, pdfMetadata);
       const signature = `manifest:${manifest.contentHash}|d:${mergedFinal.length}|p:${pdfSummaries.length}`;
+      try {
+        window.dispatchEvent(
+          new CustomEvent('nepal_legal_shards_hydrated_v1', {
+            detail: { pdfSummaries, dafaSummaries: mergedFinal, pdfMetadata },
+          })
+        );
+      } catch {
+        // ignore dispatch error
+      }
       void persistBundleToIdb({
         pdfSummaries,
         dafaSummaries: mergedFinal,
@@ -793,48 +801,25 @@ function hydrateAllShardsSilentlyInIdle(
         lastDeltaCheckAt: 0,
         snapshotSignature: signature,
         lastStaticCheckAt: Date.now(),
-      }).then(() => {
-        try {
-          window.dispatchEvent(
-            new CustomEvent('nepal_legal_shards_hydrated_v1', {
-              detail: { pdfSummaries, dafaSummaries: mergedFinal, pdfMetadata },
-            })
-          );
-        } catch {
-          // ignore dispatch error
-        }
-      });
+      }).catch(() => null);
       return;
     }
 
     const batch = remaining.slice(cursor, cursor + BATCH_SIZE);
     cursor += BATCH_SIZE;
-    batchNum += 1;
     void Promise.all(batch.map(entry => fetchSingleSummaryShard(entry, manifest.contentHash)))
       .then(results => {
         for (const items of results) {
           if (items.length > 0) collected.push(...items);
         }
-        // Broadcast progressive update every 2 batches so search & AI Brain hydrate full legal provisions quickly
-        if (batchNum % 2 === 0 && cursor < remaining.length) {
-          try {
-            window.dispatchEvent(
-              new CustomEvent('nepal_legal_shards_hydrated_v1', {
-                detail: { pdfSummaries, dafaSummaries: [...collected], pdfMetadata },
-              })
-            );
-          } catch {
-            // ignore
-          }
-        }
-        scheduleIdleTask(processNextBatch, 180);
+        scheduleIdleTask(processNextBatch, 45);
       })
       .catch(() => {
-        scheduleIdleTask(processNextBatch, 400);
+        scheduleIdleTask(processNextBatch, 200);
       });
   };
 
-  scheduleIdleTask(processNextBatch, 120);
+  scheduleIdleTask(processNextBatch, 60);
 }
 
 async function probeStaticSnapshotSignature(): Promise<string | null> {
