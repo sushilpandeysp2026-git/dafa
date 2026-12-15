@@ -13,6 +13,30 @@ import {
   upsertSearchLearningRuleToTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
 } from '../src/services/tursoGitHubStore.js';
+import { resolveGitHubToken } from '../src/services/githubAuthHelper.js';
+import {
+  dismissGitHubDiffAlert,
+  importOfficialPdfToRepo,
+  listServerStagingQueue,
+  modifyRepoPdf,
+  readApprovedUploadsManifest,
+  readRepoLiveState,
+  removeRepoPdf,
+  resolveStagedPdfPath,
+  resolveStagedScreenshotBuffer,
+  resolveStagedScreenshotPath,
+  reviewPdfSubmissionOnServer,
+  saveActiveGitHubRepoConfig,
+  saveCustomLegalRowsForPdf,
+  scanGitHubRepoPdfDiffs,
+  stageUserUploadedPdf,
+  syncGitHubPdfToPortal,
+  verifyBearerFirebaseUser,
+} from '../src/services/pdfSubmissionServer.js';
+import {
+  checkOfficialNepalLegalSources,
+  markOfficialSourcesSeen,
+} from '../src/services/officialSourcesMonitor.js';
 
 function readJsonSafe(filePath: string): any | null {
   try {
@@ -40,9 +64,528 @@ function stripQuotes(v: unknown): string {
   return s;
 }
 
+async function readJsonBodySafe(req: any, maxBytes = 12 * 1024 * 1024): Promise<Record<string, any>> {
+  if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return req.body as Record<string, any>;
+  }
+  if (typeof req?.body === 'string' && req.body.trim()) {
+    return JSON.parse(req.body);
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new Error('Request payload too large');
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+function resolveSubRoute(req: any): { group: string; actionPath: string } {
+  const rawRoute = req?.query?.__route;
+  const rawAction = req?.query?.__action;
+  if (typeof rawRoute === 'string' && rawRoute) {
+    const actionPath = Array.isArray(rawAction)
+      ? rawAction.map(s => String(s || '')).filter(Boolean).join('/')
+      : String(rawAction || '').replace(/^\/+|\/+$/g, '');
+    return { group: rawRoute.trim(), actionPath };
+  }
+  const rawUrl = String(req?.url || '').split('?')[0];
+  const m = rawUrl.match(/^\/api\/(repo-pdfs|pdf-submissions|official-sources)\/(.+)$/);
+  if (m) {
+    return { group: m[1], actionPath: m[2].replace(/^\/+|\/+$/g, '') };
+  }
+  return { group: '', actionPath: '' };
+}
+
+function resolveAuthHttpStatus(msg: string, fallback = 400): number {
+  if (
+    msg.includes('Sign-In') ||
+    msg.includes('टोकन') ||
+    msg.includes('प्रमाणीकरण') ||
+    msg.includes('प्रमाणित')
+  ) {
+    return 401;
+  }
+  return fallback;
+}
+
+async function handleSubRoute(
+  req: any,
+  res: any,
+  method: string,
+  group: string,
+  actionPath: string
+): Promise<boolean> {
+  const authHeader = req?.headers?.authorization || req?.headers?.Authorization;
+  const authStr = typeof authHeader === 'string' ? authHeader : undefined;
+
+  if (group === 'repo-pdfs') {
+    if (method === 'GET' && actionPath === 'state') {
+      try {
+        const state = await readRepoLiveState();
+        const gh = resolveGitHubToken();
+        res.status(200).json({
+          success: true,
+          ...state,
+          githubAuth: {
+            hasToken: Boolean(gh.token),
+            sourceVar: gh.sourceVar,
+            tokenType: gh.tokenType,
+          },
+        });
+      } catch (e: any) {
+        res.status(200).json({
+          success: true,
+          approvedUploads: [],
+          removedPaths: [],
+          customRows: [],
+          err: e?.message,
+        });
+      }
+      return true;
+    }
+
+    if (method === 'GET' && actionPath === 'scan-github') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'GitHub रिपो स्क्यान गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const result = await scanGitHubRepoPdfDiffs();
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'GitHub रिपो स्क्यान असफल भयो।';
+        res.status(resolveAuthHttpStatus(msg, 500)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'github-config') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'GitHub रिपो सेटिङ परिवर्तन गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const saved = await saveActiveGitHubRepoConfig({
+          reviewer,
+          repo: String(body?.repo || ''),
+          branch: body?.branch ? String(body.branch) : 'main',
+        });
+        const scanResult = await scanGitHubRepoPdfDiffs();
+        res.status(200).json({
+          success: true,
+          messageNe: saved.messageNe,
+          ...scanResult,
+        });
+      } catch (err: any) {
+        const msg = err?.message || 'GitHub रिपो सेटिङ सेभ गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'sync-github') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'GitHub PDF सिंक गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const { items, githubPath, sha, size, folderId, folderName, subfolderName, pdfName } = body || {};
+        if (Array.isArray(items) && items.length > 0) {
+          const results = [];
+          for (const it of items) {
+            const r = await syncGitHubPdfToPortal({
+              reviewer,
+              githubPath: String(it.path || it.githubPath || ''),
+              sha: String(it.sha || ''),
+              size: Number(it.size || 0),
+              folderId: it.folderId ? String(it.folderId) : undefined,
+              folderName: it.folderName ? String(it.folderName) : undefined,
+              subfolderName: it.subfolderName !== undefined ? String(it.subfolderName) : undefined,
+              pdfName: it.filename || it.pdfName ? String(it.filename || it.pdfName) : undefined,
+            });
+            results.push(r.approvedEntry);
+          }
+          res.status(200).json({
+            success: true,
+            approvedEntries: results,
+            messageNe: `${results.length} वटा GitHub PDF सफलतापूर्वक पोर्टलमा जोडिए!`,
+          });
+          return true;
+        }
+        const result = await syncGitHubPdfToPortal({
+          reviewer,
+          githubPath: String(githubPath || ''),
+          sha: String(sha || ''),
+          size: Number(size || 0),
+          folderId: folderId ? String(folderId) : undefined,
+          folderName: folderName ? String(folderName) : undefined,
+          subfolderName: subfolderName !== undefined ? String(subfolderName) : undefined,
+          pdfName: pdfName ? String(pdfName) : undefined,
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'GitHub PDF सिंक गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'dismiss-github-diff') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'GitHub अलर्ट बन्द गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const result = await dismissGitHubDiffAlert({
+          reviewer,
+          githubPath: String(body?.githubPath || ''),
+          sha: body?.sha ? String(body.sha) : undefined,
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'GitHub अलर्ट बन्द गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'modify') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'PDF परिमार्जन गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const result = await modifyRepoPdf({
+          reviewer,
+          currentPath: String(body?.currentPath || ''),
+          folderId: String(body?.folderId || ''),
+          folderName: String(body?.folderName || ''),
+          subfolderName: body?.subfolderName ? String(body.subfolderName) : '',
+          pdfName: String(body?.pdfName || ''),
+          submissionType: body?.submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+          amendmentLabel: body?.amendmentLabel ? String(body.amendmentLabel) : undefined,
+          issueDateBs: body?.issueDateBs ? String(body.issueDateBs) : undefined,
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'PDF परिमार्जन गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'remove') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'PDF हटाउने अधिकार स्थायी Owner लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const result = await removeRepoPdf({
+          reviewer,
+          pdfPath: String(body?.pdfPath || ''),
+          sha: body?.sha ? String(body.sha) : undefined,
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'PDF हटाउन सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'save-rows') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: '१०-स्तम्भ डेटा सेभ गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req, 15 * 1024 * 1024);
+        const result = await saveCustomLegalRowsForPdf({
+          reviewer,
+          pdfPath: String(body?.pdfPath || ''),
+          pdfName: String(body?.pdfName || ''),
+          folderId: String(body?.folderId || ''),
+          folderName: String(body?.folderName || ''),
+          subfolderName: body?.subfolderName ? String(body.subfolderName) : '',
+          mode: body?.mode === 'append' ? 'append' : 'replace',
+          rawRows: Array.isArray(body?.rows) ? body.rows : [],
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || '१०-स्तम्भ डेटा सेभ गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    res.status(404).json({ success: false, error: `अमान्य repo-pdfs रूट: ${actionPath}` });
+    return true;
+  }
+
+  if (group === 'pdf-submissions') {
+    if (method === 'GET' && actionPath === 'approved') {
+      try {
+        const items = await readApprovedUploadsManifest();
+        res.status(200).json({ success: true, items });
+      } catch {
+        res.status(200).json({ success: true, items: [] });
+      }
+      return true;
+    }
+
+    if (method === 'GET' && actionPath === 'pending-queue') {
+      try {
+        const user = await verifyBearerFirebaseUser(authStr);
+        const all = await listServerStagingQueue();
+        const visible = user.isAdminOrOwner
+          ? all
+          : all.filter(item => item.submittedByUid === user.uid || item.status === 'approved');
+        res.status(200).json({ success: true, items: visible });
+      } catch (err: any) {
+        res.status(401).json({
+          success: false,
+          error: err?.message || 'पहुँच अस्वीकृत गरियो।',
+        });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'upload') {
+      try {
+        const user = await verifyBearerFirebaseUser(authStr);
+        const body = await readJsonBodySafe(req, 38 * 1024 * 1024);
+        const { record } = await stageUserUploadedPdf({
+          user,
+          folderId: String(body?.folderId || ''),
+          folderName: String(body?.folderName || ''),
+          subfolderName: body?.subfolderName ? String(body.subfolderName) : '',
+          pdfName: String(body?.pdfName || ''),
+          submissionType: body?.submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+          base64Pdf: String(body?.base64Pdf || ''),
+          headingScreenshotBase64: String(body?.headingScreenshotBase64 || ''),
+        });
+        res.status(200).json({ success: true, record });
+      } catch (err: any) {
+        const msg = err?.message || 'PDF अपलोड गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'review') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'स्वीकृत वा अस्वीकृत गर्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const result = await reviewPdfSubmissionOnServer({
+          reviewer,
+          submissionId: String(body?.submissionId || ''),
+          stagingId: String(body?.stagingId || ''),
+          action: body?.action === 'reject' ? 'reject' : 'approve',
+          submissionType: body?.submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+          folderId: String(body?.folderId || ''),
+          folderName: String(body?.folderName || ''),
+          subfolderName: body?.subfolderName ? String(body.subfolderName) : '',
+          pdfName: String(body?.pdfName || ''),
+          reviewNote: body?.reviewNote ? String(body.reviewNote) : '',
+          fallbackRecord: body?.fallbackRecord,
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'समीक्षा पूरा गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'GET' && actionPath.startsWith('screenshot/')) {
+      try {
+        const user = await verifyBearerFirebaseUser(authStr);
+        const stagingId = decodeURIComponent(actionPath.slice('screenshot/'.length)).trim();
+        const all = await listServerStagingQueue();
+        const queueItem = all.find(r => r.stagingId === stagingId);
+        if (!user.isAdminOrOwner && queueItem?.submittedByUid !== user.uid) {
+          res.status(403).json({ success: false, error: 'यो स्क्रिनशट हेर्ने अनुमति छैन।' });
+          return true;
+        }
+        const shot = await resolveStagedScreenshotBuffer(stagingId);
+        res.setHeader('Content-Type', shot.mime);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        if (shot.buffer) {
+          res.status(200).send(shot.buffer);
+          return true;
+        }
+        const filePath = shot.filePath || resolveStagedScreenshotPath(stagingId).filePath;
+        res.status(200).send(fs.readFileSync(filePath));
+      } catch (err: any) {
+        res.status(404).json({
+          success: false,
+          error: err?.message || 'हेडिङ स्क्रिनशट फेला परेन।',
+        });
+      }
+      return true;
+    }
+
+    if (method === 'GET' && actionPath.startsWith('staging-file/')) {
+      try {
+        const user = await verifyBearerFirebaseUser(authStr);
+        const stagingId = decodeURIComponent(actionPath.slice('staging-file/'.length)).trim();
+        const all = await listServerStagingQueue();
+        const queueItem = all.find(r => r.stagingId === stagingId);
+        if (!user.isAdminOrOwner && queueItem?.submittedByUid !== user.uid) {
+          res.status(403).json({ success: false, error: 'यो फाइल हेर्ने अनुमति छैन।' });
+          return true;
+        }
+        const filePath = resolveStagedPdfPath(stagingId);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.status(200).send(fs.readFileSync(filePath));
+      } catch (err: any) {
+        res.status(404).json({
+          success: false,
+          error: err?.message || 'PDF फाइल फेला परेन।',
+        });
+      }
+      return true;
+    }
+
+    res.status(404).json({ success: false, error: `अमान्य pdf-submissions रूट: ${actionPath}` });
+    return true;
+  }
+
+  if (group === 'official-sources') {
+    if (method === 'GET' && actionPath === 'check-new-pdfs') {
+      try {
+        const user = await verifyBearerFirebaseUser(authStr);
+        if (!user.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'आधिकारिक स्रोत जाँच गर्ने अनुमति Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const result = await checkOfficialNepalLegalSources();
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'आधिकारिक स्रोत जाँच गर्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 500)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'mark-seen') {
+      try {
+        const user = await verifyBearerFirebaseUser(authStr);
+        if (!user.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'यो कार्य गर्ने अनुमति Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const urls = Array.isArray(body?.urls)
+          ? body.urls.map((u: unknown) => String(u || ''))
+          : undefined;
+        const out = await markOfficialSourcesSeen(urls);
+        res.status(200).json({ success: true, ...out });
+      } catch (err: any) {
+        const msg = err?.message || 'चिन्ह लगाउन सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    if (method === 'POST' && actionPath === 'import-to-repo') {
+      try {
+        const reviewer = await verifyBearerFirebaseUser(authStr);
+        if (!reviewer.isAdminOrOwner) {
+          res.status(403).json({
+            success: false,
+            error: 'आधिकारिक PDF रिपोमा तान्ने अधिकार Owner वा Admin लाई मात्र छ।',
+          });
+          return true;
+        }
+        const body = await readJsonBodySafe(req);
+        const result = await importOfficialPdfToRepo({
+          reviewer,
+          sourceUrl: String(body?.sourceUrl || ''),
+          folderId: String(body?.folderId || ''),
+          folderName: String(body?.folderName || ''),
+          subfolderName: body?.subfolderName ? String(body.subfolderName) : '',
+          pdfName: String(body?.pdfName || ''),
+          submissionType: body?.submissionType === 'new_version' ? 'new_version' : 'new_pdf',
+        });
+        res.status(200).json({ success: true, ...result });
+      } catch (err: any) {
+        const msg = err?.message || 'आधिकारिक PDF रिपोमा तान्न सकिएन।';
+        res.status(resolveAuthHttpStatus(msg, 400)).json({ success: false, error: msg });
+      }
+      return true;
+    }
+
+    res.status(404).json({ success: false, error: `अमान्य official-sources रूट: ${actionPath}` });
+    return true;
+  }
+
+  return false;
+}
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Cache-Control', 'no-store');
   const method = String(req?.method || 'GET').toUpperCase();
+
+  const { group, actionPath } = resolveSubRoute(req);
+  if (group) {
+    const handled = await handleSubRoute(req, res, method, group, actionPath);
+    if (handled) return;
+  }
 
   // Public shared active learning rules read (safe, non-PII)
   if (method === 'GET' && String(req?.query?.mode || '').trim() === 'qa-rules') {
@@ -100,7 +643,7 @@ export default async function handler(req: any, res: any) {
 
   // POST endpoints for logging search quality, user feedback, and Admin learning rule CRUD
   if (method === 'POST') {
-    const body = (req?.body && typeof req.body === 'object' ? req.body : {}) as Record<string, any>;
+    const body = await readJsonBodySafe(req);
     const action = String(body.action || '').trim();
 
     if (action === 'log-qa' || action === 'submit-feedback') {

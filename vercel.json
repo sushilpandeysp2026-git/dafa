@@ -2,10 +2,24 @@
   "regions": ["sin1"],
   "functions": {
     "api/**/*.ts": {
-      "includeFiles": "firebase-applet-config.json",
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,src/data/all_rows.json}",
       "maxDuration": 60
     }
   },
+  "rewrites": [
+    {
+      "source": "/api/repo-pdfs/:action*",
+      "destination": "/api/sync-parity?__route=repo-pdfs&__action=:action*"
+    },
+    {
+      "source": "/api/pdf-submissions/:action*",
+      "destination": "/api/sync-parity?__route=pdf-submissions&__action=:action*"
+    },
+    {
+      "source": "/api/official-sources/:action*",
+      "destination": "/api/sync-parity?__route=official-sources&__action=:action*"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

@@ -10,7 +10,7 @@ import {
 import {
   dehydrateSabdakoshEntryForStorage,
   hydrateSabdakoshEntries,
-} from '../utils/sabdakoshSearch.js';
+} from '../utils/sabdakoshStorage.js';
 import type {
   ApprovedRepoDocumentEntry,
   DafaSummaryItem,
