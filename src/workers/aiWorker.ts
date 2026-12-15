@@ -5,11 +5,9 @@ import { pipeline, env } from '@huggingface/transformers';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 if (env.backends?.onnx?.wasm) {
-  // Use 1 WASM thread unless crossOriginIsolated is enabled (prevents SharedArrayBuffer failures on Vercel/iframes)
-  const isolated = typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated;
-  if (!isolated) {
-    env.backends.onnx.wasm.numThreads = 1;
-  }
+  // Strictly throttle WASM worker to 1 thread and disable proxy worker so low- and mid-range phones never freeze
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.proxy = false;
 }
 
 const MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
@@ -262,7 +260,7 @@ async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
   if (myToken !== currentIndexingToken) return;
 
   const total = items.length;
-  const BATCH_SIZE = 16;
+  const BATCH_SIZE = 25;
   const nextIds: string[] = [];
   let matrix: Float32Array | null = null;
   let dim = 0;
@@ -305,7 +303,7 @@ async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
       postOut({ type: 'INDEX_PROGRESS', indexed: nextIds.length, total });
     }
 
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 40));
   }
 
   if (myToken !== currentIndexingToken || !matrix || dim <= 0) return;

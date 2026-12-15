@@ -54,10 +54,8 @@ import {
   type BrowserSpeechSession,
 } from '../utils/localVoiceAssistant';
 import {
-  getSemanticBrainStatus,
-  subscribeSemanticBrainStatus,
+  scheduleSilentAiPreload,
   triggerAiPreloadNow,
-  type SemanticBrainStatus,
 } from '../utils/localSemanticBrain';
 import {
   clearStoredVoiceMemory,
@@ -76,6 +74,8 @@ export interface MatchedVoiceDocRef {
   page?: string;
   sectionSummaryLabel?: string;
   fullSpokenText?: string;
+  matchedRow?: LegalRow;
+  exactHighlightText?: string;
 }
 
 export interface VoiceActionPayload {
@@ -187,14 +187,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   onExecuteVoiceAction,
   getActiveContext,
 }) => {
-  const [semanticBrainStatus, setSemanticBrainStatus] = useState<SemanticBrainStatus>(
-    () => getSemanticBrainStatus()
-  );
-
-  useEffect(() => {
-    return subscribeSemanticBrainStatus(setSemanticBrainStatus);
-  }, []);
-
   const [voiceIndexDocs, setVoiceIndexDocs] = useState<DocumentSummary[]>([]);
 
   useEffect(() => {
@@ -297,6 +289,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   );
 
   useEffect(() => {
+    return scheduleSilentAiPreload(3500);
+  }, []);
+
+  useEffect(() => {
     if (hudVisible) {
       triggerAiPreloadNow(true);
     }
@@ -324,6 +320,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const lastReplyPdfNameRef = useRef<string>('');
   const lastReplySpeechTextRef = useRef<string>('');
   const lastMatchedDocsRef = useRef<MatchedVoiceDocRef[]>([]);
+  const lastMatchedRowRef = useRef<LegalRow | null>(null);
+  const lastSectionQueryRef = useRef<string>('');
   const recentCommandRef = useRef<{ text: string; ts: number }>({ text: '', ts: 0 });
   const [isTtsPreparing, setIsTtsPreparing] = useState<boolean>(false);
 
@@ -723,7 +721,13 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       const cmdStartedAt = Date.now();
       try {
         const baseCtx = getActiveContext ? getActiveContext(cleanTranscript) : {};
-        const ctx = { ...baseCtx, lastMatchedDocs: lastMatchedDocsRef.current };
+        const ctx = {
+          ...baseCtx,
+          lastMatchedDocs: lastMatchedDocsRef.current,
+          lastMatchedRow: lastMatchedRowRef.current,
+          lastSectionQuery: lastSectionQueryRef.current,
+          lastTranscript,
+        };
         const payload = await resolveLocalVoiceCommand({
           transcript: cleanTranscript,
           preferredLanguage: preferredLang,
@@ -743,6 +747,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         lastReplySpeechTextRef.current = replyToSpeak;
         const nextDocs = Array.isArray(payload.matchedDocs) ? payload.matchedDocs : [];
         lastMatchedDocsRef.current = nextDocs;
+        lastMatchedRowRef.current = payload.matchedRow || nextDocs[0]?.matchedRow || null;
+        lastSectionQueryRef.current =
+          payload.params?.sectionQuery || nextDocs[0]?.exactHighlightText || '';
         setLastMatchedDocs(nextDocs);
         setLastSearchScope(payload.searchScopeLabel || '');
         setLastPayloadMeta({
@@ -1171,29 +1178,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
           {/* 100% Local Browser AI + Speech Status Strip */}
           <div className="flex items-center justify-between gap-2 text-[10px] px-1">
-            <span
-              className={`inline-flex items-center gap-1 font-semibold truncate ${
-                semanticBrainStatus === 'ready'
-                  ? 'text-emerald-300'
-                  : semanticBrainStatus === 'preloading' || semanticBrainStatus === 'indexing'
-                  ? 'text-amber-300'
-                  : 'text-sky-300'
-              }`}
-            >
-              {semanticBrainStatus === 'preloading' || semanticBrainStatus === 'indexing' ? (
-                <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-3 h-3 shrink-0" />
-              )}
-              <span className="truncate">
-                {semanticBrainStatus === 'preloading'
-                  ? 'AI Brain डाउनलोड हुँदैछ...'
-                  : semanticBrainStatus === 'indexing'
-                  ? 'डेटा इन्डेक्स हुँदैछ...'
-                  : semanticBrainStatus === 'ready'
-                  ? 'AI Brain तयार छ (50ms)'
-                  : 'स्मार्ट BM25 स्थानीय खोज सक्रिय'}
-              </span>
+            <span className="inline-flex items-center gap-1 font-semibold truncate text-sky-300">
+              <CheckCircle2 className="w-3 h-3 shrink-0" />
+              <span className="truncate">१००% स्थानीय आवाज र स्मार्ट खोज</span>
             </span>
           </div>
 
@@ -1346,14 +1333,15 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
                             pdfPath: docItem.pdfPath,
                             page: docItem.page || '1',
                             sectionQuery:
+                              docItem.exactHighlightText ||
                               docItem.sectionSummaryLabel?.split(',')[0]?.trim() ||
-                              lastTranscript ||
                               '',
                             language: lastReplyLang,
                           },
                           matchedPdfPath: docItem.pdfPath,
                           matchedPdfName: docItem.pdfName,
                           matchedPage: docItem.page || '1',
+                          matchedRow: docItem.matchedRow,
                         });
                       }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-900/70 hover:bg-indigo-700/80 border border-indigo-400/40 text-[10px] text-indigo-100 font-semibold cursor-pointer text-left transition-colors"

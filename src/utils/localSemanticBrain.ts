@@ -249,6 +249,7 @@ let workerPreloadDone = false;
 let workerIndexedDatasetKey = '';
 let workerPostingDatasetKey = '';
 let preloadTimerId: number | null = null;
+let preloadIdleId: number | null = null;
 let preloadStarted = false;
 let deferredIndexTimerId: number | null = null;
 
@@ -719,7 +720,7 @@ export function triggerAiPreloadNow(force: boolean = false): void {
  * on fast desktop broadband, while deferring automatically on mobile/low-core/3G/Save-Data
  * until the user taps the AI / mic button.
  */
-export function scheduleSilentAiPreload(delayMs = 8000): () => void {
+export function scheduleSilentAiPreload(delayMs = 3500): () => void {
   if (typeof window === 'undefined' || typeof Worker === 'undefined') {
     return () => {};
   }
@@ -728,12 +729,21 @@ export function scheduleSilentAiPreload(delayMs = 8000): () => void {
   }
   if (preloadTimerId !== null) {
     window.clearTimeout(preloadTimerId);
+    preloadTimerId = null;
+  }
+  const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+  if (preloadIdleId !== null && typeof cic === 'function') {
+    cic(preloadIdleId);
+    preloadIdleId = null;
   }
   preloadTimerId = window.setTimeout(() => {
     preloadTimerId = null;
     const idleCb = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
     if (typeof idleCb === 'function') {
-      idleCb(() => triggerAiPreloadNow(false), { timeout: 3000 });
+      preloadIdleId = idleCb(() => {
+        preloadIdleId = null;
+        triggerAiPreloadNow(false);
+      }, { timeout: 3000 });
     } else {
       triggerAiPreloadNow(false);
     }
@@ -743,6 +753,10 @@ export function scheduleSilentAiPreload(delayMs = 8000): () => void {
     if (preloadTimerId !== null) {
       window.clearTimeout(preloadTimerId);
       preloadTimerId = null;
+    }
+    if (preloadIdleId !== null && typeof cic === 'function') {
+      cic(preloadIdleId);
+      preloadIdleId = null;
     }
   };
 }
@@ -1028,6 +1042,7 @@ export async function querySemanticBrainHybrid(
   analyzedIntentOverride?: AnalyzedLegalQuery,
   options?: {
     precomputedBm25Hits?: NepaliBm25ScoredHit[];
+    isScoped?: boolean;
   }
 ): Promise<HybridSemanticResult> {
   const clean = (query || '').trim();
@@ -1039,7 +1054,8 @@ export async function querySemanticBrainHybrid(
   const semanticQuery = analyzed.transliteratedQuery || clean;
 
   const isScopedSubset =
-    fullDatasetRowCount > 0 && rows.length < Math.floor(fullDatasetRowCount * 0.85);
+    Boolean(options?.isScoped) ||
+    (fullDatasetRowCount > 0 && rows.length < Math.floor(fullDatasetRowCount * 0.85));
 
   const { fuse, entries, entryByKey, rowByKey, workerItems, datasetKey, dafaSize } =
     ensureIndexesBuilt(
@@ -1274,8 +1290,8 @@ export async function querySemanticBrainHybrid(
     }
   }
 
-  // 2. Semantic cosine similarity search via Web Worker when ready (expand topK on scoped folder slices)
-  const workerTopK = isScopedSubset ? Math.max(64, topK * 10) : Math.max(12, topK * 2);
+  // 2. Semantic cosine similarity search via Web Worker when ready (expand topK on scoped folder/PDF slices)
+  const workerTopK = isScopedSubset ? Math.max(180, topK * 20) : Math.max(12, topK * 2);
   const semanticMatches = await runWorkerSemanticSearch(semanticQuery, workerTopK);
   const usedSemanticAi = semanticMatches.length > 0;
 
