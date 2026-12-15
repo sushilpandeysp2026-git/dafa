@@ -71,6 +71,9 @@ function formatSignInErrorMessage(
   if (code === 'auth/operation-not-supported-in-this-environment') {
     return 'यो ब्राउजर वा Iframe वातावरणमा Google Sign-In पपअप अवरुद्ध भयो। कृपया मुख्य ट्याबमा खोलेर वा पपअप अनुमति दिएर प्रयास गर्नुहोस्।';
   }
+  if (code === 'auth/missing-initial-state' || code === 'auth/no-auth-event') {
+    return 'मोबाइल ब्राउजरको थर्ड-पार्टी स्टोरेज प्रतिबन्धले Redirect लगइन अधुरो भयो। कृपया Chrome Settings मा Pop-ups र Third-party cookies अनुमति दिई पुनः Sign-In थिच्नुहोस्।';
+  }
   return `Google Sign-In असफल भयो${code ? ` (${code})` : ''}: ${err?.message || 'अज्ञात त्रुटि'}`;
 }
 

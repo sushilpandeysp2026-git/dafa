@@ -2908,24 +2908,132 @@ function rowToSabdakoshEntry(row: Record<string, any>): SabdakoshEntry {
 
 export async function readSabdakoshFromTurso(options?: {
   tursoOnly?: boolean;
+  metaOnly?: boolean;
+  limit?: number;
+  offset?: number;
 }): Promise<{
   tursoConfigured: boolean;
   source: 'turso' | 'github';
   totalEntries: number;
+  latestUpdatedAt?: string;
+  hasMore?: boolean;
+  nextOffset?: number | null;
   sourcePdfName?: string;
   sourcePdfPath?: string;
   entries: SabdakoshEntry[];
 }> {
+  const hasLimit = typeof options?.limit === 'number' && Number.isFinite(options.limit);
+  const hasOffset = typeof options?.offset === 'number' && Number.isFinite(options.offset);
+  const isPaginated = hasLimit || hasOffset;
+  const pageLimit = isPaginated
+    ? Math.min(5000, Math.max(100, Math.floor(Number(options?.limit) || 3500)))
+    : 0;
+  const pageOffset = isPaginated
+    ? Math.max(0, Math.floor(Number(options?.offset) || 0))
+    : 0;
+
+  if (options?.metaOnly) {
+    if (isTursoConfigured()) {
+      try {
+        const metaRs = await runTursoRead(client =>
+          client.execute(
+            `SELECT COUNT(*) AS cnt, MAX(updated_at) AS max_updated_at FROM sabdakosh_entries`
+          )
+        );
+        const totalEntries = Number((metaRs.rows[0] as any)?.cnt || 0);
+        const latestUpdatedAt = String((metaRs.rows[0] as any)?.max_updated_at || '');
+        if (totalEntries > 0 || options?.tursoOnly) {
+          return {
+            tursoConfigured: true,
+            source: 'turso',
+            totalEntries,
+            latestUpdatedAt,
+            hasMore: false,
+            nextOffset: null,
+            entries: [],
+          };
+        }
+      } catch (err) {
+        console.warn('[Turso sabdakosh metaOnly read failed]', err);
+        if (options?.tursoOnly) {
+          return {
+            tursoConfigured: true,
+            source: 'turso',
+            totalEntries: 0,
+            latestUpdatedAt: '',
+            hasMore: false,
+            nextOffset: null,
+            entries: [],
+          };
+        }
+      }
+    }
+    if (options?.tursoOnly) {
+      return {
+        tursoConfigured: false,
+        source: 'github',
+        totalEntries: 0,
+        latestUpdatedAt: '',
+        hasMore: false,
+        nextOffset: null,
+        entries: [],
+      };
+    }
+    const fallback = await readFallbackJsonFromGitHubOrLocal<SabdakoshDataset>('data/sabdakosh.json');
+    const fallbackEntries = Array.isArray(fallback?.entries) ? fallback.entries : [];
+    return {
+      tursoConfigured: isTursoConfigured(),
+      source: 'github',
+      totalEntries: fallbackEntries.length,
+      latestUpdatedAt: fallback?.updatedAt || '',
+      hasMore: false,
+      nextOffset: null,
+      entries: [],
+    };
+  }
+
   if (options?.tursoOnly) {
     if (!isTursoConfigured()) {
       return {
         tursoConfigured: false,
         source: 'github',
         totalEntries: 0,
+        hasMore: false,
+        nextOffset: null,
         entries: [],
       };
     }
     try {
+      if (isPaginated) {
+        const [countRs, rs] = await Promise.all([
+          runTursoRead(client =>
+            client.execute(`SELECT COUNT(*) AS cnt FROM sabdakosh_entries`)
+          ),
+          runTursoRead(client =>
+            client.execute({
+              sql: `SELECT * FROM sabdakosh_entries ORDER BY rowid ASC LIMIT ? OFFSET ?`,
+              args: [pageLimit, pageOffset],
+            })
+          ),
+        ]);
+        const totalEntries = Number((countRs.rows[0] as any)?.cnt || 0);
+        const tursoEntries = hydrateSabdakoshEntries(
+          rs.rows.map(r => rowToSabdakoshEntry(r as Record<string, any>))
+        );
+        const consumed = pageOffset + tursoEntries.length;
+        const hasMore = tursoEntries.length > 0 && consumed < totalEntries;
+        return {
+          tursoConfigured: true,
+          source: 'turso',
+          totalEntries,
+          hasMore,
+          nextOffset: hasMore ? consumed : null,
+          sourcePdfName: tursoEntries[0]?.pdfName,
+          sourcePdfPath: tursoEntries[0]?.pdfPath,
+          entries: tursoEntries,
+        };
+      }
+
       const rs = await runTursoRead(client =>
         client.execute(`SELECT * FROM sabdakosh_entries ORDER BY word ASC`)
       );
@@ -2936,6 +3044,8 @@ export async function readSabdakoshFromTurso(options?: {
         tursoConfigured: true,
         source: 'turso',
         totalEntries: tursoEntries.length,
+        hasMore: false,
+        nextOffset: null,
         sourcePdfName: tursoEntries[0]?.pdfName,
         sourcePdfPath: tursoEntries[0]?.pdfPath,
         entries: tursoEntries,
@@ -2946,8 +3056,46 @@ export async function readSabdakoshFromTurso(options?: {
         tursoConfigured: true,
         source: 'turso',
         totalEntries: 0,
+        hasMore: false,
+        nextOffset: null,
         entries: [],
       };
+    }
+  }
+
+  if (isPaginated && isTursoConfigured()) {
+    try {
+      const [countRs, rs] = await Promise.all([
+        runTursoRead(client =>
+          client.execute(`SELECT COUNT(*) AS cnt FROM sabdakosh_entries`)
+        ),
+        runTursoRead(client =>
+          client.execute({
+            sql: `SELECT * FROM sabdakosh_entries ORDER BY rowid ASC LIMIT ? OFFSET ?`,
+            args: [pageLimit, pageOffset],
+          })
+        ),
+      ]);
+      const totalEntries = Number((countRs.rows[0] as any)?.cnt || 0);
+      if (totalEntries > 0) {
+        const tursoEntries = hydrateSabdakoshEntries(
+          rs.rows.map(r => rowToSabdakoshEntry(r as Record<string, any>))
+        );
+        const consumed = pageOffset + tursoEntries.length;
+        const hasMore = tursoEntries.length > 0 && consumed < totalEntries;
+        return {
+          tursoConfigured: true,
+          source: 'turso',
+          totalEntries,
+          hasMore,
+          nextOffset: hasMore ? consumed : null,
+          sourcePdfName: tursoEntries[0]?.pdfName,
+          sourcePdfPath: tursoEntries[0]?.pdfPath,
+          entries: tursoEntries,
+        };
+      }
+    } catch (err) {
+      console.warn('[Turso sabdakosh paginated read failed, falling back to JSON]', err);
     }
   }
 
@@ -2977,6 +3125,8 @@ export async function readSabdakoshFromTurso(options?: {
           tursoConfigured: true,
           source: 'turso',
           totalEntries: entries.length,
+          hasMore: false,
+          nextOffset: null,
           sourcePdfName: tursoEntries[0]?.pdfName || fallback?.sourcePdfName,
           sourcePdfPath: tursoEntries[0]?.pdfPath || fallback?.sourcePdfPath,
           entries,
@@ -2987,13 +3137,22 @@ export async function readSabdakoshFromTurso(options?: {
     }
   }
 
+  const slicedFallback = isPaginated
+    ? fallbackEntries.slice(pageOffset, pageOffset + pageLimit)
+    : fallbackEntries;
+  const fallbackConsumed = pageOffset + slicedFallback.length;
+  const fallbackHasMore =
+    isPaginated && slicedFallback.length > 0 && fallbackConsumed < fallbackEntries.length;
+
   return {
     tursoConfigured: isTursoConfigured(),
     source: 'github',
     totalEntries: fallbackEntries.length,
+    hasMore: fallbackHasMore,
+    nextOffset: fallbackHasMore ? fallbackConsumed : null,
     sourcePdfName: fallback?.sourcePdfName,
     sourcePdfPath: fallback?.sourcePdfPath,
-    entries: fallbackEntries,
+    entries: slicedFallback,
   };
 }
 

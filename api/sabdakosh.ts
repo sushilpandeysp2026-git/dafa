@@ -177,11 +177,16 @@ export default async function handler(req: any, res: any) {
     if (method === 'GET') {
       const fresh = String(req?.query?.fresh || '') === '1';
       const tursoOnly = String(req?.query?.tursoOnly || '') === '1';
+      const metaOnly = String(req?.query?.metaOnly || '') === '1';
+      const rawLimit = req?.query?.limit !== undefined ? Number(req.query.limit) : undefined;
+      const rawOffset = req?.query?.offset !== undefined ? Number(req.query.offset) : undefined;
+      const limit = Number.isFinite(rawLimit) ? rawLimit : undefined;
+      const offset = Number.isFinite(rawOffset) ? rawOffset : undefined;
       res.setHeader(
         'Cache-Control',
         fresh ? 'no-store' : 'public, max-age=180, s-maxage=600, stale-while-revalidate=86400'
       );
-      const data = await readSabdakoshFromTurso({ tursoOnly });
+      const data = await readSabdakoshFromTurso({ tursoOnly, metaOnly, limit, offset });
       return res.status(200).json({
         success: true,
         ...data,

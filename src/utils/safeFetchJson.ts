@@ -40,9 +40,31 @@ export async function safeFetchJson<T = any>(
   }
 
   const maxAttempts = 3;
+  let lastNetworkError: any = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const res = await fetch(url, effectiveInit);
-    const rawText = await res.text();
+    let res: Response;
+    let rawText = '';
+    try {
+      res = await fetch(url, effectiveInit);
+      rawText = await res.text();
+    } catch (fetchErr: any) {
+      if (fetchErr?.name === 'AbortError' || init?.signal?.aborted) {
+        throw fetchErr;
+      }
+      lastNetworkError = fetchErr;
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (!isOffline && attempt < maxAttempts) {
+        await new Promise(r => setTimeout(r, attempt * 900));
+        continue;
+      }
+      throw new Error(
+        isOffline
+          ? 'तपाईंको इन्टरनेट जडान अफलाइन देखिन्छ। कृपया इन्टरनेट जाँच गरी पुनः प्रयास गर्नुहोस्।'
+          : `सर्भरसँग जडान हुन सकेन (${fetchErr?.message || 'Network error'})। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।`
+      );
+    }
+
     const trimmed = rawText.trim();
 
     const isPermanentClientError =
@@ -96,5 +118,9 @@ export async function safeFetchJson<T = any>(
     }
   }
 
-  throw new Error('सर्भरबाट अमान्य प्रतिक्रिया प्राप्त भयो।');
+  throw new Error(
+    lastNetworkError?.message
+      ? `सर्भरसँग जडान असफल भयो (${lastNetworkError.message})।`
+      : 'सर्भरबाट अमान्य प्रतिक्रिया प्राप्त भयो।'
+  );
 }

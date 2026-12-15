@@ -8,14 +8,25 @@ import { defineConfig, type Plugin } from 'vite';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function copyDirRecursiveSync(srcDir: string, destDir: string) {
+function copyDirRecursiveSync(
+  srcDir: string,
+  destDir: string,
+  options?: { excludeSubpaths?: string[] }
+) {
   if (!fs.existsSync(srcDir)) return;
   fs.mkdirSync(destDir, { recursive: true });
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
+    if (
+      options?.excludeSubpaths?.some(
+        sub => srcPath.endsWith(path.sep + sub) || srcPath.endsWith('/' + sub)
+      )
+    ) {
+      continue;
+    }
     if (entry.isDirectory()) {
-      copyDirRecursiveSync(srcPath, destPath);
+      copyDirRecursiveSync(srcPath, destPath, options);
     } else if (entry.isFile()) {
       if (fs.existsSync(destPath)) {
         const sStat = fs.statSync(srcPath);
@@ -96,9 +107,14 @@ function copyRepoDataToPublicPlugin(): Plugin {
       syncFiles();
     },
     closeBundle() {
-      // Strip workspace-only screen recordings/screenshots from production dist/ output (~91MB savings)
-      const distDebugAssets = path.resolve(__dirname, 'dist', 'assets', 'aistudio');
+      const publicDir = path.resolve(__dirname, 'public');
+      const distDir = path.resolve(__dirname, 'dist');
       try {
+        // Incrementally sync public/ into dist/ while skipping 96MB workspace-only assets/aistudio
+        copyDirRecursiveSync(publicDir, distDir, {
+          excludeSubpaths: [path.join('assets', 'aistudio')],
+        });
+        const distDebugAssets = path.resolve(distDir, 'assets', 'aistudio');
         if (fs.existsSync(distDebugAssets)) {
           fs.rmSync(distDebugAssets, { recursive: true, force: true });
         }
@@ -141,6 +157,8 @@ export default defineConfig(() => {
       exclude: ['@huggingface/transformers'],
     },
     build: {
+      copyPublicDir: false,
+      emptyOutDir: false,
       rollupOptions: {
         output: {
           manualChunks(id) {

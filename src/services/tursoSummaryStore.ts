@@ -2081,6 +2081,112 @@ async function fetchStaticSabdakoshSnapshot(): Promise<SabdakoshEntry[] | null> 
   }
 }
 
+async function fetchPaginatedSabdakoshFromServer(options: {
+  tursoOnly?: boolean;
+  forceFresh?: boolean;
+  onChunk?: (accumulated: SabdakoshEntry[]) => void;
+}): Promise<{
+  entries: SabdakoshEntry[];
+  source: 'turso' | 'github';
+  totalEntries: number;
+  latestUpdatedAt?: string;
+  sourcePdfName?: string;
+  sourcePdfPath?: string;
+}> {
+  const PAGE_SIZE = 3500;
+  const freshParam = options.forceFresh ? '&fresh=1' : '';
+  const tursoParam = options.tursoOnly ? '&tursoOnly=1' : '';
+
+  const metaResp = await safeFetchJson(
+    `/api/sabdakosh?metaOnly=1${tursoParam}${freshParam}`
+  );
+  const totalFromMeta =
+    metaResp.ok && metaResp.data?.success ? Number(metaResp.data.totalEntries || 0) : 0;
+  const latestUpdatedAt = String(metaResp.data?.latestUpdatedAt || '');
+  const metaSource: 'turso' | 'github' =
+    metaResp.data?.source === 'github' ? 'github' : 'turso';
+
+  const collected: SabdakoshEntry[] = [];
+  let sourcePdfName: string | undefined;
+  let sourcePdfPath: string | undefined;
+
+  if (totalFromMeta > 0) {
+    const offsets: number[] = [];
+    for (let off = 0; off < totalFromMeta; off += PAGE_SIZE) {
+      offsets.push(off);
+    }
+
+    const CONCURRENCY = 3;
+    for (let i = 0; i < offsets.length; i += CONCURRENCY) {
+      const batchOffsets = offsets.slice(i, i + CONCURRENCY);
+      const batchResults = await Promise.all(
+        batchOffsets.map(off =>
+          safeFetchJson(
+            `/api/sabdakosh?limit=${PAGE_SIZE}&offset=${off}${tursoParam}${freshParam}`
+          ).catch(() => ({ ok: false, status: 0, data: null }))
+        )
+      );
+      for (const pageResp of batchResults) {
+        if (!pageResp.ok || !pageResp.data?.success) continue;
+        if (!sourcePdfName && pageResp.data.sourcePdfName) {
+          sourcePdfName = String(pageResp.data.sourcePdfName);
+        }
+        if (!sourcePdfPath && pageResp.data.sourcePdfPath) {
+          sourcePdfPath = String(pageResp.data.sourcePdfPath);
+        }
+        if (Array.isArray(pageResp.data.entries) && pageResp.data.entries.length > 0) {
+          collected.push(...hydrateSabdakoshEntries(pageResp.data.entries));
+        }
+      }
+      if (collected.length > 0 && i === 0) {
+        options.onChunk?.(collected.slice());
+      }
+    }
+
+    return {
+      entries: collected,
+      source: metaSource,
+      totalEntries: collected.length || totalFromMeta,
+      latestUpdatedAt,
+      sourcePdfName,
+      sourcePdfPath,
+    };
+  }
+
+  // Fallback cursor loop if metaOnly returned 0 or was unsupported
+  let offset = 0;
+  while (true) {
+    const pageResp = await safeFetchJson(
+      `/api/sabdakosh?limit=${PAGE_SIZE}&offset=${offset}${tursoParam}${freshParam}`
+    );
+    if (!pageResp.ok || !pageResp.data?.success) break;
+    const rawChunk = Array.isArray(pageResp.data.entries) ? pageResp.data.entries : [];
+    if (rawChunk.length === 0) break;
+    if (!sourcePdfName && pageResp.data.sourcePdfName) {
+      sourcePdfName = String(pageResp.data.sourcePdfName);
+    }
+    if (!sourcePdfPath && pageResp.data.sourcePdfPath) {
+      sourcePdfPath = String(pageResp.data.sourcePdfPath);
+    }
+    collected.push(...hydrateSabdakoshEntries(rawChunk));
+    if (!pageResp.data.hasMore) break;
+    offset =
+      typeof pageResp.data.nextOffset === 'number' && pageResp.data.nextOffset > offset
+        ? pageResp.data.nextOffset
+        : offset + rawChunk.length;
+    if (offset > 500000) break;
+  }
+
+  return {
+    entries: collected,
+    source: metaSource,
+    totalEntries: collected.length,
+    latestUpdatedAt,
+    sourcePdfName,
+    sourcePdfPath,
+  };
+}
+
 export async function fetchSabdakoshFromTursoOrStatic(options?: {
   forceRefresh?: boolean;
   onBackgroundUpdate?: (entries: SabdakoshEntry[]) => void;
@@ -2111,24 +2217,42 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
     const isFresh =
       prevSig && Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 10;
     void (async () => {
-      let currentBase = hydratedCached;
-      if (!isFresh) {
-        const staticEntries = await fetchStaticSabdakoshSnapshot();
-        if (staticEntries && staticEntries.length > 0) {
-          currentBase = staticEntries;
-          if (staticEntries.length !== hydratedCached.length) {
-            options?.onBackgroundUpdate?.(staticEntries);
+      try {
+        let currentBase = hydratedCached;
+        if (!isFresh) {
+          const staticEntries = await fetchStaticSabdakoshSnapshot();
+          if (staticEntries && staticEntries.length > 0) {
+            currentBase = staticEntries;
+            if (staticEntries.length !== hydratedCached.length) {
+              options?.onBackgroundUpdate?.(staticEntries);
+            }
+          }
+
+          const metaResp = await safeFetchJson('/api/sabdakosh?metaOnly=1&tursoOnly=1');
+          const remoteTotal =
+            metaResp.ok && metaResp.data?.success ? Number(metaResp.data.totalEntries || 0) : 0;
+          const remoteUpdated = String(metaResp.data?.latestUpdatedAt || '');
+          const remoteSig = `${remoteTotal}:${remoteUpdated || 'turso'}`;
+
+          if (remoteTotal > 0 && remoteSig !== prevSig) {
+            const fetched = await fetchPaginatedSabdakoshFromServer({ tursoOnly: true });
+            if (fetched.entries.length > 0) {
+              const merged = mergeSabdakoshWithTursoDelta(currentBase, fetched.entries);
+              try {
+                localStorage.setItem(SABDAKOSH_STATIC_SIG_KEY, remoteSig);
+              } catch {
+                // ignore storage quota
+              }
+              await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
+                records: merged,
+                fetchedAt: Date.now(),
+              }).catch(() => null);
+              options?.onBackgroundUpdate?.(merged);
+            }
           }
         }
-        const { ok, data } = await safeFetchJson('/api/sabdakosh?tursoOnly=1');
-        if (ok && data?.success && Array.isArray(data.entries) && data.entries.length > 0) {
-          const merged = mergeSabdakoshWithTursoDelta(currentBase, data.entries);
-          await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
-            records: merged,
-            fetchedAt: Date.now(),
-          }).catch(() => null);
-          options?.onBackgroundUpdate?.(merged);
-        }
+      } catch {
+        // Ignore transient offline/network errors during background sabdakosh refresh
       }
     })();
     return {
@@ -2138,45 +2262,51 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
     };
   }
 
-  // 1. First fast paint / full static snapshot from /data/sabdakosh.json
+  // 1. First fast paint / full static snapshot from /data/sabdakosh.json (if bundled)
   const staticData = await fetchStaticSabdakoshSnapshot();
 
-  // 2. Fetch Turso delta (when static exists) or full fallback if static failed
+  // 2. Fetch Turso entries safely in ~1.2MB paginated chunks (never triggers 43MB Failed to fetch)
   try {
-    const endpoint = staticData && staticData.length > 0 ? '/api/sabdakosh?tursoOnly=1' : '/api/sabdakosh';
-    const { ok, data } = await safeFetchJson(endpoint);
-    if (ok && data?.success && Array.isArray(data.entries)) {
-      const finalEntries =
-        staticData && staticData.length > 0
-          ? mergeSabdakoshWithTursoDelta(staticData, data.entries)
-          : hydrateSabdakoshEntries(data.entries);
-      if (finalEntries.length > 0) {
-        try {
-          localStorage.setItem(SABDAKOSH_STATIC_SIG_KEY, `${finalEntries.length}:turso`);
-        } catch {
-          // ignore storage quota
-        }
-        await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
-          records: finalEntries,
-          fetchedAt: Date.now(),
-        }).catch(() => null);
-        return {
-          entries: finalEntries,
-          source: data.source || 'turso',
-          totalEntries: finalEntries.length,
-          sourcePdfName: data.sourcePdfName,
-          sourcePdfPath: data.sourcePdfPath,
-        };
+    const fetched = await fetchPaginatedSabdakoshFromServer({
+      tursoOnly: Boolean(staticData && staticData.length > 0),
+      forceFresh: Boolean(options?.forceRefresh),
+      onChunk:
+        !staticData || staticData.length === 0 ? options?.onBackgroundUpdate : undefined,
+    });
+    const finalEntries =
+      staticData && staticData.length > 0
+        ? mergeSabdakoshWithTursoDelta(staticData, fetched.entries)
+        : fetched.entries;
+    if (finalEntries.length > 0) {
+      try {
+        localStorage.setItem(
+          SABDAKOSH_STATIC_SIG_KEY,
+          `${finalEntries.length}:${fetched.latestUpdatedAt || 'turso'}`
+        );
+      } catch {
+        // ignore storage quota
       }
+      await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
+        records: finalEntries,
+        fetchedAt: Date.now(),
+      }).catch(() => null);
+      return {
+        entries: finalEntries,
+        source: fetched.source || 'turso',
+        totalEntries: finalEntries.length,
+        sourcePdfName: fetched.sourcePdfName,
+        sourcePdfPath: fetched.sourcePdfPath,
+      };
     }
   } catch {
-    // Fall back to static
+    // Fall back to static/cached
   }
 
+  const fallbackEntries = staticData || cachedIdb?.records || [];
   return {
-    entries: staticData || [],
+    entries: fallbackEntries,
     source: 'github',
-    totalEntries: (staticData || []).length,
+    totalEntries: fallbackEntries.length,
   };
 }
 

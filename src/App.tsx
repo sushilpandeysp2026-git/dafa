@@ -1010,24 +1010,33 @@ export default function App() {
       }
     };
     window.addEventListener(AUTH_ERROR_EVENT, onGlobalAuthError);
-    void consumePendingGoogleRedirectResult().catch((err: any) => {
-      if (!active) return;
-      const code = String(err?.code || '');
-      const host = typeof window !== 'undefined' ? window.location.hostname : '';
-      if (code === 'auth/unauthorized-domain') {
-        setAuthErrorMessage(
-          `यो डोमेन (${host}) Google Sign-In को Authorized Domains मा थपिएको छैन। Console मा "${host}" थप्नुहोस्।`
-        );
-      } else if (code === 'auth/network-request-failed') {
-        setAuthErrorMessage(
-          'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
-        );
-      } else if (code && code !== 'auth/popup-closed-by-user') {
-        setAuthErrorMessage(
-          `Google Sign-In असफल भयो (${code}): ${err?.message || 'अज्ञात त्रुटि'}`
-        );
-      }
-    });
+    void consumePendingGoogleRedirectResult()
+      .then(redirectedUser => {
+        if (!active || !redirectedUser) return;
+        void syncResolvedUser(redirectedUser, true);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        const code = String(err?.code || '');
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        if (code === 'auth/unauthorized-domain') {
+          setAuthErrorMessage(
+            `यो डोमेन (${host}) Google Sign-In को Authorized Domains मा थपिएको छैन। Console मा "${host}" थप्नुहोस्।`
+          );
+        } else if (code === 'auth/missing-initial-state' || code === 'auth/no-auth-event') {
+          setAuthErrorMessage(
+            'मोबाइल ब्राउजरको स्टोरेज प्रतिबन्धले Redirect लगइन पूरा भएन। कृपया Pop-up अनुमति दिई पुनः Google Sign-In थिच्नुहोस्।'
+          );
+        } else if (code === 'auth/network-request-failed') {
+          setAuthErrorMessage(
+            'नेटवर्क ढिलो वा अवरुद्ध भएकोले Google Sign-In पूरा हुन सकेन। कृपया इन्टरनेट जडान जाँच गरी पुनः प्रयास गर्नुहोस्।'
+          );
+        } else if (code && code !== 'auth/popup-closed-by-user') {
+          setAuthErrorMessage(
+            `Google Sign-In असफल भयो (${code}): ${err?.message || 'अज्ञात त्रुटि'}`
+          );
+        }
+      });
     const onShardsHydrated = (ev: Event) => {
       if (!active) return;
       const detail = (ev as CustomEvent<{
@@ -1104,40 +1113,47 @@ export default function App() {
 
   const handleSignIn = useCallback(async (): Promise<User | null> => {
     setAuthErrorMessage('');
-    const signedUser = await signInWithGoogleUnified({
-      onError: setAuthErrorMessage,
-      projectId: firebaseConfig.projectId,
-    });
-    if (signedUser) {
-      setCurrentUser(signedUser);
-      const role = await fetchAuthRoleFromServer(signedUser, true);
-      const roleErr = !role ? getLastAuthRoleError() : '';
-      const authorized = Boolean(role?.isAdminOrOwner);
-      setIsOwner(Boolean(role?.isOwner));
-      setIsAdminOrOwner(authorized);
-      if (roleErr) {
-        setAuthErrorMessage(
-          `लगइन भयो (${signedUser.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
-        );
-      } else if (role) {
-        setAuthErrorMessage('');
-        setOwnerInfo({
-          ownerEmail: role.ownerEmail,
-          ownerUidConfigured: role.ownerUidConfigured,
-          ownerEmailHint: role.ownerEmailHint,
-          ownerSource: role.ownerSource,
-          githubRepo: role.githubRepo,
-          tursoConfigured: role.tursoConfigured,
-        });
+    try {
+      const signedUser = await signInWithGoogleUnified({
+        onError: setAuthErrorMessage,
+        projectId: firebaseConfig.projectId,
+      });
+      if (signedUser) {
+        setCurrentUser(signedUser);
+        const role = await fetchAuthRoleFromServer(signedUser, true);
+        const roleErr = !role ? getLastAuthRoleError() : '';
+        const authorized = Boolean(role?.isAdminOrOwner);
+        setIsOwner(Boolean(role?.isOwner));
+        setIsAdminOrOwner(authorized);
+        if (roleErr) {
+          setAuthErrorMessage(
+            `लगइन भयो (${signedUser.email || 'प्रयोगकर्ता'}), तर एडमिन/ओनर जाँच असफल भयो: ${roleErr}`
+          );
+        } else if (role) {
+          setAuthErrorMessage('');
+          setOwnerInfo({
+            ownerEmail: role.ownerEmail,
+            ownerUidConfigured: role.ownerUidConfigured,
+            ownerEmailHint: role.ownerEmailHint,
+            ownerSource: role.ownerSource,
+            githubRepo: role.githubRepo,
+            tursoConfigured: role.tursoConfigured,
+          });
+        }
+        if (authorized) {
+          setActiveTab('admin-folder');
+          void checkOfficialSourcesNow(signedUser, true);
+          void scanGithubNow(signedUser, true);
+        }
+        void refreshSubmissionsAndApproved(signedUser, authorized);
       }
-      if (authorized) {
-        setActiveTab('admin-folder');
-        void checkOfficialSourcesNow(signedUser, true);
-        void scanGithubNow(signedUser, true);
-      }
-      void refreshSubmissionsAndApproved(signedUser, authorized);
+      return signedUser;
+    } catch (err: any) {
+      setAuthErrorMessage(
+        err?.message || 'Google Sign-In गर्दा नेटवर्क वा प्रमाणीकरण त्रुटि भयो।'
+      );
+      return null;
     }
-    return signedUser;
   }, [checkOfficialSourcesNow, refreshSubmissionsAndApproved, scanGithubNow]);
 
   const handleSignOut = useCallback(async (): Promise<void> => {
@@ -1271,33 +1287,37 @@ export default function App() {
     async (item: GitHubRepoPdfDiffItem) => {
       if (!currentUser || !isAdminOrOwner) return;
       markGithubPdfDismissedInStorage(item.path, item.sha || 'ignored');
-      const idToken = await currentUser.getIdToken();
-      const { ok, data } = await safeFetchJson('/api/repo-pdfs/dismiss-github-diff', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          githubPath: item.path,
-          sha: item.sha,
-        }),
-      });
-      if (ok && data?.success) {
-        githubScanSeqRef.current++;
-        syncedGithubShaMapRef.current.set(item.path.normalize('NFC'), item.sha || '');
-        const cPath = canonicalDocPathKey(item.path);
-        const cFile = canonicalFilenameKey(item.filename || item.path);
-        setGithubDiffs(prev =>
-          prev.filter(
-            d =>
-              d.id !== item.id &&
-              canonicalDocPathKey(d.path) !== cPath &&
-              canonicalFilenameKey(d.filename || d.path) !== cFile
-          )
-        );
-        knownGithubIdsRef.current?.delete(item.id);
-        setLiveToastAlert(alert => (alert && alert.id === item.id ? null : alert));
+      try {
+        const idToken = await currentUser.getIdToken();
+        const { ok, data } = await safeFetchJson('/api/repo-pdfs/dismiss-github-diff', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            githubPath: item.path,
+            sha: item.sha,
+          }),
+        });
+        if (ok && data?.success) {
+          githubScanSeqRef.current++;
+          syncedGithubShaMapRef.current.set(item.path.normalize('NFC'), item.sha || '');
+          const cPath = canonicalDocPathKey(item.path);
+          const cFile = canonicalFilenameKey(item.filename || item.path);
+          setGithubDiffs(prev =>
+            prev.filter(
+              d =>
+                d.id !== item.id &&
+                canonicalDocPathKey(d.path) !== cPath &&
+                canonicalFilenameKey(d.filename || d.path) !== cFile
+            )
+          );
+          knownGithubIdsRef.current?.delete(item.id);
+          setLiveToastAlert(alert => (alert && alert.id === item.id ? null : alert));
+        }
+      } catch (err: any) {
+        setGithubScanError(err?.message || 'GitHub PDF खारेज गर्न नेटवर्क त्रुटि भयो।');
       }
     },
     [currentUser, isAdminOrOwner]
@@ -1310,46 +1330,52 @@ export default function App() {
       }
       // Eagerly mark in persistent storage so it disappears immediately
       markGithubPdfSyncedInStorage(item.path, item.sha || 'synced', item.filename);
-      const idToken = await currentUser.getIdToken();
-      const { ok, data } = await safeFetchJson('/api/repo-pdfs/sync-github', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          githubPath: item.path,
-          sha: item.sha,
-          size: item.size,
-          folderName: item.folderName,
-          subfolderName: item.subfolderName,
-          pdfName: item.filename,
-        }),
-      });
-      if (ok && data?.success && data?.approvedEntry) {
-        githubScanSeqRef.current++;
-        syncedGithubShaMapRef.current.set(item.path.normalize('NFC'), item.sha || '');
-        handleRepoDocAddedOrUpdated(data.approvedEntry as ApprovedRepoDocumentEntry);
-        const cPath = canonicalDocPathKey(item.path);
-        const cFile = canonicalFilenameKey(item.filename || item.path);
-        setGithubDiffs(prev =>
-          prev.filter(
-            d =>
-              d.id !== item.id &&
-              canonicalDocPathKey(d.path) !== cPath &&
-              canonicalFilenameKey(d.filename || d.path) !== cFile
-          )
-        );
-        knownGithubIdsRef.current?.delete(item.id);
-        setLiveToastAlert(alert => (alert && alert.id === item.id ? null : alert));
-        return {
-          ok: true,
-          message: String(data.messageNe || `“${item.filename}” सफलतापूर्वक पोर्टलमा जोडियो।`),
-        };
+      try {
+        const idToken = await currentUser.getIdToken();
+        const { ok, data } = await safeFetchJson('/api/repo-pdfs/sync-github', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            githubPath: item.path,
+            sha: item.sha,
+            size: item.size,
+            folderName: item.folderName,
+            subfolderName: item.subfolderName,
+            pdfName: item.filename,
+          }),
+        });
+        if (ok && data?.success && data?.approvedEntry) {
+          githubScanSeqRef.current++;
+          syncedGithubShaMapRef.current.set(item.path.normalize('NFC'), item.sha || '');
+          handleRepoDocAddedOrUpdated(data.approvedEntry as ApprovedRepoDocumentEntry);
+          const cPath = canonicalDocPathKey(item.path);
+          const cFile = canonicalFilenameKey(item.filename || item.path);
+          setGithubDiffs(prev =>
+            prev.filter(
+              d =>
+                d.id !== item.id &&
+                canonicalDocPathKey(d.path) !== cPath &&
+                canonicalFilenameKey(d.filename || d.path) !== cFile
+            )
+          );
+          knownGithubIdsRef.current?.delete(item.id);
+          setLiveToastAlert(alert => (alert && alert.id === item.id ? null : alert));
+          return {
+            ok: true,
+            message: String(data.messageNe || `“${item.filename}” सफलतापूर्वक पोर्टलमा जोडियो।`),
+          };
+        }
+        const errMsg = String(data?.error || 'GitHub PDF पोर्टलमा जोड्न सकिएन।');
+        setGithubScanError(errMsg);
+        return { ok: false, message: errMsg };
+      } catch (err: any) {
+        const errMsg = String(err?.message || 'GitHub PDF पोर्टलमा जोड्दा नेटवर्क त्रुटि भयो।');
+        setGithubScanError(errMsg);
+        return { ok: false, message: errMsg };
       }
-      const errMsg = String(data?.error || 'GitHub PDF पोर्टलमा जोड्न सकिएन।');
-      setGithubScanError(errMsg);
-      return { ok: false, message: errMsg };
     },
     [currentUser, isAdminOrOwner, handleRepoDocAddedOrUpdated]
   );
@@ -1366,61 +1392,67 @@ export default function App() {
       for (const item of items) {
         markGithubPdfSyncedInStorage(item.path, item.sha || 'synced', item.filename);
       }
-      const idToken = await currentUser.getIdToken();
-      const { ok, data } = await safeFetchJson('/api/repo-pdfs/sync-github', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          items: items.map(item => ({
-            githubPath: item.path,
-            sha: item.sha,
-            size: item.size,
-            folderName: item.folderName,
-            subfolderName: item.subfolderName,
-            pdfName: item.filename,
-          })),
-        }),
-      });
-      if (ok && data?.success) {
-        githubScanSeqRef.current++;
-        const entries: ApprovedRepoDocumentEntry[] = Array.isArray(data.approvedEntries)
-          ? data.approvedEntries
-          : data.approvedEntry
-          ? [data.approvedEntry]
-          : [];
-        for (const ent of entries) {
-          handleRepoDocAddedOrUpdated(ent);
-          if (ent.path) {
-            syncedGithubShaMapRef.current.set(ent.path.normalize('NFC'), ent.githubSha || 'synced');
+      try {
+        const idToken = await currentUser.getIdToken();
+        const { ok, data } = await safeFetchJson('/api/repo-pdfs/sync-github', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            items: items.map(item => ({
+              githubPath: item.path,
+              sha: item.sha,
+              size: item.size,
+              folderName: item.folderName,
+              subfolderName: item.subfolderName,
+              pdfName: item.filename,
+            })),
+          }),
+        });
+        if (ok && data?.success) {
+          githubScanSeqRef.current++;
+          const entries: ApprovedRepoDocumentEntry[] = Array.isArray(data.approvedEntries)
+            ? data.approvedEntries
+            : data.approvedEntry
+            ? [data.approvedEntry]
+            : [];
+          for (const ent of entries) {
+            handleRepoDocAddedOrUpdated(ent);
+            if (ent.path) {
+              syncedGithubShaMapRef.current.set(ent.path.normalize('NFC'), ent.githubSha || 'synced');
+            }
           }
+          const syncedKeys = new Set(items.map(i => canonicalDocPathKey(i.path)));
+          const syncedFiles = new Set(items.map(i => canonicalFilenameKey(i.filename || i.path)));
+          setGithubDiffs(prev =>
+            prev.filter(
+              d =>
+                !syncedKeys.has(canonicalDocPathKey(d.path)) &&
+                !syncedFiles.has(canonicalFilenameKey(d.filename || d.path))
+            )
+          );
+          for (const item of items) {
+            knownGithubIdsRef.current?.delete(item.id);
+          }
+          setLiveToastAlert(null);
+          return {
+            ok: true,
+            message: String(
+              data.messageNe ||
+                `सबै ${toDevaDigits(items.length)} PDF हरू सफलतापूर्वक पोर्टलमा जोडिए!`
+            ),
+          };
         }
-        const syncedKeys = new Set(items.map(i => canonicalDocPathKey(i.path)));
-        const syncedFiles = new Set(items.map(i => canonicalFilenameKey(i.filename || i.path)));
-        setGithubDiffs(prev =>
-          prev.filter(
-            d =>
-              !syncedKeys.has(canonicalDocPathKey(d.path)) &&
-              !syncedFiles.has(canonicalFilenameKey(d.filename || d.path))
-          )
-        );
-        for (const item of items) {
-          knownGithubIdsRef.current?.delete(item.id);
-        }
-        setLiveToastAlert(null);
-        return {
-          ok: true,
-          message: String(
-            data.messageNe ||
-              `सबै ${toDevaDigits(items.length)} PDF हरू सफलतापूर्वक पोर्टलमा जोडिए!`
-          ),
-        };
+        const errMsg = String(data?.error || 'GitHub PDF हरू सिंक गर्दा त्रुटि भयो।');
+        setGithubScanError(errMsg);
+        return { ok: false, message: errMsg };
+      } catch (err: any) {
+        const errMsg = String(err?.message || 'सबै GitHub PDF हरू सिंक गर्दा नेटवर्क त्रुटि भयो।');
+        setGithubScanError(errMsg);
+        return { ok: false, message: errMsg };
       }
-      const errMsg = String(data?.error || 'GitHub PDF हरू सिंक गर्दा त्रुटि भयो।');
-      setGithubScanError(errMsg);
-      return { ok: false, message: errMsg };
     },
     [currentUser, isAdminOrOwner, handleRepoDocAddedOrUpdated]
   );
