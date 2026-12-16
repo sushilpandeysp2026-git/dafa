@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-16T07:21:02.533Z",
+  "updatedAt": "2026-12-16T07:39:26.628Z",
   "totalFolders": 10,
   "totalPdfs": 95,
   "folders": [
@@ -857,7 +857,7 @@
             "2076"
           ],
           "issueDateBs": "२०७६-०२-२८",
-          "amendmentNote": "GitHub रिपो अद्यावधिक",
+          "amendmentNote": "",
           "coreTokens": [
             "राष्ट्रिय",
             "परिचयपत्र",
@@ -873,10 +873,6 @@
             "pnjikrn",
             "ain",
             "2076",
-            "gitub",
-            "ripo",
-            "adyabadik",
-            "adyabdik",
             "aen",
             "act"
           ],
@@ -894,14 +890,7 @@
             "rastriy prichyptr pnjikrn ain",
             "rastriy ain",
             "rastriy aen",
-            "rastriy prichyptr ta pnjikrn ain 2076",
-            "राष्ट्रिय github",
-            "rastriy gitub",
-            "राष्ट्रिय रिपो",
-            "rastriy ripo",
-            "राष्ट्रिय अद्यावधिक",
-            "rastriy adyabadik",
-            "rastriy adyabdik"
+            "rastriy prichyptr ta pnjikrn ain 2076"
           ],
           "uniqueHints": [
             "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन 2076",
@@ -1746,7 +1735,7 @@
             "2077"
           ],
           "issueDateBs": "२०८२-०८-०१",
-          "amendmentNote": "GitHub रिपो अद्यावधिक",
+          "amendmentNote": "दोस्रो संसोधन २०८२",
           "coreTokens": [
             "राष्ट्रिय",
             "परिचयपत्र",
@@ -1763,10 +1752,10 @@
             "niyamabali",
             "niymabli",
             "2077",
-            "gitub",
-            "ripo",
-            "adyabadik",
-            "adyabdik",
+            "dosro",
+            "sansodan",
+            "snsodn",
+            "2082",
             "niyam",
             "niyanharu",
             "rules",
@@ -1802,13 +1791,8 @@
             "rastriy niyam",
             "rastriy niyamharu",
             "rastriy prichyptr ta pnjikrn niymabli 2077",
-            "राष्ट्रिय github",
-            "rastriy gitub",
-            "राष्ट्रिय रिपो",
-            "rastriy ripo",
-            "राष्ट्रिय अद्यावधिक",
-            "rastriy adyabadik",
-            "rastriy adyabdik"
+            "राष्ट्रिय दोस्रो",
+            "rastriy dosro"
           ],
           "uniqueHints": [
             "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण नियमावली 2077",
@@ -2966,7 +2950,7 @@
           "instrumentType": "other",
           "enactmentYears": [],
           "issueDateBs": "२०४०",
-          "amendmentNote": "GitHub रिपो अद्यावधिक",
+          "amendmentNote": "दसौँ संस्करण २०७५",
           "coreTokens": [
             "नेपाली",
             "बृहत्",
@@ -2978,21 +2962,21 @@
             "briht",
             "sabdakos",
             "sbdkos",
-            "gitub",
-            "ripo",
-            "adyabadik",
-            "adyabdik"
+            "dasaun",
+            "dsaun",
+            "sanskaran",
+            "snskrn",
+            "2075"
           ],
           "aliases": [
             "नेपाली बृहत् शब्दकोश",
             "nepali briht sbdkos",
-            "नेपाली github",
-            "nepali gitub",
-            "नेपाली रिपो",
-            "nepali ripo",
-            "नेपाली अद्यावधिक",
-            "nepali adyabadik",
-            "nepali adyabdik"
+            "नेपाली दसौँ",
+            "nepali dasaun",
+            "nepali dsaun",
+            "नेपाली संस्करण",
+            "nepali sanskaran",
+            "nepali snskrn"
           ],
           "uniqueHints": [
             "नेपाली बृहत् शब्दकोश"
