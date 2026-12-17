@@ -149,23 +149,120 @@ export function getLiveMicPermissionStateSync(): MicPermissionState {
   return livePermissionState;
 }
 
-export async function diagnoseMicBlockReason(): Promise<
-  'iframe_blocked' | 'browser_denied' | 'insecure_context' | 'unsupported' | 'prompt' | 'granted'
-> {
+export type MicBlockReason =
+  | 'iframe_blocked'
+  | 'inapp_webview'
+  | 'browser_denied'
+  | 'insecure_context'
+  | 'unsupported'
+  | 'prompt'
+  | 'granted';
+
+export function isEmbeddedBlockedIframeSync(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  let inIframe = false;
+  try {
+    inIframe = window.self !== window.top;
+  } catch {
+    inIframe = true;
+  }
+  if (!inIframe) return false;
+  try {
+    const policy = (document as any).permissionsPolicy || (document as any).featurePolicy;
+    if (policy && typeof policy.allowsFeature === 'function') {
+      return policy.allowsFeature('microphone') === false;
+    }
+  } catch {
+    // ignore policy check error
+  }
+  return false;
+}
+
+export function isRestrictedInAppWebViewSync(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|BytedanceWebview|ByteLocale|TikTok|Snapchat|; wv\)/i.test(
+    ua
+  );
+}
+
+export function isAndroidDeviceSync(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android/i.test(navigator.userAgent || '');
+}
+
+export function getStandaloneVoiceUrl(): string {
+  if (typeof window === 'undefined') return 'https://dafaa.vercel.app/?voice=1#voice-mic';
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('voice', '1');
+    u.hash = 'voice-mic';
+    return u.toString();
+  } catch {
+    return `${window.location.origin}${window.location.pathname}?voice=1#voice-mic`;
+  }
+}
+
+export function getAndroidChromeIntentUrl(): string {
+  const standalone = getStandaloneVoiceUrl();
+  try {
+    const u = new URL(standalone);
+    const scheme = u.protocol.replace(':', '') || 'https';
+    return `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(
+      standalone
+    )};end`;
+  } catch {
+    return standalone;
+  }
+}
+
+/**
+ * Synchronously attempts to open the standalone Chrome/browser tab inside a direct user click
+ * when an iframe or in-app WebView blocks the microphone permission dialog.
+ */
+export function openStandaloneBrowserForMicSync(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const standaloneUrl = getStandaloneVoiceUrl();
+  const targetUrl =
+    isAndroidDeviceSync() && isRestrictedInAppWebViewSync()
+      ? getAndroidChromeIntentUrl()
+      : standaloneUrl;
+
+  if (isEmbeddedBlockedIframeSync()) {
+    try {
+      if (window.top && window.top !== window.self) {
+        window.top.location.href = standaloneUrl;
+        return true;
+      }
+    } catch {
+      // Cross-origin iframe top navigation blocked; fall back to new tab anchor click
+    }
+  }
+
+  try {
+    const a = document.createElement('a');
+    a.href = targetUrl;
+    a.target = targetUrl.startsWith('intent://') ? '_self' : '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function diagnoseMicBlockReason(): Promise<MicBlockReason> {
   if (typeof window !== 'undefined' && !window.isSecureContext) {
     return 'insecure_context';
   }
-  if (typeof document !== 'undefined') {
-    try {
-      const policy = (document as any).permissionsPolicy || (document as any).featurePolicy;
-      if (policy && typeof policy.allowsFeature === 'function') {
-        if (policy.allowsFeature('microphone') === false) {
-          return 'iframe_blocked';
-        }
-      }
-    } catch {
-      // ignore policy check error
-    }
+  if (isEmbeddedBlockedIframeSync()) {
+    return 'iframe_blocked';
+  }
+  if (isRestrictedInAppWebViewSync()) {
+    return 'inapp_webview';
   }
   if (
     typeof navigator === 'undefined' ||

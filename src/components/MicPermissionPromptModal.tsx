@@ -1,9 +1,15 @@
 import React from 'react';
 import { ExternalLink, Mic, ShieldAlert, X } from 'lucide-react';
+import {
+  getAndroidChromeIntentUrl,
+  getStandaloneVoiceUrl,
+  isAndroidDeviceSync,
+  type MicBlockReason,
+} from '../utils/micPermission';
 
 export interface MicPermissionPromptModalProps {
   open: boolean;
-  reason: 'prompt' | 'browser_denied' | 'iframe_blocked' | 'insecure_context' | 'unsupported';
+  reason: Exclude<MicBlockReason, 'granted'>;
   isRequesting?: boolean;
   onRequestNow: () => void;
   onUseTyping: () => void;
@@ -21,12 +27,14 @@ export const MicPermissionPromptModal: React.FC<MicPermissionPromptModalProps> =
   if (!open) return null;
 
   const isIframe = reason === 'iframe_blocked';
+  const isInAppWebView = reason === 'inapp_webview';
   const isInsecure = reason === 'insecure_context';
   const isUnsupported = reason === 'unsupported';
   const isDenied = reason === 'browser_denied';
-  const canTryDirectPrompt = !isIframe && !isInsecure && !isUnsupported;
+  const canTryDirectPrompt = !isIframe && !isInAppWebView && !isInsecure && !isUnsupported;
 
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : 'https://dafaa.vercel.app';
+  const standaloneUrl = getStandaloneVoiceUrl();
+  const chromeLaunchUrl = isAndroidDeviceSync() && isInAppWebView ? getAndroidChromeIntentUrl() : standaloneUrl;
 
   return (
     <div
@@ -43,7 +51,7 @@ export const MicPermissionPromptModal: React.FC<MicPermissionPromptModalProps> =
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-full bg-indigo-600/25 border border-indigo-400/50 flex items-center justify-center shrink-0">
-              {isDenied || isIframe || isInsecure ? (
+              {isDenied || isIframe || isInAppWebView || isInsecure ? (
                 <ShieldAlert className="w-5 h-5 text-amber-300" />
               ) : (
                 <Mic className="w-5 h-5 text-indigo-300 animate-pulse" />
@@ -58,7 +66,9 @@ export const MicPermissionPromptModal: React.FC<MicPermissionPromptModalProps> =
               </h3>
               <p className="text-[11px] text-slate-300 mt-0.5">
                 {isIframe
-                  ? 'Preview फ्रेमले माइक रोकेको छ — नयाँ ट्याबमा खोल्नुहोस्।'
+                  ? 'Preview फ्रेमले माइक रोकेको छ — सिधै ब्राउजर ट्याबमा खोल्नुहोस्।'
+                  : isInAppWebView
+                  ? 'Messenger/Facebook भित्रको ब्राउजरले माइक रोकेको छ — सिधै Chrome मा खोल्नुहोस्।'
                   : isInsecure
                   ? 'सुरक्षित HTTPS ठेगानाबाट मात्र माइक खुल्छ।'
                   : isUnsupported
@@ -79,11 +89,11 @@ export const MicPermissionPromptModal: React.FC<MicPermissionPromptModalProps> =
           </button>
         </div>
 
-        {(isDenied || isIframe) && (
+        {(isDenied || isIframe || isInAppWebView) && (
           <div className="rounded-xl bg-slate-800/90 border border-slate-700 p-3 text-[11.5px] text-slate-200 space-y-1.5 leading-relaxed">
-            {isIframe ? (
+            {isIframe || isInAppWebView ? (
               <p>
-                तलको <strong>नयाँ ट्याबमा खोल्नुहोस्</strong> बटन थिच्दा सिधा वेबसाइट खुल्छ र त्यहाँ माइक अनुमति पपअप आउँछ।
+                तलको बटन थिच्दा सिधै पूर्ण ब्राउजरमा खुल्छ र त्यहाँ माइक अनुमति पपअप तुरुन्त आउँछ (वा तल फोन किबोर्डको 🎙️ माइक पनि सिधै चल्छ)।
               </p>
             ) : (
               <>
@@ -122,15 +132,19 @@ export const MicPermissionPromptModal: React.FC<MicPermissionPromptModalProps> =
             </button>
           )}
 
-          {isIframe && (
+          {(isIframe || isInAppWebView) && (
             <a
-              href={currentUrl}
-              target="_blank"
+              href={chromeLaunchUrl}
+              target={chromeLaunchUrl.startsWith('intent://') ? '_self' : '_blank'}
               rel="noopener noreferrer"
               className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg text-center"
             >
               <ExternalLink className="w-4 h-4" />
-              <span>नयाँ ट्याबमा खोल्नुहोस् (माइक खोल्न)</span>
+              <span>
+                {isInAppWebView
+                  ? 'सिधै Chrome मा खोल्नुहोस् (माइक चलाउन)'
+                  : 'सिधै नयाँ ट्याबमा खोल्नुहोस् (माइक खोल्न)'}
+              </span>
             </a>
           )}
 
@@ -139,7 +153,7 @@ export const MicPermissionPromptModal: React.FC<MicPermissionPromptModalProps> =
             onClick={onUseTyping}
             className="w-full py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 cursor-pointer transition-colors"
           >
-            टाइप गरेर सोध्नुहोस् (माइक बिना नै आवाजमा उत्तर सुन्न)
+            टाइप गर्नुहोस् (वा फोन किबोर्डको 🎙️ माइकबाट बोल्नुहोस्)
           </button>
         </div>
       </div>

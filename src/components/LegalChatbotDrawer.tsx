@@ -45,11 +45,14 @@ import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGe
 import {
   diagnoseMicBlockReason,
   hasGrantedMicPermission,
+  isEmbeddedBlockedIframeSync,
   isMicBlockedOrDeniedSync,
   markMicPermissionDenied,
   markMicPermissionGranted,
+  openStandaloneBrowserForMicSync,
   subscribeMicPermissionState,
   triggerInstantMicPermissionPrompt,
+  type MicBlockReason,
 } from '../utils/micPermission';
 import {
   LOCKED_GEMINI_VOICE_NAME,
@@ -212,7 +215,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const [isChatMicPermissionError, setIsChatMicPermissionError] = useState<boolean>(false);
   const [chatMicBlockedPermanent, setChatMicBlockedPermanent] = useState<boolean>(false);
   const [chatMicPromptReason, setChatMicPromptReason] = useState<
-    'prompt' | 'browser_denied' | 'iframe_blocked' | 'insecure_context' | 'unsupported' | null
+    Exclude<MicBlockReason, 'granted'> | null
   >(null);
   const [chatMicPromptRequesting, setChatMicPromptRequesting] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string>('');
@@ -785,6 +788,14 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     }
 
     if (isMicTranscribing || chatLoading) return;
+
+    // If an enclosing iframe blocks microphone via Permissions-Policy, open standalone browser tab synchronously
+    if (isEmbeddedBlockedIframeSync()) {
+      openStandaloneBrowserForMicSync();
+      setChatMicBlockedPermanent(true);
+      setChatMicPromptReason('iframe_blocked');
+      return;
+    }
 
     // Hardcoded: fire getUserMedia({ audio: true }) synchronously as the very first action
     // inside the mic button click handler (0ms delay, before any await, audio unlock, or setState).

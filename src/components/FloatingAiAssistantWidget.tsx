@@ -29,10 +29,13 @@ import { safeFetchJson } from '../utils/safeFetchJson';
 import {
   diagnoseMicBlockReason,
   hasGrantedMicPermission,
+  isEmbeddedBlockedIframeSync,
   markMicPermissionDenied,
   markMicPermissionGranted,
+  openStandaloneBrowserForMicSync,
   subscribeMicPermissionState,
   triggerInstantMicPermissionPrompt,
+  type MicBlockReason,
 } from '../utils/micPermission';
 import {
   useVoiceLanguagePreference,
@@ -285,7 +288,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [, setIsMicPermissionError] = useState<boolean>(false);
   const [, setMicPermissionBlockedPermanent] = useState<boolean>(false);
   const [micPromptModalReason, setMicPromptModalReason] = useState<
-    'prompt' | 'browser_denied' | 'iframe_blocked' | 'insecure_context' | 'unsupported' | null
+    Exclude<MicBlockReason, 'granted'> | null
   >(null);
   const [micPromptRequesting, setMicPromptRequesting] = useState<boolean>(false);
   const [, setMicGrantedPersistent] = useState<boolean>(() =>
@@ -984,6 +987,15 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     }
 
     if (isProcessing) return;
+
+    // If an enclosing iframe blocks microphone via Permissions-Policy, open standalone browser tab synchronously
+    if (isEmbeddedBlockedIframeSync()) {
+      openStandaloneBrowserForMicSync();
+      setHudVisible(true);
+      setMicPermissionBlockedPermanent(true);
+      setMicPromptModalReason('iframe_blocked');
+      return;
+    }
 
     // Fire getUserMedia({ audio: true }) synchronously as the VERY FIRST action inside the tap handler
     // so mobile browsers pop up the native Allow Microphone prompt immediately with 0ms delay.
