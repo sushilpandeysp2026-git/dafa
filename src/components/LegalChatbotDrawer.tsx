@@ -58,6 +58,7 @@ import {
 } from '../utils/voicePreferences';
 import {
   getCachedClientTtsAudio,
+  getCachedClientTtsAudioAsync,
   pickSupportedRecorderMime,
   playTtsWavBase64AndWait,
   setCachedClientTtsAudio,
@@ -77,6 +78,7 @@ import {
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
 import { VoiceSpeedLockControls } from './VoiceSpeedLockControls';
+import { MicPermissionPromptModal } from './MicPermissionPromptModal';
 
 export interface ActiveChatContext {
   pdfName?: string;
@@ -209,6 +211,10 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const [chatNotice, setChatNotice] = useState<string>('');
   const [isChatMicPermissionError, setIsChatMicPermissionError] = useState<boolean>(false);
   const [chatMicBlockedPermanent, setChatMicBlockedPermanent] = useState<boolean>(false);
+  const [chatMicPromptReason, setChatMicPromptReason] = useState<
+    'prompt' | 'browser_denied' | 'iframe_blocked' | 'insecure_context' | 'unsupported' | null
+  >(null);
+  const [chatMicPromptRequesting, setChatMicPromptRequesting] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string>('');
 
   const [preferredVoiceLang] = useVoiceLanguagePreference();
@@ -380,17 +386,20 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     const useFreeMaleNeuralTts = lang === 'ne' || !userApiKey;
     const selectedVoiceName = useFreeMaleNeuralTts ? 'FREE_SAGAR' : LOCKED_GEMINI_VOICE_NAME;
 
-    const chunks = splitSpeechChunksProgressive(cleanText, 260, 950, 10);
+    const chunks = splitSpeechChunksProgressive(cleanText, 110, 750, 12);
     const makeTtsCacheKey = (chunkText: string) => `${selectedVoiceName}::${lang}::${chunkText}`;
     const fetchChunkAudio = async (chunkText: string) => {
       const cKey = makeTtsCacheKey(chunkText);
-      const cachedHit = getCachedClientTtsAudio(cKey);
+      const cachedHit = await getCachedClientTtsAudioAsync(cKey);
       if (cachedHit) {
         return {
           ok: true,
           status: 200,
           data: { success: true, audioBase64: cachedHit },
         };
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { ok: false, status: 0, data: null };
       }
       if (useFreeMaleNeuralTts) {
         const resp = await safeFetchJson('/api/free-tts', {
@@ -692,10 +701,11 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     setChatError('');
     setChatNotice('');
     setIsChatMicPermissionError(false);
+    setChatMicPromptReason(null);
     setIsMicRecording(true);
     speechSessionRef.current = startBrowserSpeechRecognition({
       preferredLang: preferredVoiceLang,
-      silenceHoldMs: 3000,
+      silenceHoldMs: 1500,
       onStart: () => {
         markMicPermissionGranted();
       },
@@ -711,13 +721,20 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       onError: errMsg => {
         speechSessionRef.current = null;
         setIsMicRecording(false);
-        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed|audio-capture|उपलब्ध छैन|माइक्रोफोन भेटिएन/i.test(errMsg)) {
-          focusChatInputFallback();
+        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed/i.test(errMsg)) {
+          markMicPermissionDenied();
+          void diagnoseMicBlockReason().then(reason => {
+            setChatMicPromptReason(reason === 'granted' ? 'prompt' : reason);
+          });
+          return;
+        }
+        if (/audio-capture|उपलब्ध छैन|माइक्रोफोन भेटिएन/i.test(errMsg)) {
+          focusChatInputFallback(errMsg);
           return;
         }
         setIsChatMicPermissionError(false);
         setChatError('');
-        setChatNotice(errMsg || 'तल प्रश्न टाइप गरी पठाउनुहोस् — उत्तर आवाजमै सुनाइनेछ।');
+        setChatNotice(errMsg || 'तल प्रश्न टाइप गरी पठाउनुहोस् — नेपाली आवाजमै उत्तर सुनाइनेछ।');
         window.setTimeout(() => chatInputRef.current?.focus(), 20);
       },
     });
@@ -746,7 +763,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       return;
     }
 
-    focusChatInputFallback();
+    const reason = await diagnoseMicBlockReason();
+    setChatMicPromptReason(reason === 'granted' ? 'prompt' : reason);
   };
 
   const handleToggleMicInput = async () => {
@@ -777,6 +795,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     setIsChatMicPermissionError(false);
     setChatMicBlockedPermanent(false);
+    setChatMicPromptReason(null);
     setChatNotice('');
     setChatError('');
 
@@ -790,24 +809,20 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         markMicPermissionDenied();
         setIsChatMicPermissionError(true);
         const reason = await diagnoseMicBlockReason();
-        if (reason === 'iframe_blocked') {
-          setChatMicBlockedPermanent(true);
-          focusChatInputFallback('यो Preview फ्रेम (iframe) ले माइक्रोफोन रोकेको छ। कृपया एपलाई नयाँ ट्याबमा खोलेर माइक थिच्नुहोस् वा तल प्रश्न टाइप गर्नुहोस्।');
-        } else if (reason === 'insecure_context') {
-          setChatMicBlockedPermanent(true);
-          focusChatInputFallback('माइक्रोफोन प्रयोग गर्न सुरक्षित HTTPS जडान आवश्यक छ। तल प्रश्न टाइप गर्नुहोस्।');
-        } else {
-          setChatMicBlockedPermanent(reason === 'browser_denied');
-          focusChatInputFallback('माइक्रोफोन अनुमति अस्वीकृत/ब्लक छ। ब्राउजरको ठेगाना पट्टीको ताला (Lock) चिन्हबाट Microphone Allow गर्नुहोस् वा तल प्रश्न टाइप गर्नुहोस्।');
-        }
+        setChatMicBlockedPermanent(reason === 'browser_denied' || reason === 'iframe_blocked');
+        setChatMicPromptReason(reason === 'granted' ? 'prompt' : reason);
         return;
       }
       if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
         focusChatInputFallback('उपकरणमा माइक्रोफोन भेटिएन। तल प्रश्न टाइप गर्नुहोस्।');
         return;
       }
+      if (!userApiKey && isBrowserSpeechRecognitionSupported()) {
+        startChatZeroKeyRecognition();
+        return;
+      }
       if (errName === 'NotSupportedError') {
-        focusChatInputFallback('यो ब्राउजरमा माइक्रोफोन अनुमति समर्थित छैन। तल प्रश्न टाइप गर्नुहोस्।');
+        setChatMicPromptReason('unsupported');
         return;
       }
     }
@@ -835,6 +850,38 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       startChatZeroKeyRecognition();
     } else {
       focusChatInputFallback();
+    }
+  };
+
+  const handleRequestChatMicFromModal = async () => {
+    const permissionPromise = triggerInstantMicPermissionPrompt();
+    setChatMicPromptRequesting(true);
+    let stream: MediaStream | null = null;
+    try {
+      stream = await permissionPromise;
+      markMicPermissionGranted();
+      setIsChatMicPermissionError(false);
+      setChatMicBlockedPermanent(false);
+      setChatMicPromptReason(null);
+      if (!userApiKey) {
+        stream.getTracks().forEach(t => t.stop());
+        if (isBrowserSpeechRecognitionSupported()) {
+          startChatZeroKeyRecognition();
+        }
+      } else {
+        startChatGeminiRecordingWithStream(stream);
+      }
+    } catch (err: any) {
+      const errName = String(err?.name || '');
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        const reason = await diagnoseMicBlockReason();
+        setChatMicPromptReason(reason === 'granted' ? 'browser_denied' : reason);
+      } else if (isBrowserSpeechRecognitionSupported()) {
+        setChatMicPromptReason(null);
+        startChatZeroKeyRecognition();
+      }
+    } finally {
+      setChatMicPromptRequesting(false);
     }
   };
 
@@ -1653,6 +1700,18 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
           </div>
         )}
       </FontSizeScope>
+
+      <MicPermissionPromptModal
+        open={Boolean(chatMicPromptReason)}
+        reason={chatMicPromptReason || 'prompt'}
+        isRequesting={chatMicPromptRequesting}
+        onRequestNow={() => void handleRequestChatMicFromModal()}
+        onUseTyping={() => {
+          setChatMicPromptReason(null);
+          focusChatInputFallback();
+        }}
+        onClose={() => setChatMicPromptReason(null)}
+      />
     </div>
   );
 };

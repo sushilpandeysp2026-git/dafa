@@ -43,8 +43,12 @@ import {
   type AnalyzedLegalQuery,
 } from './legalQueryIntent';
 import {
+  getCachedClientTtsAudioAsync,
+  playTtsWavBase64AndWait,
   registerVoiceStopHook,
+  setCachedClientTtsAudio,
   speakWithBrowserFallback,
+  splitSpeechChunksProgressive,
   stopAllVoicePlayback,
   unlockVoiceAudioPlayback,
 } from './voiceAudioPlayer';
@@ -1130,8 +1134,20 @@ export async function runLocalPortalAiSearch(params: {
 }
 
 let activeLocalSpeechEndCb: (() => void) | null = null;
+let activeLocalSpeechSeq = 0;
+let activeLocalSpeechAbort: AbortController | null = null;
+let freeTtsUnavailableInPortalSearch = false;
 
 function clearLocalSpeechEndCb(): void {
+  activeLocalSpeechSeq += 1;
+  if (activeLocalSpeechAbort) {
+    try {
+      activeLocalSpeechAbort.abort();
+    } catch {
+      // ignore
+    }
+    activeLocalSpeechAbort = null;
+  }
   const cb = activeLocalSpeechEndCb;
   activeLocalSpeechEndCb = null;
   if (cb) {
@@ -1143,7 +1159,7 @@ function clearLocalSpeechEndCb(): void {
   }
 }
 
-registerVoiceStopHook(clearLocalSpeechEndCb);
+registerVoiceStopHook(clearLocalSpeechEndCb, 'search');
 
 export function stopLocalNepaliSpeech(): void {
   clearLocalSpeechEndCb();
@@ -1152,22 +1168,142 @@ export function stopLocalNepaliSpeech(): void {
 
 export function speakLocalNepaliText(text: string, onEnd?: () => void, label?: string): void {
   const clean = cleanSpokenNepali(text || '');
-  if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (!clean || typeof window === 'undefined') {
     onEnd?.();
     return;
   }
   unlockVoiceAudioPlayback();
   stopLocalNepaliSpeech();
+
+  const mySeq = ++activeLocalSpeechSeq;
+  const isCancelled = () => mySeq !== activeLocalSpeechSeq;
   activeLocalSpeechEndCb = onEnd || null;
-  const started = speakWithBrowserFallback(clean, 'ne', {
-    voiceStyle: 'nepali_documentary',
-    label: label || 'खोज सारांश वाचन',
-    source: 'search',
-    onEnd: () => clearLocalSpeechEndCb(),
-    onError: () => clearLocalSpeechEndCb(),
-  });
-  if (!started) {
-    clearLocalSpeechEndCb();
-  }
+  const speechLabel = label || 'खोज सारांश वाचन';
+
+  const startOfflineFallback = (fallbackText: string) => {
+    if (isCancelled()) return;
+    if (!('speechSynthesis' in window)) {
+      clearLocalSpeechEndCb();
+      return;
+    }
+    const started = speakWithBrowserFallback(fallbackText, 'ne', {
+      voiceStyle: 'nepali_documentary',
+      label: speechLabel,
+      source: 'search',
+      onEnd: () => clearLocalSpeechEndCb(),
+      onError: () => clearLocalSpeechEndCb(),
+    });
+    if (!started) {
+      clearLocalSpeechEndCb();
+    }
+  };
+
+  const offlineNow =
+    freeTtsUnavailableInPortalSearch ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false);
+
+  const abortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  activeLocalSpeechAbort = abortCtrl;
+  const chunks = splitSpeechChunksProgressive(clean, 95, 420, 12);
+
+  const fetchSagarChunk = async (chunkText: string, timeoutMs: number): Promise<string | null> => {
+    const cacheKey = `FREE_SAGAR::ne::${chunkText}`;
+    const cached = await getCachedClientTtsAudioAsync(cacheKey);
+    if (cached) return cached;
+    if (offlineNow || freeTtsUnavailableInPortalSearch || isCancelled()) return null;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (isCancelled() || abortCtrl?.signal.aborted) return null;
+      const reqCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const onParentAbort = () => reqCtrl?.abort();
+      if (abortCtrl && reqCtrl) {
+        abortCtrl.signal.addEventListener('abort', onParentAbort, { once: true });
+      }
+      const timer = reqCtrl ? window.setTimeout(() => reqCtrl.abort(), timeoutMs) : null;
+      try {
+        const res = await fetch('/api/free-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: reqCtrl?.signal,
+          body: JSON.stringify({ text: chunkText, language: 'ne' }),
+        });
+        if (res.status === 404 || res.status === 405) {
+          freeTtsUnavailableInPortalSearch = true;
+          return null;
+        }
+        const parsed = await res.json().catch(() => null);
+        if (res.ok && parsed?.success && parsed?.audioBase64) {
+          const b64 = String(parsed.audioBase64);
+          setCachedClientTtsAudio(cacheKey, b64);
+          return b64;
+        }
+        if (attempt === 0 && res.status >= 500 && !isCancelled()) {
+          continue;
+        }
+        return null;
+      } catch {
+        if (
+          attempt === 0 &&
+          !isCancelled() &&
+          !abortCtrl?.signal.aborted &&
+          !(typeof navigator !== 'undefined' && navigator.onLine === false)
+        ) {
+          continue;
+        }
+        return null;
+      } finally {
+        if (timer !== null) window.clearTimeout(timer);
+        if (abortCtrl && reqCtrl) {
+          abortCtrl.signal.removeEventListener('abort', onParentAbort);
+        }
+      }
+    }
+    return null;
+  };
+
+  void (async () => {
+    try {
+      let nextPromise: Promise<string | null> | null = fetchSagarChunk(chunks[0], 8500);
+      for (let i = 0; i < chunks.length; i++) {
+        if (isCancelled()) return;
+        const b64 = await (nextPromise ?? fetchSagarChunk(chunks[i], 10500));
+        if (isCancelled()) return;
+
+        if (!b64) {
+          startOfflineFallback(chunks.slice(i).join(' '));
+          return;
+        }
+
+        nextPromise = i + 1 < chunks.length ? fetchSagarChunk(chunks[i + 1], 10500) : null;
+        const outcome = await playTtsWavBase64AndWait(b64, {
+          mimeType: 'audio/mpeg',
+          voiceStyle: 'nepali_documentary',
+          label: speechLabel,
+          source: 'search',
+          isCancelled,
+        });
+
+        if (isCancelled() || outcome === 'stopped' || outcome === 'blocked') {
+          if (!isCancelled()) clearLocalSpeechEndCb();
+          return;
+        }
+        if (outcome === 'failed') {
+          startOfflineFallback(chunks.slice(i).join(' '));
+          return;
+        }
+      }
+      if (!isCancelled()) {
+        clearLocalSpeechEndCb();
+      }
+    } catch {
+      if (!isCancelled()) {
+        startOfflineFallback(clean);
+      }
+    } finally {
+      if (activeLocalSpeechAbort === abortCtrl) {
+        activeLocalSpeechAbort = null;
+      }
+    }
+  })();
 }
 

@@ -1,6 +1,6 @@
 import { cleanSpokenNepali } from './cleanSpokenNepali';
 import {
-  getCachedClientTtsAudio,
+  getCachedClientTtsAudioAsync,
   playTtsWavBase64AndWait,
   registerVoiceStopHook,
   setCachedClientTtsAudio,
@@ -31,8 +31,8 @@ export interface NarrateOptions {
   isCancelled?: () => boolean;
 }
 
-const FIRST_CHUNK_TIMEOUT_MS = 4800;
-const NEXT_CHUNK_TIMEOUT_MS = 8500;
+const FIRST_CHUNK_TIMEOUT_MS = 8500;
+const NEXT_CHUNK_TIMEOUT_MS = 11500;
 const LOOKAHEAD_CONCURRENCY = 2;
 
 let activeNarratorAbort: AbortController | null = null;
@@ -48,7 +48,7 @@ function cancelActiveNarratorRequests(): void {
   }
 }
 
-registerVoiceStopHook(cancelActiveNarratorRequests);
+registerVoiceStopHook(cancelActiveNarratorRequests, 'narrator');
 
 async function postJsonWithTimeout(
   url: string,
@@ -167,11 +167,7 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
     }
   };
 
-  // Instant <50ms bypass when offline (skip waiting for network timeouts)
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    startOfflineFallbackFrom(0);
-    return;
-  }
+  const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   onStatus?.('loading');
 
@@ -180,16 +176,20 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
   const abortedOrCancelled = () => Boolean(isCancelled?.() || sessionAbort.signal.aborted);
 
   const useFreeMaleNeuralTts = language === 'ne' || !userApiKey;
-  const authHeaders = useFreeMaleNeuralTts
-    ? ({} as Record<string, string>)
-    : await getFirebaseAuthHeaders().catch(() => ({} as Record<string, string>));
+  const authHeaders =
+    useFreeMaleNeuralTts || isOfflineNow
+      ? ({} as Record<string, string>)
+      : await getFirebaseAuthHeaders().catch(() => ({} as Record<string, string>));
 
   const fetchChunkAudio = async (chunkIndex: number): Promise<string> => {
     const chunkText = chunks[chunkIndex];
     const voiceTag = useFreeMaleNeuralTts ? 'FREE_SAGAR' : LOCKED_GEMINI_VOICE_NAME;
     const cacheKey = `${voiceTag}::${language}::${chunkText}`;
-    const cached = getCachedClientTtsAudio(cacheKey);
+    const cached = await getCachedClientTtsAudioAsync(cacheKey);
     if (cached) return cached;
+    if (isOfflineNow || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      throw new Error('Offline without cached chunk');
+    }
 
     const timeoutMs = chunkIndex === 0 ? FIRST_CHUNK_TIMEOUT_MS : NEXT_CHUNK_TIMEOUT_MS;
 
@@ -258,8 +258,12 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
         return;
       }
 
-      const audioBase64 = await (prefetchQueue.get(i) || fetchChunkAudio(i));
+      let audioBase64 = await (prefetchQueue.get(i) || fetchChunkAudio(i));
       prefetchQueue.delete(i);
+
+      if (!audioBase64 && !abortedOrCancelled()) {
+        audioBase64 = await fetchChunkAudio(i).catch(() => '');
+      }
 
       if (abortedOrCancelled()) {
         stopAllVoicePlayback();
@@ -284,6 +288,7 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
       });
 
       const playOutcome = await playTtsWavBase64AndWait(audioBase64, {
+        mimeType: 'audio/mpeg',
         voiceStyle: 'nepali_documentary',
         label: `PDF पृष्ठ वाचन (${i + 1}/${chunks.length})`,
         source: 'narrator',

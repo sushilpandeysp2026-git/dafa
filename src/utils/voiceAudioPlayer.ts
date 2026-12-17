@@ -32,7 +32,7 @@ export interface ActiveSpeechState {
 
 let activeSpeechState: ActiveSpeechState = { isSpeaking: false, label: '' };
 const activeSpeechListeners = new Set<(state: ActiveSpeechState) => void>();
-const externalStopHooks = new Set<() => void>();
+const externalStopHooks = new Map<() => void, ActiveSpeechState['source'] | undefined>();
 
 export function getActiveSpeechState(): ActiveSpeechState {
   return activeSpeechState;
@@ -66,8 +66,11 @@ export function subscribeActiveSpeechState(
   };
 }
 
-export function registerVoiceStopHook(hook: () => void): () => void {
-  externalStopHooks.add(hook);
+export function registerVoiceStopHook(
+  hook: () => void,
+  ownerSource?: ActiveSpeechState['source']
+): () => void {
+  externalStopHooks.set(hook, ownerSource);
   return () => {
     externalStopHooks.delete(hook);
   };
@@ -193,7 +196,7 @@ export function unlockVoiceAudioPlayback(): void {
   }
 }
 
-export function stopAllVoicePlayback(): void {
+export function stopAllVoicePlayback(exceptSource?: ActiveSpeechState['source']): void {
   activeSpeechToken += 1;
 
   if (sharedAudioEl) {
@@ -244,7 +247,10 @@ export function stopAllVoicePlayback(): void {
     cb();
   }
 
-  for (const hook of externalStopHooks) {
+  for (const [hook, ownerSource] of externalStopHooks.entries()) {
+    if (exceptSource && ownerSource === exceptSource) {
+      continue;
+    }
     try {
       hook();
     } catch {
@@ -351,7 +357,7 @@ export async function playTtsWavBase64(
     return 'failed';
   }
 
-  stopAllVoicePlayback();
+  stopAllVoicePlayback(callbacks?.source);
   const myToken = activeSpeechToken;
   const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
 
@@ -363,67 +369,15 @@ export async function playTtsWavBase64(
     return 'failed';
   }
 
-  // Prefer Web Audio API DSP chain first for clean broadcast bass, live speed rate, & clarity
-  const ctx = getOrCreatePlaybackCtx();
-  if (ctx) {
-    try {
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
-      }
-      if (myToken !== activeSpeechToken) {
-        return 'stopped';
-      }
-      const copyBuf = wavBytes.slice().buffer;
-      const decoded = await ctx.decodeAudioData(copyBuf);
-      if (myToken !== activeSpeechToken) {
-        return 'stopped';
-      }
-      const source = ctx.createBufferSource();
-      source.buffer = decoded;
-      const fxNodes = connectCinematicVoiceChain(ctx, source, voiceStyle);
-      activeBufferSource = source;
-      activeAuxNodes = fxNodes;
-      activeCallbacks = { onEnd: callbacks?.onEnd };
-      source.onended = () => {
-        if (activeBufferSource === source) activeBufferSource = null;
-        for (const n of fxNodes) {
-          try {
-            n.disconnect();
-          } catch {
-            // ignore
-          }
-        }
-        activeAuxNodes = [];
-        activeCallbacks = null;
-        notifyActiveSpeechState({ isSpeaking: false, label: '' });
-        callbacks?.onEnd?.();
-      };
-      notifyActiveSpeechState({
-        isSpeaking: true,
-        label: callbacks?.label || activeSpeechState.label || 'नेपाली आवाज',
-        source: callbacks?.source || activeSpeechState.source || 'tts',
-      });
-      callbacks?.onStart?.();
-      source.start(0);
-      return 'played';
-    } catch {
-      if (myToken !== activeSpeechToken) {
-        return 'stopped';
-      }
-      // Fall through cleanly to <audio> element playback
-    }
-  }
-
-  if (myToken !== activeSpeechToken) {
-    return 'stopped';
-  }
-
+  // Prefer <audio> element with preservesPitch=true first so Sagar Neural keeps its exact
+  // vocal pitch & timbre at every speed (0.75x–1.45x), falling back to WebAudio if needed.
   const detectedMime = detectAudioMimeType(wavBytes, callbacks?.mimeType);
   const blob = new Blob([wavBytes as BlobPart], { type: detectedMime });
   const objectUrl = URL.createObjectURL(blob);
   sharedObjectUrl = objectUrl;
 
   const el = getOrCreateAudioEl();
+  let elPlayErr: any = null;
   if (el) {
     try {
       currentPlaybackRate = clampVoiceRate(getStoredVoiceRate());
@@ -432,6 +386,12 @@ export async function playTtsWavBase64(
       el.playbackRate = currentPlaybackRate;
       if ('preservesPitch' in el) {
         (el as any).preservesPitch = true;
+      }
+      if ('mozPreservesPitch' in el) {
+        (el as any).mozPreservesPitch = true;
+      }
+      if ('webkitPreservesPitch' in el) {
+        (el as any).webkitPreservesPitch = true;
       }
       el.src = objectUrl;
       el.load();
@@ -465,6 +425,7 @@ export async function playTtsWavBase64(
       }
       return 'played';
     } catch (err: any) {
+      elPlayErr = err;
       el.onended = null;
       el.onerror = null;
       activeCallbacks = null;
@@ -472,60 +433,69 @@ export async function playTtsWavBase64(
         revokeObjectUrl();
         return 'stopped';
       }
-      // Fallback to unlocked AudioContext playback if <audio> play failed
-      const fallbackCtx = getOrCreatePlaybackCtx();
-      if (fallbackCtx) {
-        try {
-          if (fallbackCtx.state === 'suspended') {
-            await fallbackCtx.resume();
+    }
+  }
+
+  // Fallback to unlocked AudioContext playback if <audio> play failed or is unavailable
+  const fallbackCtx = getOrCreatePlaybackCtx();
+  if (fallbackCtx) {
+    try {
+      if (fallbackCtx.state === 'suspended') {
+        await fallbackCtx.resume();
+      }
+      if (myToken !== activeSpeechToken) {
+        revokeObjectUrl();
+        return 'stopped';
+      }
+      const copyBuf = wavBytes.slice().buffer;
+      const decoded = await fallbackCtx.decodeAudioData(copyBuf);
+      if (myToken !== activeSpeechToken) {
+        revokeObjectUrl();
+        return 'stopped';
+      }
+      const source = fallbackCtx.createBufferSource();
+      source.buffer = decoded;
+      const fxNodes = connectCinematicVoiceChain(fallbackCtx, source, voiceStyle);
+      activeBufferSource = source;
+      activeAuxNodes = fxNodes;
+      activeCallbacks = { onEnd: callbacks?.onEnd };
+      source.onended = () => {
+        if (activeBufferSource === source) activeBufferSource = null;
+        for (const n of fxNodes) {
+          try {
+            n.disconnect();
+          } catch {
+            // ignore
           }
-          if (myToken !== activeSpeechToken) {
-            revokeObjectUrl();
-            return 'stopped';
-          }
-          const copyBuf = wavBytes.slice().buffer;
-          const decoded = await fallbackCtx.decodeAudioData(copyBuf);
-          if (myToken !== activeSpeechToken) {
-            revokeObjectUrl();
-            return 'stopped';
-          }
-          const source = fallbackCtx.createBufferSource();
-          source.buffer = decoded;
-          const fxNodes = connectCinematicVoiceChain(fallbackCtx, source, voiceStyle);
-          activeBufferSource = source;
-          activeAuxNodes = fxNodes;
-          activeCallbacks = { onEnd: callbacks?.onEnd };
-          source.onended = () => {
-            if (activeBufferSource === source) activeBufferSource = null;
-            activeAuxNodes = [];
-            activeCallbacks = null;
-            revokeObjectUrl();
-            notifyActiveSpeechState({ isSpeaking: false, label: '' });
-            callbacks?.onEnd?.();
-          };
-          notifyActiveSpeechState({
-            isSpeaking: true,
-            label: callbacks?.label || activeSpeechState.label || 'नेपाली आवाज',
-            source: callbacks?.source || activeSpeechState.source || 'tts',
-          });
-          callbacks?.onStart?.();
-          source.start(0);
-          return 'played';
-        } catch {
-          // AudioContext decode/play also failed
         }
+        activeAuxNodes = [];
+        activeCallbacks = null;
+        revokeObjectUrl();
+        notifyActiveSpeechState({ isSpeaking: false, label: '' });
+        callbacks?.onEnd?.();
+      };
+      notifyActiveSpeechState({
+        isSpeaking: true,
+        label: callbacks?.label || activeSpeechState.label || 'नेपाली आवाज',
+        source: callbacks?.source || activeSpeechState.source || 'tts',
+      });
+      callbacks?.onStart?.();
+      source.start(0);
+      return 'played';
+    } catch {
+      if (myToken !== activeSpeechToken) {
+        revokeObjectUrl();
+        return 'stopped';
       }
-      revokeObjectUrl();
-      callbacks?.onError?.();
-      if (err?.name === 'NotAllowedError') {
-        return 'blocked';
-      }
-      return 'failed';
     }
   }
 
   revokeObjectUrl();
+  notifyActiveSpeechState({ isSpeaking: false, label: '' });
   callbacks?.onError?.();
+  if (elPlayErr?.name === 'NotAllowedError') {
+    return 'blocked';
+  }
   return 'failed';
 }
 
@@ -680,8 +650,63 @@ export function splitSpeechChunksProgressive(
   return chunks.slice(0, maxChunks);
 }
 
-const CLIENT_TTS_CACHE_MAX = 36;
+const CLIENT_TTS_CACHE_MAX = 48;
 const clientTtsWavCache = new Map<string, string>();
+const TTS_IDB_NAME = 'nepal_legal_tts_offline_cache_v1';
+const TTS_IDB_STORE = 'audio_chunks';
+const TTS_IDB_MAX_ENTRIES = 160;
+let ttsIdbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openTtsCacheDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (ttsIdbPromise) return ttsIdbPromise;
+  ttsIdbPromise = new Promise(resolve => {
+    try {
+      const req = indexedDB.open(TTS_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(TTS_IDB_STORE)) {
+          const store = db.createObjectStore(TTS_IDB_STORE, { keyPath: 'key' });
+          store.createIndex('ts', 'ts', { unique: false });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return ttsIdbPromise;
+}
+
+function writeTtsIdb(key: string, audioBase64: string): void {
+  void openTtsCacheDb().then(db => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(TTS_IDB_STORE, 'readwrite');
+      const store = tx.objectStore(TTS_IDB_STORE);
+      store.put({ key, audioBase64, ts: Date.now() });
+      const countReq = store.count();
+      countReq.onsuccess = () => {
+        const total = countReq.result || 0;
+        if (total > TTS_IDB_MAX_ENTRIES) {
+          const idx = store.index('ts');
+          let toDelete = total - TTS_IDB_MAX_ENTRIES;
+          idx.openCursor().onsuccess = ev => {
+            const cursor = (ev.target as IDBRequest<IDBCursorWithValue | null>).result;
+            if (cursor && toDelete > 0) {
+              cursor.delete();
+              toDelete -= 1;
+              cursor.continue();
+            }
+          };
+        }
+      };
+    } catch {
+      // ignore IndexedDB quota/private-mode errors
+    }
+  });
+}
 
 export function getCachedClientTtsAudio(key: string): string | undefined {
   const hit = clientTtsWavCache.get(key);
@@ -691,6 +716,31 @@ export function getCachedClientTtsAudio(key: string): string | undefined {
   return hit;
 }
 
+export async function getCachedClientTtsAudioAsync(key: string): Promise<string | undefined> {
+  const memHit = getCachedClientTtsAudio(key);
+  if (memHit) return memHit;
+  const db = await openTtsCacheDb();
+  if (!db) return undefined;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(TTS_IDB_STORE, 'readonly');
+      const req = tx.objectStore(TTS_IDB_STORE).get(key);
+      req.onsuccess = () => {
+        const b64 = req.result?.audioBase64;
+        if (typeof b64 === 'string' && b64.length > 0) {
+          clientTtsWavCache.set(key, b64);
+          resolve(b64);
+        } else {
+          resolve(undefined);
+        }
+      };
+      req.onerror = () => resolve(undefined);
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
 export function setCachedClientTtsAudio(key: string, base64Wav: string): void {
   if (!key || !base64Wav) return;
   if (clientTtsWavCache.size >= CLIENT_TTS_CACHE_MAX) {
@@ -698,6 +748,7 @@ export function setCachedClientTtsAudio(key: string, base64Wav: string): void {
     if (oldest) clientTtsWavCache.delete(oldest);
   }
   clientTtsWavCache.set(key, base64Wav);
+  writeTtsIdb(key, base64Wav);
 }
 
 let cachedBrowserVoices: SpeechSynthesisVoice[] = [];
@@ -739,7 +790,8 @@ const FEMALE_HINTS =
 function pickBestSpeechVoice(
   lang: 'ne' | 'en',
   textSample: string,
-  _voiceStyle: VoiceStylePref = 'nepali_documentary'
+  _voiceStyle: VoiceStylePref = 'nepali_documentary',
+  allowNonNepaliFallback = false
 ): SpeechSynthesisVoice | undefined {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
   let voices = refreshVoicesCache();
@@ -755,13 +807,20 @@ function pickBestSpeechVoice(
   const isLocked = getStoredVoiceLock();
   const hasDevanagari = /[\u0900-\u097F]/.test(textSample);
 
-  // If voice lock is enabled and we already pinned a non-female voice URI, reuse that exact voice consistently
+  // If voice lock is enabled and we already pinned a native Nepali voice URI, reuse it consistently
   if (isLocked && (hasDevanagari || lang === 'ne')) {
     const savedUri = pinnedSessionVoiceUri || getStoredLockedBrowserVoiceUri();
     if (savedUri) {
       const pinned = voices.find(v => v.voiceURI === savedUri || v.name === savedUri);
       const pinnedDesc = `${pinned?.name || ''} ${pinned?.voiceURI || ''}`.toLowerCase();
-      if (pinned && !FEMALE_HINTS.test(pinnedDesc)) {
+      const pinnedLang = (pinned?.lang || '').toLowerCase();
+      const pinnedIsNativeNepali =
+        pinnedLang === 'ne-np' || pinnedLang === 'ne' || pinnedLang.startsWith('ne-');
+      if (
+        pinned &&
+        !FEMALE_HINTS.test(pinnedDesc) &&
+        (pinnedIsNativeNepali || allowNonNepaliFallback)
+      ) {
         return pinned;
       }
     }
@@ -781,35 +840,59 @@ function pickBestSpeechVoice(
     return enVoices[0] || voices[0];
   }
 
-  // Devanagari text (Nepali legal text):
-  // Prioritize native Nepali male first, then any fluent native Nepali (deep pitch shifted),
-  // then Devanagari male — never use high-pitched female voice unless no alternative exists.
-  const scored = voices.map(v => {
+  // Devanagari / Nepali legal text:
+  // Strictly select native Nepali (ne-NP / ne) voices first. If none are enumerated in getVoices(),
+  // return undefined (unless allowNonNepaliFallback=true) so utterance.lang='ne-NP' lets the OS
+  // resolve its Nepali TTS pack without forcing a Hindi (hi-IN) voice object.
+  const nepaliVoices = voices.filter(v => {
+    const vLang = (v.lang || '').toLowerCase();
+    return vLang === 'ne-np' || vLang === 'ne' || vLang.startsWith('ne-');
+  });
+
+  if (nepaliVoices.length > 0) {
+    const scoredNe = nepaliVoices.map(v => {
+      const nameUri = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
+      const isExplicitFemale = FEMALE_HINTS.test(nameUri);
+      const isExplicitMale = MALE_HINTS.test(nameUri) && !isExplicitFemale;
+      let score = 22000;
+      if (isExplicitMale) score = 30000;
+      else if (!isExplicitFemale) score = 26000;
+      if (v.localService) score += 500;
+      return { voice: v, score };
+    });
+    scoredNe.sort((a, b) => b.score - a.score);
+    const chosenNe = scoredNe[0]?.voice;
+    if (chosenNe && isLocked) {
+      const id = chosenNe.voiceURI || chosenNe.name;
+      if (id) {
+        pinnedSessionVoiceUri = id;
+        setStoredLockedBrowserVoiceUri(id);
+      }
+    }
+    return chosenNe;
+  }
+
+  if (!allowNonNepaliFallback) {
+    return undefined;
+  }
+
+  const scoredFallback = voices.map(v => {
     const nameUri = `${v.name || ''} ${v.voiceURI || ''}`.toLowerCase();
     const vLang = (v.lang || '').toLowerCase();
     const isExplicitFemale = FEMALE_HINTS.test(nameUri);
     const isExplicitMale = MALE_HINTS.test(nameUri) && !isExplicitFemale;
-    const isNativeNepali = vLang === 'ne-np' || vLang === 'ne' || vLang.startsWith('ne-');
     const isDevanagariLang =
-      isNativeNepali ||
       vLang.startsWith('hi') ||
       vLang.startsWith('mr') ||
       vLang.startsWith('sa') ||
       vLang.startsWith('bho');
 
     let score = 0;
-
-    if (isNativeNepali && isExplicitMale) {
-      score = 30000;
-    } else if (isNativeNepali && !isExplicitFemale) {
-      score = 24000;
-    } else if (isDevanagariLang && isExplicitMale) {
-      score = 20000;
+    if (isDevanagariLang && isExplicitMale) {
+      score = 18000;
       if (/hia|hie|hid|hemant|madhur|rishi|prabhat/i.test(nameUri)) {
-        score += 2000;
+        score += 1500;
       }
-    } else if (isNativeNepali) {
-      score = 13000;
     } else if (isDevanagariLang && !isExplicitFemale) {
       score = 9000;
     } else if (isDevanagariLang) {
@@ -819,20 +902,11 @@ function pickBestSpeechVoice(
     } else {
       score = 10;
     }
-
     return { voice: v, score };
   });
 
-  scored.sort((a, b) => b.score - a.score);
-  const chosen = scored[0]?.voice;
-  if (chosen && isLocked && (hasDevanagari || lang === 'ne')) {
-    const id = chosen.voiceURI || chosen.name;
-    if (id) {
-      pinnedSessionVoiceUri = id;
-      setStoredLockedBrowserVoiceUri(id);
-    }
-  }
-  return chosen;
+  scoredFallback.sort((a, b) => b.score - a.score);
+  return scoredFallback[0]?.voice;
 }
 
 export function resetAndRelockBestVoice(): void {
@@ -863,19 +937,21 @@ export function speakWithBrowserFallback(
   const voiceStyle: VoiceStylePref = callbacks?.voiceStyle || 'nepali_documentary';
 
   try {
-    stopAllVoicePlayback();
+    stopAllVoicePlayback(callbacks?.source);
     const myToken = ++activeSpeechToken;
     const chunks = splitSpeechChunks(clean.slice(0, 24000));
-    const matchedVoice = pickBestSpeechVoice(lang, clean, voiceStyle);
     const hasDevanagari = /[\u0900-\u097F]/.test(clean);
-    const utteranceLang =
-      lang === 'en' && !hasDevanagari
-        ? 'en-US'
-        : matchedVoice?.lang || 'ne-NP';
+    let matchedVoice = pickBestSpeechVoice(lang, clean, voiceStyle, false);
+    let fallbackRetriedForChunk = false;
 
-    const voiceDescriptor = `${matchedVoice?.name || ''} ${matchedVoice?.voiceURI || ''}`.toLowerCase();
-    const isActuallyMale =
-      MALE_HINTS.test(voiceDescriptor) && !FEMALE_HINTS.test(voiceDescriptor);
+    const getUtteranceParams = () => {
+      const utteranceLang =
+        lang === 'en' && !hasDevanagari ? 'en-US' : matchedVoice?.lang || 'ne-NP';
+      const voiceDescriptor = `${matchedVoice?.name || ''} ${matchedVoice?.voiceURI || ''}`.toLowerCase();
+      const isActuallyMale =
+        MALE_HINTS.test(voiceDescriptor) && !FEMALE_HINTS.test(voiceDescriptor);
+      return { utteranceLang, isActuallyMale };
+    };
 
     let idx = 0;
     let started = false;
@@ -894,11 +970,12 @@ export function speakWithBrowserFallback(
 
       const currentChunkIdx = idx++;
       const chunkText = chunks[currentChunkIdx];
+      const { utteranceLang, isActuallyMale } = getUtteranceParams();
       const utterance = new SpeechSynthesisUtterance(chunkText);
       utterance.lang = utteranceLang;
 
-      // Keep locked consistent deep male documentary voice & live speed across every chunk
-      utterance.pitch = isActuallyMale ? 0.88 : 0.65;
+      // Keep clear deep male Nepali tone (0.76 for native female ne-NP, 0.90 for male)
+      utterance.pitch = isActuallyMale ? 0.90 : 0.76;
       const baseRate = clampVoiceRate(getStoredVoiceRate());
       utterance.rate = Math.max(0.75, Math.min(1.45, baseRate));
 
@@ -915,7 +992,7 @@ export function speakWithBrowserFallback(
           started = true;
           notifyActiveSpeechState({
             isSpeaking: true,
-            label: callbacks?.label || activeSpeechState.label || 'ब्राउजर आवाज',
+            label: callbacks?.label || activeSpeechState.label || 'नेपाली अफलाइन आवाज',
             source: callbacks?.source || activeSpeechState.source || 'tts',
           });
           callbacks?.onStart?.();
@@ -925,11 +1002,23 @@ export function speakWithBrowserFallback(
       utterance.onend = () => {
         if (chunkFinished || myToken !== activeSpeechToken) return;
         chunkFinished = true;
+        fallbackRetriedForChunk = false;
         speakNextChunk();
       };
       utterance.onerror = () => {
         if (chunkFinished || myToken !== activeSpeechToken) return;
         chunkFinished = true;
+        // If native ne-NP failed because device lacks Nepali TTS pack, try closest Devanagari fallback once
+        if (!matchedVoice && !fallbackRetriedForChunk && (hasDevanagari || lang === 'ne')) {
+          const altVoice = pickBestSpeechVoice(lang, clean, voiceStyle, true);
+          if (altVoice) {
+            fallbackRetriedForChunk = true;
+            matchedVoice = altVoice;
+            idx = Math.max(0, currentChunkIdx);
+            speakNextChunk();
+            return;
+          }
+        }
         if (idx < chunks.length) {
           speakNextChunk();
         } else {
@@ -949,7 +1038,7 @@ export function speakWithBrowserFallback(
 
     notifyActiveSpeechState({
       isSpeaking: true,
-      label: callbacks?.label || activeSpeechState.label || 'ब्राउजर आवाज',
+      label: callbacks?.label || activeSpeechState.label || 'नेपाली अफलाइन आवाज',
       source: callbacks?.source || activeSpeechState.source || 'tts',
     });
     callbacks?.onStart?.();

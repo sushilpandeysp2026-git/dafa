@@ -7,6 +7,7 @@ import {
 } from './legalSearch.js';
 import {
   getCachedClientTtsAudio,
+  getCachedClientTtsAudioAsync,
   playTtsWavBase64,
   registerVoiceStopHook,
   setCachedClientTtsAudio,
@@ -578,7 +579,7 @@ function resetSabdakoshSpeechStateOnly(): void {
   }
 }
 
-registerVoiceStopHook(resetSabdakoshSpeechStateOnly);
+registerVoiceStopHook(resetSabdakoshSpeechStateOnly, 'sabdakosh');
 
 export function isSabdakoshEntrySpeaking(id: string): boolean {
   return activeSpeakingEntryId === id;
@@ -657,6 +658,26 @@ export function speakSabdakoshEntry(
 
   void (async () => {
     try {
+      const idbAudio = await getCachedClientTtsAudioAsync(cacheKey);
+      if (myToken !== sabdakoshSpeechToken) return;
+      if (idbAudio) {
+        const outcome = await playTtsWavBase64(idbAudio, {
+          mimeType: 'audio/mpeg',
+          voiceStyle: 'nepali_documentary',
+          label,
+          source: 'sabdakosh',
+          onEnd: () => clearIfActive('end'),
+          onError: () => fallbackOffline(),
+        });
+        if (outcome === 'failed' || outcome === 'blocked') {
+          fallbackOffline();
+        }
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        fallbackOffline();
+        return;
+      }
       const resp = await safeFetchJson('/api/free-tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

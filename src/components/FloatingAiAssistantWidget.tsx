@@ -40,6 +40,7 @@ import {
 } from '../utils/voicePreferences';
 import {
   getCachedClientTtsAudio,
+  getCachedClientTtsAudioAsync,
   playTtsWavBase64AndWait,
   setCachedClientTtsAudio,
   speakWithBrowserFallback,
@@ -67,6 +68,7 @@ import {
 import { loadFolderPdfRegistry } from '../utils/nepaliPhoneticMatch';
 import { hydrateSharedLearningRules } from '../services/searchQaSyncService';
 import { SearchFeedbackControls } from './SearchFeedbackControls';
+import { MicPermissionPromptModal } from './MicPermissionPromptModal';
 
 export interface MatchedVoiceDocRef {
   pdfPath: string;
@@ -282,6 +284,10 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [voiceError, setVoiceError] = useState<string>('');
   const [, setIsMicPermissionError] = useState<boolean>(false);
   const [, setMicPermissionBlockedPermanent] = useState<boolean>(false);
+  const [micPromptModalReason, setMicPromptModalReason] = useState<
+    'prompt' | 'browser_denied' | 'iframe_blocked' | 'insecure_context' | 'unsupported' | null
+  >(null);
+  const [micPromptRequesting, setMicPromptRequesting] = useState<boolean>(false);
   const [, setMicGrantedPersistent] = useState<boolean>(() =>
     hasGrantedMicPermission()
   );
@@ -560,10 +566,48 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       }
 
       // Zero-key voice playback:
-      // 1) If offline or /api/free-tts route is missing (404/405), jump straight to browser speechSynthesis
-      // 2) Otherwise stream free ne-NP-SagarNeural (Nepali Male Pahadi) in compact chunks so Chunk 0 starts fast
+      // 1) Compact first chunk (~95 chars) + moderate chunks (~380 chars) start SagarNeural ~2x faster.
+      // 2) If offline or /api/free-tts route is missing, play persistent IndexedDB SagarNeural chunks if cached,
+      //    otherwise speak strictly in Nepali (ne-NP) via device TTS.
+      const selectedVoiceName = 'FREE_SAGAR';
+      const chunks = splitSpeechChunksProgressive(clean, 95, 380, 24);
+      const makeTtsCacheKey = (chunkText: string) =>
+        `${selectedVoiceName}::${lang}::${chunkText}`;
+
       const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
       if (offlineNow || freeTtsRouteMissingInDeployment) {
+        const cachedChunks: string[] = [];
+        let allCached = true;
+        for (const c of chunks) {
+          const hit = await getCachedClientTtsAudioAsync(makeTtsCacheKey(c));
+          if (!hit) {
+            allCached = false;
+            break;
+          }
+          cachedChunks.push(hit);
+        }
+        if (isCancelled()) return;
+
+        if (allCached && cachedChunks.length > 0) {
+          setVoiceStage('');
+          setIsTtsPreparing(false);
+          for (let i = 0; i < cachedChunks.length; i++) {
+            if (isCancelled()) return;
+            const playOutcome = await playBase64Wav(
+              cachedChunks[i],
+              chunks.slice(i).join(' '),
+              lang,
+              seqId
+            );
+            if (isCancelled() || playOutcome === 'stopped' || playOutcome === 'blocked') {
+              setIsSpeaking(false);
+              return;
+            }
+          }
+          if (!isCancelled()) setIsSpeaking(false);
+          return;
+        }
+
         const spokeOffline = speakWithBrowserFallback(clean, lang, {
           voiceStyle,
           onStart: () => setIsSpeaking(true),
@@ -574,23 +618,16 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         setIsTtsPreparing(false);
         if (!spokeOffline) {
           setIsSpeaking(false);
-          setVoiceNotice('यो डिभाइसमा अफलाइन आवाज उपलब्ध छैन।');
+          setVoiceNotice('यो डिभाइसमा अफलाइन नेपाली आवाज उपलब्ध छैन।');
         }
         return;
       }
 
-      const selectedVoiceName = 'FREE_SAGAR';
       setIsTtsPreparing(true);
-
-      // Compact first chunk (~160 chars) + moderate subsequent chunks (~420 chars) keep every
-      // ne-NP-SagarNeural request fast (<3s) even on mobile cellular networks.
-      const chunks = splitSpeechChunksProgressive(clean, 160, 420, 24);
-      const makeTtsCacheKey = (chunkText: string) =>
-        `${selectedVoiceName}::${lang}::${chunkText}`;
 
       const fetchChunkAudio = async (chunkText: string) => {
         const cKey = makeTtsCacheKey(chunkText);
-        const cachedHit = getCachedClientTtsAudio(cKey);
+        const cachedHit = await getCachedClientTtsAudioAsync(cKey);
         if (cachedHit) {
           return {
             ok: true,
@@ -605,9 +642,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           if (isCancelled()) {
             return { ok: false, status: 0, data: null };
           }
-          const reqStarted = Date.now();
           const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 4800) : null;
+          const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 9000) : null;
           try {
             const res = await fetch('/api/free-tts', {
               method: 'POST',
@@ -633,7 +669,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               setCachedClientTtsAudio(cKey, String(parsed.audioBase64));
               return { ok: true, status: res.status, data: parsed };
             }
-            if (attempt === 0 && !isCancelled() && Date.now() - reqStarted < 1800) {
+            if (attempt === 0 && !isCancelled() && res.status >= 500) {
               continue;
             }
             return { ok: false, status: res.status, data: parsed };
@@ -641,7 +677,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             if (
               attempt === 0 &&
               !isCancelled() &&
-              Date.now() - reqStarted < 1800 &&
               !(typeof navigator !== 'undefined' && navigator.onLine === false)
             ) {
               continue;
@@ -874,6 +909,11 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     }
   }, []);
 
+  const openMicPermissionPopup = useCallback(async () => {
+    const reason = await diagnoseMicBlockReason();
+    setMicPromptModalReason(reason === 'granted' ? 'prompt' : reason);
+  }, []);
+
   const startZeroKeySpeechRecognition = useCallback(() => {
     if (!isBrowserSpeechRecognitionSupported()) {
       focusQuickTypeFallback('यो ब्राउजरमा आवाज पहिचान समर्थित छैन। तल टाइप गरी सोध्नुहोस्।');
@@ -883,22 +923,23 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     setIsListening(true);
     setVoiceStage(
       preferredLang === 'en'
-        ? 'Listening continuously (2.4s pause or Send -> answers)...'
-        : 'निरन्तर सुन्दैछ — प्रश्न बोल्नुहोस् (२.४ सेकेन्ड रोकिँदा वा Send थिच्दा उत्तर बज्नेछ)...'
+        ? 'Listening (1.3s pause or Send -> fast answers)...'
+        : 'सुन्दैछ — प्रश्न बोल्नुहोस् (बोली सकेको १.३ सेकेन्डमै छिटो उत्तर आउँछ)...'
     );
 
     speechSessionRef.current = startBrowserSpeechRecognition({
       preferredLang,
-      silenceHoldMs: 2400,
+      silenceHoldMs: 1300,
       maxDurationMs: 60000,
       onStart: () => {
         markMicPermissionGranted();
+        setMicPromptModalReason(null);
       },
       onInterim: preview => {
         setInterimTranscript(preview);
       },
       onHoldCountdown: remSec => {
-        setVoiceStage(`बोली सकियो — ${remSec} सेकेन्डमा उत्तर बज्दैछ (वा तुरुन्त Send थिच्नुहोस्)...`);
+        setVoiceStage(`बोली सकियो — ${remSec} सेकेन्डमा उत्तर बज्दैछ...`);
       },
       onFinal: transcript => {
         speechSessionRef.current = null;
@@ -911,19 +952,25 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         setIsListening(false);
         setInterimTranscript('');
         setVoiceStage('');
-        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed|audio-capture|उपलब्ध छैन|माइक्रोफोन भेटिएन/i.test(errMsg)) {
-          focusQuickTypeFallback();
+        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed/i.test(errMsg)) {
+          markMicPermissionDenied();
+          void openMicPermissionPopup();
+          return;
+        }
+        if (/audio-capture|उपलब्ध छैन|माइक्रोफोन भेटिएन/i.test(errMsg)) {
+          focusQuickTypeFallback(errMsg);
           return;
         }
         setIsMicPermissionError(false);
         setVoiceError('');
-        setVoiceNotice(errMsg || 'तल सिधै टाइप गरी सोध्नुहोस् — उत्तर आवाजमै सुनाइनेछ।');
+        setVoiceNotice(errMsg || 'तल सिधै टाइप गरी सोध्नुहोस् — नेपाली आवाजमै उत्तर सुनाइनेछ।');
         window.setTimeout(() => quickInputRef.current?.focus(), 40);
       },
     });
   }, [
     focusQuickTypeFallback,
     handleLocalTranscriptCommand,
+    openMicPermissionPopup,
     preferredLang,
   ]);
 
@@ -938,20 +985,19 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
     if (isProcessing) return;
 
-    // Force AI Brain preload when user taps mic even if previously deferred on 2G/Save-Data
-    triggerAiPreloadNow(true);
-
-    // Hardcoded: fire getUserMedia({ audio: true }) synchronously as the very first action
-    // inside the mic button click handler (0ms delay), then immediately release tracks & launch Web Speech API.
+    // Fire getUserMedia({ audio: true }) synchronously as the VERY FIRST action inside the tap handler
+    // so mobile browsers pop up the native Allow Microphone prompt immediately with 0ms delay.
     const permissionPromise = triggerInstantMicPermissionPrompt();
 
     stopAudioPlayback();
     unlockVoiceAudioPlayback();
+    triggerAiPreloadNow(true);
 
     setHudVisible(true);
     setVoiceError('');
     setIsMicPermissionError(false);
     setMicPermissionBlockedPermanent(false);
+    setMicPromptModalReason(null);
     setVoiceNotice('');
     setInterimTranscript('');
     setAutoplayBlocked(false);
@@ -966,24 +1012,21 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         markMicPermissionDenied();
         setIsMicPermissionError(true);
         const reason = await diagnoseMicBlockReason();
-        if (reason === 'iframe_blocked') {
-          setMicPermissionBlockedPermanent(true);
-          focusQuickTypeFallback('यो Preview फ्रेम (iframe) ले माइक्रोफोन रोकेको छ। कृपया एपलाई नयाँ ट्याबमा खोलेर माइक थिच्नुहोस् वा तल टाइप गरी सोध्नुहोस्।');
-        } else if (reason === 'insecure_context') {
-          setMicPermissionBlockedPermanent(true);
-          focusQuickTypeFallback('माइक्रोफोन प्रयोग गर्न सुरक्षित HTTPS जडान आवश्यक छ। तल टाइप गरी सोध्नुहोस्।');
-        } else {
-          setMicPermissionBlockedPermanent(reason === 'browser_denied');
-          focusQuickTypeFallback('माइक्रोफोन अनुमति अस्वीकृत/ब्लक छ। ब्राउजरको ठेगाना पट्टीको ताला (Lock) चिन्हबाट Microphone Allow गर्नुहोस् वा तल टाइप गरी सोध्नुहोस्।');
-        }
+        setMicPermissionBlockedPermanent(reason === 'browser_denied' || reason === 'iframe_blocked');
+        setMicPromptModalReason(reason === 'granted' ? 'prompt' : reason);
         return;
       }
       if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
         focusQuickTypeFallback('उपकरणमा माइक्रोफोन भेटिएन। तल टाइप गरी सोध्नुहोस्।');
         return;
       }
+      // On some Android WebViews getUserMedia throws NotSupportedError/AbortError while SpeechRecognition still prompts & works
+      if (isBrowserSpeechRecognitionSupported()) {
+        startZeroKeySpeechRecognition();
+        return;
+      }
       if (errName === 'NotSupportedError') {
-        focusQuickTypeFallback('यो ब्राउजरमा माइक्रोफोन अनुमति समर्थित छैन। तल टाइप गरी सोध्नुहोस्।');
+        setMicPromptModalReason('unsupported');
         return;
       }
     } finally {
@@ -1006,6 +1049,36 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     stopAudioPlayback,
     stopVoiceRecording,
   ]);
+
+  const handleRequestMicFromModal = useCallback(async () => {
+    const permissionPromise = triggerInstantMicPermissionPrompt();
+    setMicPromptRequesting(true);
+    let stream: MediaStream | null = null;
+    try {
+      stream = await permissionPromise;
+      markMicPermissionGranted();
+      setIsMicPermissionError(false);
+      setMicPermissionBlockedPermanent(false);
+      setMicPromptModalReason(null);
+      if (isBrowserSpeechRecognitionSupported()) {
+        startZeroKeySpeechRecognition();
+      }
+    } catch (err: any) {
+      const errName = String(err?.name || '');
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        const reason = await diagnoseMicBlockReason();
+        setMicPromptModalReason(reason === 'granted' ? 'browser_denied' : reason);
+      } else if (isBrowserSpeechRecognitionSupported()) {
+        setMicPromptModalReason(null);
+        startZeroKeySpeechRecognition();
+      }
+    } finally {
+      setMicPromptRequesting(false);
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+      }
+    }
+  }, [startZeroKeySpeechRecognition]);
 
   useEffect(() => {
     const checkHashOrEvent = () => {
@@ -1660,6 +1733,18 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           )}
         </button>
       </div>
+
+      <MicPermissionPromptModal
+        open={Boolean(micPromptModalReason)}
+        reason={micPromptModalReason || 'prompt'}
+        isRequesting={micPromptRequesting}
+        onRequestNow={() => void handleRequestMicFromModal()}
+        onUseTyping={() => {
+          setMicPromptModalReason(null);
+          focusQuickTypeFallback();
+        }}
+        onClose={() => setMicPromptModalReason(null)}
+      />
     </div>
   );
 };

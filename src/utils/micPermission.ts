@@ -184,10 +184,10 @@ export async function diagnoseMicBlockReason(): Promise<
       }
       if (status?.state === 'prompt') return 'prompt';
     } catch {
-      // ignore on browsers without permissions.query support
+      // ignore on browsers without permissions.query support (e.g. iOS Safari / Android WebView)
     }
   }
-  return 'browser_denied';
+  return 'prompt';
 }
 
 /**
