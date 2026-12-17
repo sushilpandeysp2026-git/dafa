@@ -1,5 +1,5 @@
 import { ThinkingLevel, Type, createPartFromUri } from '@google/genai';
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsLib from './pdfjsServerLoader.js';
 import path from 'path';
 import { resolvePdfBuffer } from './pdfResolver.js';
 import { slicePdfPages } from './pdfSlicer.js';

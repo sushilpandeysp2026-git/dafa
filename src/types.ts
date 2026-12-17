@@ -310,3 +310,11 @@ export interface SabdakoshDataset {
   entries: SabdakoshEntry[];
 }
 
+export interface BatchProgressState {
+  active: boolean;
+  taskType: 'turso-sync' | 'updafa-scan' | 'github-sync' | 'legacy-migrate' | '';
+  title: string;
+  current: number;
+  total: number;
+  itemLabel: string;
+}

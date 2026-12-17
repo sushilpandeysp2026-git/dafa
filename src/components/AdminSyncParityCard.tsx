@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { RefreshCw, CheckCircle2, AlertTriangle, Database, GitBranch, Cloud, ShieldCheck } from 'lucide-react';
-import { collection, getCountFromServer } from 'firebase/firestore';
-import { db } from '../firebase';
+import { collection, getCountFromServer, query, where } from 'firebase/firestore';
+import { auth, db } from '../firebase';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { toDevaDigits } from '../utils/summaryCoverage';
 
@@ -61,6 +61,7 @@ interface FirestoreCounts {
   reachable: boolean;
   dafaSummaries: number | null;
   pdfSummaries: number | null;
+  publicOnly?: boolean;
   error: string | null;
 }
 
@@ -80,22 +81,40 @@ export const AdminSyncParityCard: React.FC = () => {
           if (!db) {
             return { reachable: false, dafaSummaries: null, pdfSummaries: null, error: 'Firestore सक्रिय छैन।' };
           }
-          const [dSnap, pSnap] = await Promise.all([
-            getCountFromServer(collection(db, 'dafa_summaries')),
-            getCountFromServer(collection(db, 'pdf_summaries')),
+          let publicOnly = false;
+          const countCollection = async (name: 'dafa_summaries' | 'pdf_summaries') => {
+            try {
+              const snap = await getCountFromServer(collection(db, name));
+              return snap.data().count;
+            } catch {
+              publicOnly = true;
+              const pubSnap = await getCountFromServer(
+                query(collection(db, name), where('isPublic', '==', true))
+              );
+              return pubSnap.data().count;
+            }
+          };
+          const [dafaCount, pdfCount] = await Promise.all([
+            countCollection('dafa_summaries'),
+            countCollection('pdf_summaries'),
           ]);
           return {
             reachable: true,
-            dafaSummaries: dSnap.data().count,
-            pdfSummaries: pSnap.data().count,
+            dafaSummaries: dafaCount,
+            pdfSummaries: pdfCount,
+            publicOnly,
             error: null,
           };
         } catch (fsErr: any) {
+          const msg = String(fsErr?.message || '');
+          const needsAuth = !auth?.currentUser;
           return {
             reachable: false,
             dafaSummaries: null,
             pdfSummaries: null,
-            error: String(fsErr?.message || 'Firestore गणना पढ्न सकिएन (Google/Firebase नियम वा अफलाइन)।').slice(0, 140),
+            error: needsAuth
+              ? 'Firebase Auth मा Sign-In नभएकाले ब्याकअप गणना रोकियो (dafaa.vercel.app बाट Google Sign-In गर्नुहोस्)।'
+              : (msg || 'Firestore गणना पढ्न सकिएन (Firebase नियम वा अफलाइन)।').slice(0, 140),
           };
         }
       })();
@@ -238,9 +257,13 @@ export const AdminSyncParityCard: React.FC = () => {
                     {firestoreCounts?.reachable ? (
                       firestoreCounts.dafaSummaries === report.local.dafaSummaries &&
                       firestoreCounts.pdfSummaries === report.local.pdfSummaries ? (
-                        <span className="text-emerald-700 font-semibold">समान छ ✓</span>
+                        <span className="text-emerald-700 font-semibold">
+                          समान छ ✓{firestoreCounts.publicOnly ? ' (सार्वजनिक गणना)' : ''}
+                        </span>
                       ) : (
-                        <span className="text-amber-700 font-semibold">गणना फरक छ</span>
+                        <span className="text-amber-700 font-semibold">
+                          गणना फरक छ{firestoreCounts.publicOnly ? ' (सार्वजनिक गणना)' : ''}
+                        </span>
                       )
                     ) : (
                       <span className="text-slate-500">{firestoreCounts?.error || 'उपलब्ध छैन'}</span>
@@ -250,6 +273,33 @@ export const AdminSyncParityCard: React.FC = () => {
               </tbody>
             </table>
           </div>
+
+          {(!report.parity.localAndTursoMatch ||
+            !report.parity.localAndGithubMatch ||
+            !firestoreCounts?.reachable ||
+            firestoreCounts.dafaSummaries !== report.local.dafaSummaries ||
+            firestoreCounts.pdfSummaries !== report.local.pdfSummaries) && (
+            <div className="rounded-lg bg-amber-50/80 border border-amber-200 px-3 py-2 text-[11px] text-amber-950 space-y-1">
+              <div className="font-bold">३-तर्फी गणना मिलाउने तरिका:</div>
+              {report.turso.reachable && !report.parity.localAndTursoMatch && (
+                <div>
+                  • <strong>Turso ↔ Local Shards:</strong> Local/CDN शुद्धीकरणपछि {fmt(report.local.dafaSummaries)} दफा / {fmt(report.local.pdfSummaries)} PDF छ भने Turso मा {fmt(report.turso.dafaSummaries)} दफा / {fmt(report.turso.pdfSummaries)} PDF छ (पुराना डुप्लिकेट वा नयाँ सारांश)। Turso बाट नयाँ सारांश तान्न <em>“Turso बाट सारांश ताजा गर्नुहोस्”</em> चलाउनुहोस्, अनि <em>“सबै डेटा Turso मा Transfer”</em> थिच्नुहोस्।
+                </div>
+              )}
+              {!report.parity.localAndGithubMatch && (
+                <div>
+                  • <strong>GitHub ({report.github.branch}):</strong> प्राइभेट रिपो वा shard जाँचका लागि Vercel/Server मा <code className="font-mono bg-amber-100 px-1 rounded">GITHUB_TOKEN</code> सेट गरी अपडेट भएका <code className="font-mono bg-amber-100 px-1 rounded">data/summary-shards/*</code> GitHub मा push गर्नुहोस्।
+                </div>
+              )}
+              {(!firestoreCounts?.reachable ||
+                firestoreCounts.dafaSummaries !== report.local.dafaSummaries ||
+                firestoreCounts.pdfSummaries !== report.local.pdfSummaries) && (
+                <div>
+                  • <strong>Firestore ब्याकअप:</strong> <code className="font-mono bg-amber-100 px-1 rounded">dafaa.vercel.app</code> मा Owner Google Sign-In गरी <em>“सबै डेटा Turso मा Transfer (PDF + दफा + उपदफा + Metadata)”</em> चलाएपछि Firestore र Turso दुवै समान हुन्छन्।
+                </div>
+              )}
+            </div>
+          )}
 
           {report.cleanupReport && (
             <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-xs text-emerald-900">

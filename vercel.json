@@ -2,7 +2,7 @@
   "regions": ["sin1"],
   "functions": {
     "api/**/*.ts": {
-      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,src/data/all_rows.json}",
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,src/data/all_rows.json,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}",
       "maxDuration": 60
     }
   },

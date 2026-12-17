@@ -9,7 +9,7 @@ interface TermsOfUseModalProps {
 }
 
 const PORTAL_NAME = 'नेपाली कानुनी दस्तावेजहरूको सङ्गालो';
-const PORTAL_URL = 'https://ais-pre-vykruns5w23wo2q46u2oyh-337710253799.asia-southeast1.run.app';
+const PORTAL_URL = 'https://dafaa.vercel.app';
 const CONTACT_EMAIL = 'barshap.bp2026@gmail.com';
 
 export const UNIQUE_TERMS_OF_USE_TEXT = `प्रयोगका शर्तहरू (Terms of Use)

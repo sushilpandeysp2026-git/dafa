@@ -657,6 +657,101 @@ async function verifyDirectGoogleAccessToken(
   };
 }
 
+export const SESSION_COOKIE_NAME = 'nepal_legal_session';
+
+let ephemeralSessionSigningSecret: Buffer | null = null;
+
+function getSessionSigningSecret(): Buffer {
+  const explicit = stripWrappingQuotes(process.env.AUTH_SESSION_SECRET || '');
+  if (explicit.length >= 16) {
+    return crypto.createHash('sha256').update(`explicit:${explicit}`).digest();
+  }
+  const serverEntropy = stripWrappingQuotes(
+    process.env.TURSO_AUTH_TOKEN ||
+      process.env.GITHUB_TOKEN ||
+      process.env.GEMINI_API_KEY ||
+      ''
+  );
+  if (serverEntropy.length >= 12) {
+    return crypto
+      .createHmac('sha256', 'nepal-legal-session-secret-v1')
+      .update(serverEntropy)
+      .digest();
+  }
+  if (!ephemeralSessionSigningSecret) {
+    ephemeralSessionSigningSecret = crypto.randomBytes(32);
+  }
+  return ephemeralSessionSigningSecret;
+}
+
+export interface SignedSessionPayload {
+  uid: string;
+  email: string;
+  displayName: string;
+  iat: number;
+  exp: number;
+}
+
+export function createSignedSessionToken(
+  user: { uid: string; email: string; displayName?: string },
+  ttlSeconds = 43200
+): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const safeTtl = Math.max(300, Math.min(30 * 24 * 3600, Math.floor(ttlSeconds)));
+  const payload: SignedSessionPayload = {
+    uid: clampStr(user.uid, 160),
+    email: normalizeEmail(user.email),
+    displayName: clampStr(user.displayName || user.email.split('@')[0] || 'प्रयोगकर्ता', 120),
+    iat: nowSec,
+    exp: nowSec + safeTtl,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(`nls1.${encoded}`)
+    .digest('base64url');
+  return `nls1.${encoded}.${sig}`;
+}
+
+export function verifySignedSessionToken(token: string): SignedSessionPayload | null {
+  const trimmed = String(token || '').trim();
+  if (!trimmed.startsWith('nls1.')) return null;
+  const parts = trimmed.split('.');
+  if (parts.length !== 3 || parts[0] !== 'nls1' || !parts[1] || !parts[2]) {
+    return null;
+  }
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', getSessionSigningSecret())
+      .update(`nls1.${parts[1]}`)
+      .digest();
+    const providedSig = Buffer.from(parts[2], 'base64url');
+    if (
+      expectedSig.length !== providedSig.length ||
+      !crypto.timingSafeEqual(expectedSig, providedSig)
+    ) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as any;
+    const uid = clampStr(decoded?.uid, 160);
+    const email = normalizeEmail(decoded?.email);
+    const exp = Number(decoded?.exp || 0);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!uid || !email || !email.includes('@') || !Number.isFinite(exp) || exp <= nowSec) {
+      return null;
+    }
+    return {
+      uid,
+      email,
+      displayName: clampStr(decoded?.displayName || email.split('@')[0] || 'प्रयोगकर्ता', 120),
+      iat: Number(decoded?.iat || 0),
+      exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyFirebaseTokenAndResolveRole(
   authHeader: string | undefined
 ): Promise<VerifiedTursoUser> {
@@ -675,7 +770,15 @@ export async function verifyFirebaseTokenAndResolveRole(
   let email = '';
   let displayName = 'प्रयोगकर्ता';
 
-  if (!looksLikeJwt) {
+  if (token.startsWith('nls1.')) {
+    const session = verifySignedSessionToken(token);
+    if (!session) {
+      throw new Error('लगइन सेसनको म्याद सकियो वा अमान्य भयो। कृपया पुनः Google Sign-In गर्नुहोस्।');
+    }
+    uid = session.uid;
+    email = session.email;
+    displayName = session.displayName;
+  } else if (!looksLikeJwt) {
     const verifiedGoogle = await verifyDirectGoogleAccessToken(token, allowedGoogleClientIds);
     uid = verifiedGoogle.uid;
     email = verifiedGoogle.email;
@@ -2707,7 +2810,7 @@ export async function getUserGeminiKeyStatus(
   if (isTursoConfigured()) {
     const client = await ensureTursoSchema();
     const rs = await client.execute({
-      sql: `SELECT key_hint, preferred_model, preferred_vertexai FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ? LIMIT 1`,
+      sql: `SELECT key_hint, preferred_model, preferred_vertexai FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ? ORDER BY updated_at DESC LIMIT 1`,
       args: [cleanUid, cleanEmail],
     });
     const row = rs.rows[0];
@@ -2748,7 +2851,7 @@ export async function getUserSavedGeminiKeySecret(
   if (isTursoConfigured()) {
     const client = await ensureTursoSchema();
     const rs = await client.execute({
-      sql: `SELECT encrypted_key, preferred_model, preferred_vertexai FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ? LIMIT 1`,
+      sql: `SELECT encrypted_key, preferred_model, preferred_vertexai FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ? ORDER BY updated_at DESC LIMIT 1`,
       args: [cleanUid, cleanEmail],
     });
     const row = rs.rows[0];
@@ -2801,6 +2904,12 @@ export async function saveUserGeminiKey(params: {
 
   if (isTursoConfigured()) {
     const client = await ensureTursoSchema();
+    if (cleanEmail) {
+      await client.execute({
+        sql: `DELETE FROM user_gemini_keys WHERE LOWER(email) = ? AND uid != ?`,
+        args: [cleanEmail, cleanUid],
+      });
+    }
     await client.execute({
       sql: `INSERT INTO user_gemini_keys (
         uid, email, encrypted_key, key_hint, preferred_model, preferred_vertexai, created_at, updated_at
@@ -2825,6 +2934,13 @@ export async function saveUserGeminiKey(params: {
     });
   } else {
     const localMap = readLocalUserKeysMap();
+    if (cleanEmail) {
+      for (const [k, v] of Object.entries(localMap)) {
+        if (k !== cleanUid && normalizeEmail(v.email) === cleanEmail) {
+          delete localMap[k];
+        }
+      }
+    }
     localMap[cleanUid] = {
       uid: cleanUid,
       email: cleanEmail,

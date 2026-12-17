@@ -13,7 +13,7 @@ import type {
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
 } from '../types';
-import { canonicalPdfKey } from '../utils/urlUtils';
+import { canonicalPdfKey, getPdfCandidateUrls } from '../utils/urlUtils';
 import {
   idbGet,
   idbSet,
@@ -25,6 +25,7 @@ import {
   buildPdfSummaryDocId,
 } from '../utils/summaryDocIds';
 import { hydrateSabdakoshEntries } from '../utils/sabdakoshSearch';
+import { buildSabdakoshPromptTemplate } from '../utils/sabdakoshPromptTemplate';
 
 export interface ClientAuthRoleState {
   uid: string;
@@ -139,6 +140,7 @@ export async function fetchAuthRoleFromServer(
     try {
       let idToken = await user.getIdToken(forceRefresh);
       let resp = await safeFetchJson('/api/admins', {
+        credentials: 'include',
         headers: { Authorization: `Bearer ${idToken}` },
       });
 
@@ -146,6 +148,7 @@ export async function fetchAuthRoleFromServer(
         try {
           idToken = await user.getIdToken(true);
           resp = await safeFetchJson('/api/admins', {
+            credentials: 'include',
             headers: { Authorization: `Bearer ${idToken}` },
           });
         } catch {
@@ -1196,6 +1199,8 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
   return run;
 }
 
+let backgroundDeltaSyncTimer: number | null = null;
+
 function scheduleBackgroundDeltaSync(options?: {
   watermarkIso?: string;
   onPdfUpdate?: (records: StoredPdfSummaryRecord[]) => void;
@@ -1203,7 +1208,23 @@ function scheduleBackgroundDeltaSync(options?: {
 }): void {
   if (options?.onPdfUpdate) pendingPdfDeltaListeners.add(options.onPdfUpdate);
   if (options?.onDafaUpdate) pendingDafaDeltaListeners.add(options.onDafaUpdate);
-  void syncTursoDeltaSince(options?.watermarkIso).catch(() => null);
+  if (deltaSyncInFlight || typeof window === 'undefined') {
+    void syncTursoDeltaSince(options?.watermarkIso).catch(() => null);
+    return;
+  }
+  if (backgroundDeltaSyncTimer !== null) return;
+  backgroundDeltaSyncTimer = window.setTimeout(() => {
+    backgroundDeltaSyncTimer = null;
+    const run = () => {
+      void syncTursoDeltaSince(options?.watermarkIso).catch(() => null);
+    };
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(run, { timeout: 2500 });
+    } else {
+      run();
+    }
+  }, 1600);
 }
 
 async function fetchCoreSummariesFromServer(forceFresh = false): Promise<{
@@ -1410,22 +1431,26 @@ export async function listAllCachedDafaSummaries(options?: {
   );
 
   if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
-    // Always verify shard completeness or schedule lightweight background static+delta check
-    void fetchSummaryShardManifest(false).then(manifest => {
-      if (manifest && manifest.totalDafa > 0 && cachedIdb.records.length < Math.floor(manifest.totalDafa * 0.92)) {
-        void idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY)
-          .catch(() => null)
-          .then(pdfIdb => {
-            hydrateAllShardsSilentlyInIdle(
-              manifest,
-              pdfIdb?.records || [],
-              [],
-              cachedIdb.records,
-              new Set<string>()
-            );
-          });
-      }
-    }).catch(() => null);
+    // Defer shard completeness check until after initial paint settles
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        void fetchSummaryShardManifest(false).then(manifest => {
+          if (manifest && manifest.totalDafa > 0 && cachedIdb.records.length < Math.floor(manifest.totalDafa * 0.92)) {
+            void idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY)
+              .catch(() => null)
+              .then(pdfIdb => {
+                hydrateAllShardsSilentlyInIdle(
+                  manifest,
+                  pdfIdb?.records || [],
+                  [],
+                  cachedIdb.records,
+                  new Set<string>()
+                );
+              });
+          }
+        }).catch(() => null);
+      }, 1400);
+    }
     if (!isFresh || !snapMeta?.lastStaticCheckAt || Date.now() - snapMeta.lastStaticCheckAt >= DELTA_CHECK_MIN_INTERVAL_MS) {
       scheduleBackgroundDeltaSync({ onDafaUpdate: options?.onBackgroundUpdate });
     }
@@ -1507,21 +1532,23 @@ export async function listCachedUpdafaInventory(options?: {
 
   if (!options?.forceRefresh && cachedIdb?.records && cachedIdb.records.length > 0) {
     const isFresh = Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 15;
-    if (!isFresh) {
-      void (async () => {
-        const staticInv = await fetchStaticUpdafaInventorySnapshot();
-        if (staticInv && staticInv.length > 0) {
-          options?.onBackgroundUpdate?.(staticInv);
-        }
-        const { ok, data } = await safeFetchJson('/api/updafa-inventory');
-        if (ok && data?.success && Array.isArray(data.records)) {
-          await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
-            IDB_UPDAFA_INV_CACHE_KEY,
-            { records: data.records, fetchedAt: Date.now() }
-          ).catch(() => null);
-          options?.onBackgroundUpdate?.(data.records as PdfUpdafaInventoryRecord[]);
-        }
-      })().catch(() => null);
+    if (!isFresh && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        void (async () => {
+          const staticInv = await fetchStaticUpdafaInventorySnapshot();
+          if (staticInv && staticInv.length > 0) {
+            options?.onBackgroundUpdate?.(staticInv);
+          }
+          const { ok, data } = await safeFetchJson('/api/updafa-inventory');
+          if (ok && data?.success && Array.isArray(data.records)) {
+            await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
+              IDB_UPDAFA_INV_CACHE_KEY,
+              { records: data.records, fetchedAt: Date.now() }
+            ).catch(() => null);
+            options?.onBackgroundUpdate?.(data.records as PdfUpdafaInventoryRecord[]);
+          }
+        })().catch(() => null);
+      }, 2000);
     }
     return cachedIdb.records;
   }
@@ -1554,6 +1581,10 @@ export async function listCachedUpdafaInventory(options?: {
 
 export async function triggerUpdafaInventoryScan(options?: {
   targetPdfPath?: string;
+  documentsList?: DocumentSummary[];
+  signal?: AbortSignal;
+  onProgress?: (msg: string) => void;
+  onProgressDetail?: (info: { current: number; total: number; label: string }) => void;
 }): Promise<{
   records: PdfUpdafaInventoryRecord[];
   scannedDocsCount: number;
@@ -1566,54 +1597,139 @@ export async function triggerUpdafaInventoryScan(options?: {
   if (!user || !isCurrentUserAdminOrOwner(user.uid)) {
     throw new Error('उपदफा संख्या स्क्यान गर्ने अनुमति Owner वा Admin लाई मात्र छ।');
   }
-  const idToken = await user.getIdToken();
-  const { ok, data } = await safeFetchJson('/api/updafa-inventory/scan', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify({
-      targetPdfPath: options?.targetPdfPath,
-    }),
-  });
-  if (!ok || !data?.success) {
-    throw new Error(data?.error || 'PDF उपदफा स्क्यान गर्न सकिएन।');
+
+  const uniqueDocs: DocumentSummary[] = [];
+  if (!options?.targetPdfPath && Array.isArray(options?.documentsList) && options.documentsList.length > 0) {
+    const seenKeys = new Set<string>();
+    for (const doc of options.documentsList) {
+      const k = canonicalPdfKey(doc.filename || doc.path);
+      if (!k || seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      uniqueDocs.push(doc);
+    }
   }
-  const records = Array.isArray(data.records)
-    ? (data.records as PdfUpdafaInventoryRecord[])
-    : [];
+
+  const callScan = async (scanBody: {
+    targetPdfPath?: string;
+    targetPdfPaths?: string[];
+    skipGitHubSync?: boolean;
+  }) => {
+    if (options?.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const idToken = await user.getIdToken();
+    const { ok, data } = await safeFetchJson('/api/updafa-inventory/scan', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(scanBody),
+      signal: options?.signal,
+    });
+    if (!ok || !data?.success) {
+      throw new Error(data?.error || 'PDF उपदफा स्क्यान गर्न सकिएन।');
+    }
+    return {
+      records: Array.isArray(data.records) ? (data.records as PdfUpdafaInventoryRecord[]) : [],
+      scannedDocsCount: Number(data.scannedDocsCount || 0),
+      extractedTextDocsCount: Number(data.extractedTextDocsCount || 0),
+      ocrNeededDocsCount: Number(data.ocrNeededDocsCount || 0),
+      totalDetectedUpdafas: Number(data.totalDetectedUpdafas || 0),
+      githubSynced: Boolean(data.githubSynced),
+    };
+  };
+
+  if (uniqueDocs.length > 1) {
+    const BATCH_SIZE = 8;
+    let latestRecords: PdfUpdafaInventoryRecord[] = [];
+    let totalScanned = 0;
+    let totalExtracted = 0;
+    let totalOcrNeeded = 0;
+    let latestTotalUpdafas = 0;
+    let githubSynced = false;
+
+    for (let i = 0; i < uniqueDocs.length; i += BATCH_SIZE) {
+      if (options?.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      const batch = uniqueDocs.slice(i, i + BATCH_SIZE);
+      const batchEnd = Math.min(i + BATCH_SIZE, uniqueDocs.length);
+      const label = batch[0]?.filename || `ब्याच ${batchEnd}/${uniqueDocs.length}`;
+      options?.onProgress?.(`उपदफा स्क्यान हुँदै: ${label} (${batchEnd}/${uniqueDocs.length})`);
+      options?.onProgressDetail?.({
+        current: i,
+        total: uniqueDocs.length,
+        label,
+      });
+
+      const isLast = batchEnd >= uniqueDocs.length;
+      const chunkRes = await callScan({
+        targetPdfPaths: batch.map(d => d.path),
+        skipGitHubSync: !isLast,
+      });
+      latestRecords = chunkRes.records;
+      totalScanned += chunkRes.scannedDocsCount;
+      totalExtracted += chunkRes.extractedTextDocsCount;
+      totalOcrNeeded += chunkRes.ocrNeededDocsCount;
+      latestTotalUpdafas = chunkRes.totalDetectedUpdafas;
+      if (isLast) githubSynced = chunkRes.githubSynced;
+
+      options?.onProgressDetail?.({
+        current: batchEnd,
+        total: uniqueDocs.length,
+        label: batch[batch.length - 1]?.filename || label,
+      });
+    }
+
+    await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
+      IDB_UPDAFA_INV_CACHE_KEY,
+      { records: latestRecords, fetchedAt: Date.now() }
+    ).catch(() => null);
+
+    return {
+      records: latestRecords,
+      scannedDocsCount: totalScanned,
+      extractedTextDocsCount: totalExtracted,
+      ocrNeededDocsCount: totalOcrNeeded,
+      totalDetectedUpdafas: latestTotalUpdafas,
+      githubSynced,
+    };
+  }
+
+  const singleRes = await callScan({
+    targetPdfPath: options?.targetPdfPath,
+  });
   await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
     IDB_UPDAFA_INV_CACHE_KEY,
-    { records, fetchedAt: Date.now() }
+    { records: singleRes.records, fetchedAt: Date.now() }
   ).catch(() => null);
-  return {
-    records,
-    scannedDocsCount: Number(data.scannedDocsCount || 0),
-    extractedTextDocsCount: Number(data.extractedTextDocsCount || 0),
-    ocrNeededDocsCount: Number(data.ocrNeededDocsCount || 0),
-    totalDetectedUpdafas: Number(data.totalDetectedUpdafas || 0),
-    githubSynced: Boolean(data.githubSynced),
-  };
+  return singleRes;
 }
 
 // ============================================================================
 // Admin / Owner Writes to Turso + GitHub data/summaries.json
 // ============================================================================
 
-async function postSummariesToServer(payload: {
-  pdfSummaries?: Array<Partial<StoredPdfSummaryRecord>>;
-  dafaSummaries?: Array<Partial<StoredDafaSummaryRecord & DafaSummaryItem>>;
-  pdfMetadata?: Array<Partial<TursoPdfMetadataRecord>>;
-  skipGitHubSync?: boolean;
-  commitMessage?: string;
-}): Promise<{
+async function postSummariesToServer(
+  payload: {
+    pdfSummaries?: Array<Partial<StoredPdfSummaryRecord>>;
+    dafaSummaries?: Array<Partial<StoredDafaSummaryRecord & DafaSummaryItem>>;
+    pdfMetadata?: Array<Partial<TursoPdfMetadataRecord>>;
+    skipGitHubSync?: boolean;
+    commitMessage?: string;
+  },
+  options?: { signal?: AbortSignal }
+): Promise<{
   savedPdfs: StoredPdfSummaryRecord[];
   savedDafas: StoredDafaSummaryRecord[];
   savedMetadata: TursoPdfMetadataRecord[];
   githubSynced: boolean;
   githubError?: string;
 }> {
+  if (options?.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
   const user = getActiveAuthUser();
   if (!user || !isCurrentUserAdminOrOwner(user.uid)) {
     throw new Error('Turso मास्टर स्टोरमा सेभ गर्ने अनुमति Owner वा Admin लाई मात्र छ।');
@@ -1626,6 +1742,7 @@ async function postSummariesToServer(payload: {
       Authorization: `Bearer ${idToken}`,
     },
     body: JSON.stringify(payload),
+    signal: options?.signal,
   });
   if (!ok || !data?.success) {
     throw new Error(data?.error || 'Turso मा सारांश सेभ गर्न सकिएन।');
@@ -1872,6 +1989,8 @@ export async function migrateSummariesAndMetadataToTurso(params: {
   dafaSummaries: Array<Partial<StoredDafaSummaryRecord>>;
   pdfMetadata: Array<Partial<TursoPdfMetadataRecord>>;
   onProgress?: (msg: string) => void;
+  onProgressDetail?: (info: { current: number; total: number; label: string }) => void;
+  signal?: AbortSignal;
 }): Promise<{
   savedPdfCount: number;
   savedDafaCount: number;
@@ -1893,45 +2012,73 @@ export async function migrateSummariesAndMetadataToTurso(params: {
     pdfSummaries?: Array<Partial<StoredPdfSummaryRecord>>;
     dafaSummaries?: Array<Partial<StoredDafaSummaryRecord>>;
     pdfMetadata?: Array<Partial<TursoPdfMetadataRecord>>;
+    itemCount: number;
     label: string;
   };
   const tasks: BatchTask[] = [];
 
   for (let i = 0; i < params.pdfSummaries.length; i += CHUNK_PDF) {
+    const slice = params.pdfSummaries.slice(i, i + CHUNK_PDF);
     tasks.push({
-      pdfSummaries: params.pdfSummaries.slice(i, i + CHUNK_PDF),
+      pdfSummaries: slice,
+      itemCount: slice.length,
       label: `PDF सारांश (${Math.min(i + CHUNK_PDF, params.pdfSummaries.length)}/${params.pdfSummaries.length})`,
     });
   }
   for (let i = 0; i < params.dafaSummaries.length; i += CHUNK_DAFA) {
+    const slice = params.dafaSummaries.slice(i, i + CHUNK_DAFA);
     tasks.push({
-      dafaSummaries: params.dafaSummaries.slice(i, i + CHUNK_DAFA),
+      dafaSummaries: slice,
+      itemCount: slice.length,
       label: `दफा सारांश (${Math.min(i + CHUNK_DAFA, params.dafaSummaries.length)}/${params.dafaSummaries.length})`,
     });
   }
   for (let i = 0; i < params.pdfMetadata.length; i += CHUNK_META) {
+    const slice = params.pdfMetadata.slice(i, i + CHUNK_META);
     tasks.push({
-      pdfMetadata: params.pdfMetadata.slice(i, i + CHUNK_META),
+      pdfMetadata: slice,
+      itemCount: slice.length,
       label: `PDF विवरण (${Math.min(i + CHUNK_META, params.pdfMetadata.length)}/${params.pdfMetadata.length})`,
     });
   }
+
+  const totalItems =
+    params.pdfSummaries.length + params.dafaSummaries.length + params.pdfMetadata.length;
 
   if (tasks.length === 0) {
     return { savedPdfCount: 0, savedDafaCount: 0, savedMetadataCount: 0, githubSynced: false };
   }
 
+  let completedItems = 0;
   for (let idx = 0; idx < tasks.length; idx++) {
+    if (params.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const t = tasks[idx];
     const isLast = idx === tasks.length - 1;
     params.onProgress?.(`Turso मा सार्दै: ${t.label}...`);
-    const res = await postSummariesToServer({
-      pdfSummaries: t.pdfSummaries,
-      dafaSummaries: t.dafaSummaries,
-      pdfMetadata: t.pdfMetadata,
-      skipGitHubSync: !isLast,
-      commitMessage: isLast
-        ? `Sync all old data to data/summaries.json & data/pdfs.json`
-        : undefined,
+    params.onProgressDetail?.({
+      current: completedItems,
+      total: Math.max(1, totalItems),
+      label: t.label,
+    });
+    const res = await postSummariesToServer(
+      {
+        pdfSummaries: t.pdfSummaries,
+        dafaSummaries: t.dafaSummaries,
+        pdfMetadata: t.pdfMetadata,
+        skipGitHubSync: !isLast,
+        commitMessage: isLast
+          ? `Sync all old data to data/summaries.json & data/pdfs.json`
+          : undefined,
+      },
+      { signal: params.signal }
+    );
+    completedItems += t.itemCount;
+    params.onProgressDetail?.({
+      current: Math.min(totalItems, completedItems),
+      total: Math.max(1, totalItems),
+      label: t.label,
     });
     savedPdfCount += res.savedPdfs.length;
     savedDafaCount += res.savedDafas.length;
@@ -2406,6 +2553,125 @@ export async function syncSabdakoshGitHubViaServer(): Promise<{
   };
 }
 
+async function extractSabdakoshPagesInBrowserFallback(params: {
+  pdfPath: string;
+  startPage: number;
+  endPage: number;
+  maxPages: number;
+  outputFormat: 'text' | 'json';
+}): Promise<{
+  totalPages: number;
+  extractedPages: Array<{ pageNumber: number; text: string }>;
+  promptTemplate: string;
+} | null> {
+  if (typeof window === 'undefined') return null;
+
+  const cleanRel = params.pdfPath.replace(/^\/+/, '');
+  const withPdfs = cleanRel.startsWith('pdfs/') ? cleanRel : `pdfs/${cleanRel}`;
+  const pdfBaseName = withPdfs.split('/').pop() || 'sabdakosh.pdf';
+
+  try {
+    const [pdfjsLib, workerMod, preetiMod] = await Promise.all([
+      import('pdfjs-dist'),
+      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+      import('./preetiToUnicode'),
+    ]);
+    if (workerMod?.default) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
+    }
+
+    const candidates = getPdfCandidateUrls(withPdfs);
+    for (const url of candidates) {
+      let loadingTask: any = null;
+      try {
+        loadingTask = pdfjsLib.getDocument({
+          url,
+          disableAutoFetch: true,
+          disableStream: false,
+          cMapUrl: '/pdfjs/cmaps/',
+          cMapPacked: true,
+          standardFontDataUrl: '/pdfjs/standard_fonts/',
+          wasmUrl: '/pdfjs/wasm/',
+        });
+        const pdfDoc = await loadingTask.promise;
+        const totalPages = Number(pdfDoc.numPages || 0);
+        if (totalPages <= 0) {
+          await loadingTask.destroy().catch(() => {});
+          continue;
+        }
+
+        const safeStart = Math.max(1, Math.min(totalPages, params.startPage || 1));
+        const safeEnd = Math.max(safeStart, Math.min(totalPages, params.endPage || safeStart + 10));
+        const clampedEnd = Math.min(safeEnd, safeStart + params.maxPages - 1);
+
+        const extractedPages: Array<{ pageNumber: number; text: string }> = [];
+        for (let p = safeStart; p <= clampedEnd; p++) {
+          const page = await pdfDoc.getPage(p);
+          const tc = await page.getTextContent();
+          const styles = (tc.styles || {}) as Record<string, any>;
+          const items = (tc.items || []) as any[];
+
+          const rawJoined = items.map((it: any) => it?.str || '').join(' ');
+          const preetiPage = preetiMod.isLikelyPreetiText(rawJoined);
+
+          const decodedChunks: string[] = [];
+          for (const it of items) {
+            const s = String(it?.str || '');
+            if (!s) continue;
+            const st = styles[it.fontName];
+            const isEnglishSerif = Boolean(st && (st.fontFamily === 'serif' || (st.ascent || 0) > 0.85));
+            const isAsciiNumHeader = Boolean(
+              st && Math.abs((st.ascent || 0) - 1.081) < 0.03 && /^\d+$/.test(s.trim())
+            );
+
+            if (/[\u0900-\u097F]/.test(s) || isEnglishSerif || isAsciiNumHeader || !preetiPage) {
+              decodedChunks.push(s);
+            } else {
+              const cleaned = preetiMod
+                .convertPreetiSegment(
+                  s.replace(/…([^…Ú\n]{1,60})Ú/g, (_, inner) => `‘${inner}’`).replace(/Ù/g, '@@SEMI@@')
+                )
+                .replace(/@@SEMI@@/g, ';');
+              decodedChunks.push(cleaned);
+            }
+          }
+
+          const cleanText = decodedChunks
+            .join(' ')
+            .replace(/([ुू])ृ/g, '$1')
+            .replace(/ृ([ुू])/g, '$1')
+            .replace(/\s+([,।;:?])/g, '$1')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+          extractedPages.push({ pageNumber: p, text: cleanText });
+          page.cleanup();
+        }
+
+        await loadingTask.destroy().catch(() => {});
+
+        const promptTemplate = buildSabdakoshPromptTemplate({
+          pdfBaseName,
+          withPdfs,
+          startPage: safeStart,
+          endPage: clampedEnd,
+          extractedPages,
+          outputFormat: params.outputFormat,
+        });
+
+        return { totalPages, extractedPages, promptTemplate };
+      } catch {
+        if (loadingTask) {
+          await loadingTask.destroy().catch(() => {});
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export async function extractSabdakoshPdfPagesViaServer(params: {
   pdfPath?: string;
   startPage?: number;
@@ -2421,22 +2687,49 @@ export async function extractSabdakoshPdfPagesViaServer(params: {
   if (!user) {
     throw new Error('प्रमाणीकरण आवश्यक छ। कृपया पहिले Google Sign-In गर्नुहोस्।');
   }
-  const idToken = await user.getIdToken();
-  const { ok, data } = await safeFetchJson('/api/sabdakosh', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify({ action: 'extract-pages', ...params }),
-  });
-  if (!ok || !data?.success) {
-    throw new Error(data?.error || 'PDF पृष्ठ निकाल्न सकिएन।');
+
+  let serverError = '';
+  try {
+    const idToken = await user.getIdToken();
+    const { ok, data } = await safeFetchJson('/api/sabdakosh', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ action: 'extract-pages', ...params }),
+    });
+    if (ok && data?.success) {
+      return {
+        totalPages: Number(data.totalPages || 0),
+        extractedPages: Array.isArray(data.extractedPages) ? data.extractedPages : [],
+        promptTemplate: String(data.promptTemplate || ''),
+      };
+    }
+    serverError = data?.error || '';
+  } catch (err: any) {
+    serverError = err?.message || '';
   }
-  return {
-    totalPages: Number(data.totalPages || 0),
-    extractedPages: Array.isArray(data.extractedPages) ? data.extractedPages : [],
-    promptTemplate: String(data.promptTemplate || ''),
-  };
+
+  const defaultPdfPath =
+    params.pdfPath ||
+    'pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf';
+  const startPage = Math.max(1, Number(params.startPage) || 14);
+  const endPage = Math.max(startPage, Number(params.endPage) || startPage + 9);
+  const maxPages = Math.min(40, Math.max(1, Number(params.maxPages) || 15));
+  const outputFormat: 'text' | 'json' = params.outputFormat === 'json' ? 'json' : 'text';
+
+  const browserResult = await extractSabdakoshPagesInBrowserFallback({
+    pdfPath: defaultPdfPath,
+    startPage,
+    endPage,
+    maxPages,
+    outputFormat,
+  });
+  if (browserResult) {
+    return browserResult;
+  }
+
+  throw new Error(serverError || 'PDF पृष्ठ निकाल्न सकिएन।');
 }
 

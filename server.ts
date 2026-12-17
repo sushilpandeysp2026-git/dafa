@@ -1314,6 +1314,9 @@ app.post('/api/updafa-inventory/scan', async (req, res) => {
     const body = req.body || {};
     const result = await scanAllPdfsUpdafaInventory({
       targetPdfPath: body.targetPdfPath ? String(body.targetPdfPath) : undefined,
+      targetPdfPaths: Array.isArray(body.targetPdfPaths)
+        ? body.targetPdfPaths.map((x: any) => String(x)).filter(Boolean)
+        : undefined,
       skipGitHubSync: Boolean(body.skipGitHubSync),
     });
     return res.json({ success: true, ...result });

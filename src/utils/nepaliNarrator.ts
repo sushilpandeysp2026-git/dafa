@@ -2,6 +2,7 @@ import { cleanSpokenNepali } from './cleanSpokenNepali';
 import {
   getCachedClientTtsAudio,
   playTtsWavBase64AndWait,
+  registerVoiceStopHook,
   setCachedClientTtsAudio,
   speakWithBrowserFallback,
   splitSpeechChunksProgressive,
@@ -46,6 +47,8 @@ function cancelActiveNarratorRequests(): void {
     activeNarratorAbort = null;
   }
 }
+
+registerVoiceStopHook(cancelActiveNarratorRequests);
 
 async function postJsonWithTimeout(
   url: string,
@@ -134,6 +137,8 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
     });
     const started = speakWithBrowserFallback(remainingText, language, {
       voiceStyle: 'nepali_documentary',
+      label: 'PDF पृष्ठ वाचन (पृष्ठ सुनाइ)',
+      source: 'narrator',
       onStart: () => onStatus?.('speaking'),
       onChunkStart: (offset: number) => {
         const mapped = Math.min(chunks.length - 1, startIndex + offset);
@@ -280,6 +285,8 @@ export async function narrateNepaliDocumentaryText(opts: NarrateOptions): Promis
 
       const playOutcome = await playTtsWavBase64AndWait(audioBase64, {
         voiceStyle: 'nepali_documentary',
+        label: `PDF पृष्ठ वाचन (${i + 1}/${chunks.length})`,
+        source: 'narrator',
         isCancelled: abortedOrCancelled,
       });
 

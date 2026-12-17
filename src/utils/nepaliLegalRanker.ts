@@ -394,22 +394,24 @@ export function stemNepaliWord(word: string): string {
 }
 
 const COLLOQUIAL_LEGAL_EXPANSIONS: Array<[RegExp, string[]]> = [
-  [/(?:घुस|घूस|कमिसन|bribe|bribery|kickback|corrupt|corruption)/iu, ['रिसवत', 'भ्रष्टाचार', 'लिने', 'दिने', 'सजाय']],
+  [/(?:घुस|घूस|कमिसन|रिसवत|bribe|bribery|kickback|corrupt|corruption)/iu, ['रिसवत', 'भ्रष्टाचार', 'लिने', 'दिने', 'सजाय']],
   [/(?:ड्रोन|मानवरहित|drone|uav)/iu, ['मानवरहित', 'हवाई', 'उपकरण', 'नापी', 'अनुमति']],
   [/(?:लालपुर्जा|पुर्जा|purja|lalpurja|certificate)/iu, ['जग्गाधनी', 'प्रमाण', 'पुर्जा', 'उपलब्ध', 'वितरण']],
-  [/(?:कित्ता\s*काट|कित्ताकाट|खण्डीकरण|प्लटिङ|plotting|subdivision|fragmentation)/iu, ['कित्ताकाट', 'कित्ता', 'काट', 'खण्डीकरण', 'भूउपयोग']],
-  [/(?:नामसारी|namsari|namjari|mutation)/iu, ['दाखिल', 'खारेज', 'नामसारी', 'हक', 'हस्तान्तरण']],
+  [/(?:कित्ता\s*काट|कित्ताकाट|खण्डीकरण|प्लटिङ|plotting|subdivision|fragmentation)/iu, ['कित्ताकाट', 'कित्ता', 'काट', 'खण्डीकरण', 'भूउपयोग', 'विभाजन']],
+  [/(?:दाखिल\s*खारेज|दाखिलखारेज|नामसारी|मोठ|स्रेस्ता|dakhil\s*kharej|namsari|namjari|mutation)/iu, ['दाखिल', 'खारेज', 'नामसारी', 'मोठ', 'स्रेस्ता', 'हक', 'हस्तान्तरण', 'दर्ता']],
+  [/(?:जग्गा\s*रोक्का|रोक्का|फुकुवा|बन्धकी|बन्धक|धितो|दृष्टिबन्धक|rokka|fukuwa|mortgage)/iu, ['रोक्का', 'फुकुवा', 'बन्धक', 'दृष्टिबन्धक', 'धितो', 'लिलाम']],
   [/(?:हत्या|मारेमा|murder|homicide)/iu, ['कर्तव्य', 'ज्यान', 'सजाय', 'जन्मकैद']],
   [/(?:नागरिकता|citizenship|nagrikta)/iu, ['वंशज', 'अङ्गीकृत', 'नागरिकता', 'प्रमाणपत्र']],
   [/(?:बलात्कार|करणी|rape|assault)/iu, ['जबर्जस्ती', 'करणी']],
   [/(?:सुकुम्बासी|भूमिहीन|अव्यवस्थित|सुकुम्वासी|sukumbasi|bhumihin|abyabasthit)/iu, ['भूमिहीन', 'सुकुम्बासी', 'दलित', 'अव्यवस्थित', 'बसोबासी']],
   [/(?:मोही|तल्सिङ|कुत|mohi|talsing)/iu, ['मोही', 'मोहियानी', 'तल्सिङ', 'कुत']],
-  [/(?:गुठी|बिर्ता|उखडा|guthi|birta|ukhada)/iu, ['गुठी', 'बिर्ता', 'उखडा', 'रैकर']],
-  [/(?:हदबन्दी|मुआब्जा|hadbandi|compensation|muabja)/iu, ['हदबन्दी', 'मुआब्जा', 'क्षतिपूर्ति']],
-  [/(?:हालसाविक|नक्सा|कित्तानापी|halsabik|naksa)/iu, ['हालसाविक', 'नक्सा', 'कित्तानापी', 'नापजाँच']],
-  [/(?:रोक्का|फुकुवा|rokka|fukuwa)/iu, ['रोक्का', 'फुकुवा']],
+  [/(?:गुठी|राजगुठी|रैतानी|तैनाथी|अधीनस्थ|बिर्ता|उखडा|रैकर|guthi|rajguthi|raitani|birta|ukhada|raikar)/iu, ['गुठी', 'राजगुठी', 'रैतानी', 'तैनाथी', 'बिर्ता', 'उखडा', 'रैकर']],
+  [/(?:मुआब्जा|क्षतिपूर्ति|अधिग्रहण|जग्गा\s*प्राप्ति|muabja|muawja|compensation|acquisition)/iu, ['मुआब्जा', 'क्षतिपूर्ति', 'जग्गा', 'प्राप्ति', 'मूल्याङ्कन']],
+  [/(?:हदबन्दी|hadbandi|ceiling)/iu, ['हदबन्दी', 'अधिकतम', 'क्षेत्रफल', 'सीमा']],
+  [/(?:हालसाविक|नक्सा|कित्तानापी|halsabik|naksa)/iu, ['हालसाविक', 'नक्सा', 'कित्तानापी', 'नापजाँच', 'स्रेस्ता']],
   [/(?:अंशबण्डा|अंश|anshabanda|partition)/iu, ['अंशबण्डा', 'अंश']],
-  [/(?:हदम्याद|म्याद|पुनरावेदन|पुनरावलोकन|appeal|deadline)/iu, ['हदम्याद', 'म्याद', 'पुनरावेदन', 'पुनरावलोकन']],
+  [/(?:हदम्याद|म्याद|पुनरावेदन|पुनरावलोकन|appeal|deadline|hadmyad)/iu, ['हदम्याद', 'म्याद', 'पुनरावेदन', 'पुनरावलोकन']],
+  [/(?:शुल्क|दस्तुर|राजस्व|जरिवाना|कर|fee|dastur)/iu, ['शुल्क', 'दस्तुर', 'राजस्व', 'जरिवाना', 'रुपैयाँ']],
   [/(?:मौलिक\s*हक|अधिकार|संविधान|fundamental)/iu, ['मौलिक', 'हक', 'अधिकार', 'कर्तव्य']],
 ];
 
@@ -439,10 +441,13 @@ const COMPOUND_LEGAL_BIGRAMS: Array<[RegExp, string]> = [
   [/माल\s+पोत/gu, 'माल पोत मालपोत'],
   [/हद\s+म्याद/gu, 'हद म्याद हदम्याद'],
   [/जग्गा\s+धनी/gu, 'जग्गा धनी जग्गाधनी'],
+  [/जग्गा\s+रोक्का/gu, 'जग्गा रोक्का जग्गारोक्का'],
+  [/जग्गा\s+प्राप्ति/gu, 'जग्गा प्राप्ति जग्गाप्राप्ति'],
   [/भू\s+उपयोग/gu, 'भू उपयोग भूउपयोग'],
   [/दाखिल\s+खारेज/gu, 'दाखिल खारेज दाखिलखारेज'],
   [/अंश\s+बण्डा/gu, 'अंश बण्डा अंशबण्डा'],
   [/भूमि\s+हीन/gu, 'भूमि हीन भूमिहीन'],
+  [/राज\s+गुठी/gu, 'राज गुठी राजगुठी'],
 ];
 
 /**
@@ -463,7 +468,8 @@ export function tokenizeAndStemNepaliText(
     rawText.includes('भू') ||
     rawText.includes('दाखिल') ||
     rawText.includes('अंश') ||
-    rawText.includes('भूमि')
+    rawText.includes('भूमि') ||
+    rawText.includes('राज')
   ) {
     for (const [rx, repl] of COMPOUND_LEGAL_BIGRAMS) {
       expandedCompounds = expandedCompounds.replace(rx, repl);
@@ -1230,23 +1236,36 @@ export function extractQuestionFocusedSentences(params: {
   const intent = detectNepaliLegalIntent(params.query);
   for (const kw of intent.intentKeywords) queryStems.add(kw);
 
+  const asksPenalty = /(?:सजाय|दण्ड|कैद|जेल|जरिवाना|बिगो|कति\s*(?:कैद|जरिवाना|सजाय))/iu.test(params.query);
+  const asksDeadline = /(?:हदम्याद|म्याद|कति\s*(?:दिन|महिना|वर्ष|अवधि|समय)|कहिले\s*(?:भित्र|सम्म))/iu.test(params.query);
+  const asksFee = /(?:शुल्क|दस्तुर|राजस्व|कर|पैसा|रकम|तिर्नुपर्ने|निःशुल्क|कति\s*(?:रुपैयाँ|पैसा|शुल्क|दस्तुर))/iu.test(params.query);
+  const asksArea = /(?:कति\s*(?:जग्गा|बिघा|रोपनी|कठ्ठा)|क्षेत्रफल|हदबन्दी|सीमा)/iu.test(params.query);
+  const isQuantitativeQuestion = asksPenalty || asksDeadline || asksFee || asksArea;
+
   const scored = rawSentences.map((sent, idx) => {
     const sentTokens = tokenizeAndStemNepaliText(sent, { keepNumbers: true });
     let hits = 0;
     for (const st of sentTokens) {
       if (queryStems.has(st)) hits += 2;
     }
-    if (/(?:शुल्क|दस्तुर|निःशुल्क)/.test(params.query) && /(?:शुल्क|दस्तुर|निःशुल्क|रुपैयाँ)/.test(sent)) {
-      hits += 5;
+    const hasDigit = /[०-९0-9]+/.test(sent);
+    if (asksFee && /(?:शुल्क|दस्तुर|निःशुल्क|रुपैयाँ|राजस्व|प्रतिशत|%)/.test(sent)) {
+      hits += hasDigit || /निःशुल्क/.test(sent) ? 18 : 6;
+    }
+    if (asksPenalty && /(?:सजाय|कैद|जरिवाना|दण्ड|बिगो|थुना)/.test(sent)) {
+      hits += hasDigit ? 20 : 6;
+    }
+    if (asksDeadline && /(?:दिन|महिना|वर्ष|हदम्याद|म्याद|भित्र)/.test(sent)) {
+      hits += hasDigit ? 20 : 6;
     }
     if (/(?:निवेदन|आवेदन|कहाँ)/.test(params.query) && /(?:निवेदन|आवेदन|वडा|स्थानीय\s*तह|समिति|आयोग|मालपोत)/.test(sent)) {
-      hits += 5;
+      hits += 8;
     }
-    if (/(?:कति\s*जग्गा|क्षेत्रफल|हदबन्दी|सीमा)/.test(params.query) && /(?:[०-९0-9]+|रोपनी|बिघा|कठ्ठा|वर्गमिटर|क्षेत्रफल|सीमा)/.test(sent)) {
-      hits += 5;
+    if (asksArea && /(?:[०-९0-9]+|रोपनी|बिघा|कठ्ठा|वर्गमिटर|क्षेत्रफल|सीमा)/.test(sent)) {
+      hits += hasDigit ? 16 : 6;
     }
     if (intent.intent === 'definition' && /(?:भन्नाले|सम्झनु\s*पर्दछ|सम्झनुपर्छ|जनाउँछ)/.test(sent)) {
-      hits += 5;
+      hits += 8;
     }
     // Slight preference for earlier lead sentences on ties
     const tieBonus = idx === 0 ? 0.4 : idx === 1 ? 0.2 : 0;
@@ -1254,8 +1273,15 @@ export function extractQuestionFocusedSentences(params: {
   });
 
   scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  const takeCount =
+    isQuantitativeQuestion &&
+    scored.length > 1 &&
+    scored[0].score >= 18 &&
+    scored[0].score >= (scored[1]?.score || 0) + 6
+      ? 1
+      : maxSentences;
   const chosen = scored
-    .slice(0, maxSentences)
+    .slice(0, takeCount)
     .sort((a, b) => a.idx - b.idx)
     .map(item => item.sent);
 

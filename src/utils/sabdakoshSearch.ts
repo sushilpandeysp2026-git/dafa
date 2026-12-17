@@ -8,6 +8,7 @@ import {
 import {
   getCachedClientTtsAudio,
   playTtsWavBase64,
+  registerVoiceStopHook,
   setCachedClientTtsAudio,
   speakWithBrowserFallback,
   stopAllVoicePlayback,
@@ -531,25 +532,60 @@ export function searchSabdakosh(
   return scored;
 }
 
+const SABDAKOSH_PARTITIONS_CACHE = new WeakMap<
+  SabdakoshEntry[],
+  { bhumi: SabdakoshEntry[]; brihat: SabdakoshEntry[] }
+>();
+
+export function partitionSabdakoshEntries(
+  entries: SabdakoshEntry[],
+  filter: 'all' | 'bhumi' | 'brihat'
+): SabdakoshEntry[] {
+  if (filter === 'all' || entries.length === 0) return entries;
+  let cached = SABDAKOSH_PARTITIONS_CACHE.get(entries);
+  if (!cached) {
+    const bhumi: SabdakoshEntry[] = [];
+    const brihat: SabdakoshEntry[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (String(e.id || '').startsWith('bhs_')) {
+        brihat.push(e);
+      } else {
+        bhumi.push(e);
+      }
+    }
+    cached = { bhumi, brihat };
+    SABDAKOSH_PARTITIONS_CACHE.set(entries, cached);
+  }
+  return filter === 'bhumi' ? cached.bhumi : cached.brihat;
+}
+
 let activeSpeakingEntryId: string | null = null;
 let activeSpeakerCallbacks: { onEnd?: () => void } | null = null;
 let sabdakoshSpeechToken = 0;
+
+function resetSabdakoshSpeechStateOnly(): void {
+  sabdakoshSpeechToken += 1;
+  activeSpeakingEntryId = null;
+  const cb = activeSpeakerCallbacks;
+  activeSpeakerCallbacks = null;
+  if (cb?.onEnd) {
+    try {
+      cb.onEnd();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+registerVoiceStopHook(resetSabdakoshSpeechStateOnly);
 
 export function isSabdakoshEntrySpeaking(id: string): boolean {
   return activeSpeakingEntryId === id;
 }
 
 export function stopSabdakoshSpeech(): void {
-  sabdakoshSpeechToken += 1;
-  activeSpeakingEntryId = null;
-  if (activeSpeakerCallbacks?.onEnd) {
-    try {
-      activeSpeakerCallbacks.onEnd();
-    } catch {
-      // ignore
-    }
-  }
-  activeSpeakerCallbacks = null;
+  resetSabdakoshSpeechStateOnly();
   stopAllVoicePlayback();
 }
 
@@ -591,10 +627,14 @@ export function speakSabdakoshEntry(
     else cbObj.onError?.();
   };
 
+  const label = word ? `शब्दार्थ: ${word}` : 'शब्दार्थ वाचन';
+
   const fallbackOffline = () => {
     if (myToken !== sabdakoshSpeechToken) return;
     const ok = speakWithBrowserFallback(spokenText, 'ne', {
       voiceStyle: 'nepali_documentary',
+      label,
+      source: 'sabdakosh',
       onEnd: () => clearIfActive('end'),
       onError: () => clearIfActive('error'),
     });
@@ -607,6 +647,8 @@ export function speakSabdakoshEntry(
     void playTtsWavBase64(cachedAudio, {
       mimeType: 'audio/mpeg',
       voiceStyle: 'nepali_documentary',
+      label,
+      source: 'sabdakosh',
       onEnd: () => clearIfActive('end'),
       onError: () => fallbackOffline(),
     });
@@ -627,6 +669,8 @@ export function speakSabdakoshEntry(
         const outcome = await playTtsWavBase64(b64, {
           mimeType: resp.data.mimeType || 'audio/mpeg',
           voiceStyle: 'nepali_documentary',
+          label,
+          source: 'sabdakosh',
           onEnd: () => clearIfActive('end'),
           onError: () => fallbackOffline(),
         });

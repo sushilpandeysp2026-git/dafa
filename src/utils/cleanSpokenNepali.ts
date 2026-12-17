@@ -1070,16 +1070,18 @@ function stemNepaliTokenForUpdafa(token: string): string {
 
 const COLLOQUIAL_UPDAFA_SYNONYM_GROUPS: string[][] = [
   ['जग्गा', 'जमिन', 'भूमि', 'भुमि', 'खेत', 'पाखो', 'घडेरी'],
-  ['पैसा', 'शुल्क', 'दस्तुर', 'रकम', 'कर', 'राजस्व', 'तिर्नुपर्ने', 'फि'],
+  ['पैसा', 'शुल्क', 'दस्तुर', 'रकम', 'कर', 'राजस्व', 'तिर्नुपर्ने', 'फि', 'निःशुल्क'],
   ['सजाय', 'दण्ड', 'कैद', 'जेल', 'थुना', 'जरिवाना', 'बिगो'],
-  ['हदबन्दी', 'सीमा', 'बिघा', 'रोपनी', 'अधिकतम', 'क्षेत्रफल', 'कट्ठा'],
+  ['हदबन्दी', 'सीमा', 'बिघा', 'रोपनी', 'अधिकतम', 'क्षेत्रफल', 'कट्ठा', 'कठ्ठा', 'वर्गमिटर'],
   ['म्याद', 'हदम्याद', 'दिन', 'महिना', 'वर्ष', 'अवधि', 'समयावधि', 'कहिले'],
-  ['निवेदन', 'दरखास्त', 'उजुरी', 'पुनरावेदन', 'निवेदक', 'दावी', 'दाबी'],
+  ['निवेदन', 'दरखास्त', 'उजुरी', 'पुनरावेदन', 'पुनरावलोकन', 'निवेदक', 'दावी', 'दाबी'],
   ['कार्यालय', 'मालपोत', 'नापी', 'अड्डा', 'निकाय', 'समिति', 'अधिकारी', 'प्रमुख'],
-  ['रोक्का', 'फुकुवा', 'बन्धक', 'दृष्टिबन्धक', 'लिलाम'],
-  ['रजिस्ट्रेसन', 'रजिष्ट्रेशन', 'दर्ता', 'पास', 'लिखत', 'नामसारी', 'दाखिल', 'खारेज'],
-  ['कित्ताकाट', 'कित्ता', 'नक्सा', 'नापजाँच', 'नाप', 'साँध', 'सिमाना'],
-  ['मोही', 'तलसिंग', 'तल्सिङ', 'कूत', 'बाली', 'बाँडफाँड'],
+  ['रोक्का', 'फुकुवा', 'बन्धक', 'बन्धकी', 'दृष्टिबन्धक', 'धितो', 'लिलाम'],
+  ['रजिस्ट्रेसन', 'रजिष्ट्रेशन', 'दर्ता', 'पास', 'लिखत', 'नामसारी', 'दाखिल', 'खारेज', 'मोठ', 'स्रेस्ता', 'हस्तान्तरण'],
+  ['कित्ताकाट', 'कित्ता', 'खण्डीकरण', 'प्लटिङ', 'विभाजन', 'नक्सा', 'नापजाँच', 'नाप', 'साँध', 'सिमाना'],
+  ['मुआब्जा', 'क्षतिपूर्ति', 'अधिग्रहण', 'प्राप्ति', 'मूल्याङ्कन', 'हरजाना'],
+  ['गुठी', 'राजगुठी', 'रैतानी', 'तैनाथी', 'अधीनस्थ', 'बिर्ता', 'रैकर', 'उखडा'],
+  ['मोही', 'तलसिंग', 'तल्सिङ', 'कूत', 'कुत', 'बाली', 'बाँडफाँड'],
   ['सुकुम्बासी', 'अव्यवस्थित', 'बसोबासी', 'पुर्जा', 'लालपुर्जा', 'धनीपुर्जा'],
   ['परिभाषा', 'भन्नाले', 'अर्थ', 'अभिप्राय', 'भनेको'],
 ];
@@ -1393,14 +1395,18 @@ export function selectPinpointUpdafasForQuestion(params: {
       }
     }
 
-    if (isFeeOrPenaltyQuery && /(?:रुपैयाँ|रुपैया|जरिवाना|कैद|दण्ड|दस्तुर|शुल्क|हजार|लाख|[०-९0-9]+\s*(?:प्रतिशत|%|दिन|महिना|वर्ष))/.test(bodyTextRaw)) {
+    const obligationsText = (u.obligations || []).join(' ');
+    if (isFeeOrPenaltyQuery && /(?:रुपैयाँ|रुपैया|जरिवाना|कैद|दण्ड|दस्तुर|शुल्क|हजार|लाख|निःशुल्क|[०-९0-9]+\s*(?:प्रतिशत|%|दिन|महिना|वर्ष))/.test(bodyTextRaw)) {
       score += 24;
+      if (/(?:सजाय|शुल्क)\s*:/.test(obligationsText)) score += 16;
     }
     if (isDeadlineQuery && /(?:[०-९0-9]+\s*(?:दिन|महिना|वर्ष)|म्याद|हदम्याद|भित्र)/.test(bodyTextRaw)) {
       score += 24;
+      if (/म्याद\s*:/.test(obligationsText)) score += 18;
     }
-    if (isLimitQuery && /(?:बिघा|रोपनी|कट्ठा|हदबन्दी|वर्ग\s*मिटर)/.test(bodyTextRaw)) {
+    if (isLimitQuery && /(?:बिघा|रोपनी|कट्ठा|कठ्ठा|हदबन्दी|वर्ग\s*मिटर)/.test(bodyTextRaw)) {
       score += 24;
+      if (/सीमा\s*:/.test(obligationsText)) score += 16;
     }
 
     if (subjectStems.length >= 2 && titleHitCount + bodyHitCount >= Math.min(subjectStems.length, 3)) {
@@ -1631,7 +1637,46 @@ export function buildFocusedQuestionSpokenAndDisplay(params: {
     if (selection.picked.length === 1 && (selection.isSinglePinpoint || selection.requestedExplicitly)) {
       const top = selection.picked[0];
       const titleSuffix = top.cleanTitle ? ` (${top.cleanTitle})` : '';
-      const trimmedBody = trimCleanlyAtSentenceBoundary(top.bodyText, maxChars - 60);
+      const qRawStr = analyzedQuery.rawQuery || '';
+      const wantsNumericOnly =
+        analyzedQuery.isTargetedQuestion &&
+        /(?:कति|सजाय|जरिवाना|कैद|दण्ड|हदम्याद|म्याद|शुल्क|दस्तुर|बिघा|रोपनी|कठ्ठा|क्षेत्रफल)/.test(qRawStr);
+      let focusedBody = top.bodyText;
+      if (wantsNumericOnly && focusedBody.length > 180) {
+        const sents = focusedBody
+          .split(/(?<=।)\s+/)
+          .map(x => x.trim())
+          .filter(x => x.length >= 8);
+        if (sents.length > 1) {
+          const isDeadlineQ = /(?:हदम्याद|म्याद|कति\s*(?:दिन|महिना|वर्ष))/.test(qRawStr);
+          const isPenaltyQ = /(?:सजाय|कैद|जरिवाना|दण्ड|बिगो)/.test(qRawStr);
+          const isFeeQ = /(?:शुल्क|दस्तुर|राजस्व|रुपैयाँ|निःशुल्क)/.test(qRawStr);
+          const scoredNum = sents.map((sent, i) => {
+            let sc = 0;
+            const hasNum = /[०-९0-9]+|निःशुल्क/.test(sent);
+            if (hasNum) sc += 12;
+            if (isDeadlineQ && /(?:दिन|महिना|वर्ष|हदम्याद|म्याद|भित्र)/.test(sent)) sc += hasNum ? 24 : 5;
+            if (isPenaltyQ && /(?:सजाय|कैद|जरिवाना|दण्ड|बिगो)/.test(sent)) sc += hasNum ? 24 : 5;
+            if (isFeeQ && /(?:शुल्क|दस्तुर|राजस्व|रुपैयाँ|प्रतिशत|निःशुल्क)/.test(sent)) sc += hasNum ? 24 : 5;
+            if (/(?:बिघा|रोपनी|कठ्ठा|वर्ग\s*मिटर|हदबन्दी)/.test(sent) && /(?:कति|क्षेत्रफल|हदबन्दी|सीमा)/.test(qRawStr)) {
+              sc += hasNum ? 22 : 5;
+            }
+            for (const tok of subjectFoldedTokens) {
+              if (foldForMatch(sent).includes(tok)) sc += 4;
+            }
+            return { sent, i, sc };
+          });
+          scoredNum.sort((a, b) => b.sc - a.sc || a.i - b.i);
+          if (scoredNum[0].sc >= 24) {
+            const pickTwo =
+              scoredNum.length > 1 && scoredNum[0].sc - scoredNum[1].sc < 8 && (scoredNum[0].sent.length + scoredNum[1].sent.length) < 280;
+            focusedBody = pickTwo
+              ? [scoredNum[0], scoredNum[1]].sort((a, b) => a.i - b.i).map(x => x.sent).join(' ')
+              : scoredNum[0].sent;
+          }
+        }
+      }
+      const trimmedBody = trimCleanlyAtSentenceBoundary(focusedBody, maxChars - 60);
       const spokenRaw = `${cleanDocTitle ? `${cleanDocTitle} को ` : ''}${unitCitation}${cleanTitle ? ` (${cleanTitle})` : ''}, ${top.niceLabel}${titleSuffix} अनुसार, ${trimmedBody}`;
       const spokenReply = cleanSpokenNepali(trimCleanlyAtSentenceBoundary(spokenRaw, maxChars + 140), {
         isConstitution: isConst,

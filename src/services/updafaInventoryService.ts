@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsLib from './pdfjsServerLoader.js';
 import type {
   DocumentSummary,
   LegalRow,
@@ -407,6 +407,7 @@ export async function loadMergedLiveDocsAndRows(): Promise<{
 
 export async function scanAllPdfsUpdafaInventory(options?: {
   targetPdfPath?: string;
+  targetPdfPaths?: string[];
   skipGitHubSync?: boolean;
 }): Promise<{
   records: PdfUpdafaInventoryRecord[];
@@ -449,11 +450,27 @@ export async function scanAllPdfsUpdafaInventory(options?: {
   const targetCanon = options?.targetPdfPath
     ? canonicalPdfKey(options.targetPdfPath)
     : null;
+  const targetPathsList = Array.isArray(options?.targetPdfPaths)
+    ? options.targetPdfPaths.filter(Boolean)
+    : [];
+  const targetRawPaths = targetPathsList.length > 0 ? new Set(targetPathsList) : null;
+  const targetCanons =
+    targetPathsList.length > 0
+      ? new Set(targetPathsList.map(p => canonicalPdfKey(p)).filter(Boolean))
+      : null;
 
   for (const doc of documents) {
     const docKey = canonicalPdfKey(doc.filename || doc.path);
     if (!docKey) continue;
     if (targetCanon && docKey !== targetCanon && doc.path !== options?.targetPdfPath) {
+      continue;
+    }
+    if (
+      targetCanons &&
+      targetCanons.size > 0 &&
+      !targetCanons.has(docKey) &&
+      !targetRawPaths?.has(doc.path)
+    ) {
       continue;
     }
     const existing = canonicalGroups.get(docKey);

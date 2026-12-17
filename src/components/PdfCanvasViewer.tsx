@@ -33,6 +33,12 @@ import {
   type PositionedPdfItem,
   type PdfVisualLine,
 } from '../utils/pdfHighlightMatcher';
+import {
+  findCachedHighlightCoordinate,
+  savePageUnicodeHeadingCoords,
+  saveScannedHighlightCoordinate,
+} from '../utils/scannedPdfCache';
+import { triggerTapHaptic } from '../utils/hapticFeedback';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -353,6 +359,33 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const userTouchedScrollRef = useRef<boolean>(false);
   const autoScrolledKeyRef = useRef<string>('');
   const isProgrammaticScrollRef = useRef<boolean>(false);
+
+  const [boundaryBounce, setBoundaryBounce] = useState<'left' | 'right' | null>(null);
+  const boundaryTimerRef = useRef<number | null>(null);
+  const prevBoundaryPageRef = useRef<number>(page);
+
+  const triggerBoundaryFeedback = useCallback((side: 'left' | 'right') => {
+    triggerTapHaptic('tab', 20);
+    if (boundaryTimerRef.current !== null) {
+      window.clearTimeout(boundaryTimerRef.current);
+    }
+    setBoundaryBounce(null);
+    window.requestAnimationFrame(() => {
+      setBoundaryBounce(side);
+    });
+    boundaryTimerRef.current = window.setTimeout(() => {
+      setBoundaryBounce(null);
+      boundaryTimerRef.current = null;
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (boundaryTimerRef.current !== null) {
+        window.clearTimeout(boundaryTimerRef.current);
+      }
+    };
+  }, []);
   const pendingScrollAnchorRef = useRef<{
     normX: number;
     normY: number;
@@ -377,6 +410,14 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [renderingPage, setRenderingPage] = useState<boolean>(false);
   const [locatingHighlight, setLocatingHighlight] = useState<boolean>(false);
   const [totalPages, setTotalPages] = useState<number>(0);
+
+  useEffect(() => {
+    const prev = prevBoundaryPageRef.current;
+    prevBoundaryPageRef.current = page;
+    if (prev !== page && (page === 1 || (totalPages > 1 && page === totalPages))) {
+      triggerTapHaptic('tab', 20);
+    }
+  }, [page, totalPages]);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [zoomScale, setZoomScale] = useState<number>(1); // 1 = fit portrait page cleanly
   const [fitMode, setFitMode] = useState<'auto' | 'page' | 'width'>('auto');
@@ -1011,6 +1052,16 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           );
           isScannedPage = devaCharCount < 20;
 
+          if (!isScannedPage && tocDotCount < 4 && visualLines.length > 0) {
+            void savePageUnicodeHeadingCoords({
+              pdfPath,
+              page: safePage,
+              visualLines,
+              viewportWidth: viewport.width,
+              viewportHeight: viewport.height,
+            });
+          }
+
           // 1. Non-destructive red strikethroughs for ordinance-amended sections (skip TOC / scanned image pages)
           if (hasOrdinances && !isScannedPage && ctx) {
             if (tocDotCount < 4) {
@@ -1154,8 +1205,8 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               }
             }
 
-            // 3. Scanned Image / Zero-Text PDF Highlighting via fast Gemini Vision (strictly for owner or personal-key users)
-            if (canUseGeminiAi && !didHighlightOnCanvas && (rawItems.length === 0 || isScannedPage)) {
+            // 3. Offline IndexedDB Pre-OCR / Heading Coords Cache + Gemini Vision Scanned PDF Highlight
+            if (!didHighlightOnCanvas && hasQuery && (rawItems.length === 0 || isScannedPage)) {
               const scanKey = `${pdfPath}::${safePage}::${highlightText || ''}`;
               const cachedScan = scannedHighlightCacheRef.current.get(scanKey);
               if (cachedScan) {
@@ -1166,36 +1217,72 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                   matchedLineRawText = cachedScan.matchedText || highlightText || '';
                 }
               } else {
-                const cleanBmp = pageRenderCacheRef.current.get(safePage)?.offscreenCanvas;
-                const snapDataUrl = cleanBmp ? snapshotCanvasForLocate(cleanBmp) : null;
-                if (snapDataUrl) {
-                  setLocatingHighlight(true);
-                  void (async () => {
-                    try {
-                      const authHeaders = await getFirebaseAuthHeaders();
-                      const { ok, data } = await safeFetchJson('/api/gemini/locate-highlight', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', ...authHeaders },
-                        body: JSON.stringify({
-                          imageBase64: snapDataUrl,
-                          mimeType: 'image/jpeg',
-                          highlightText: highlightText || '',
-                          pdfName: title || pdfPath,
-                          pageNumber: safePage,
-                          userApiKey: userApiKey || undefined,
-                          preferredModel: verifiedMeta.model,
-                          preferredVertexai: verifiedMeta.vertexai,
-                        }),
-                      });
-                      const found = Boolean(ok && data?.success && data?.found && Array.isArray(data?.box2d) && data.box2d.length === 4);
-                      const cachedResult = found
-                        ? {
-                            found: true,
-                            box2d: data.box2d as [number, number, number, number],
-                            matchedText: String(data.matchedText || highlightText || '').trim(),
-                          }
-                        : { found: false };
-                      scannedHighlightCacheRef.current.set(scanKey, cachedResult);
+                const persistedHit = await findCachedHighlightCoordinate({
+                  pdfPath,
+                  page: safePage,
+                  highlightText: highlightText || '',
+                });
+                if (
+                  persistedHit &&
+                  ctx &&
+                  mySeq === renderSeqRef.current &&
+                  pdfDocRef.current === doc
+                ) {
+                  scannedHighlightCacheRef.current.set(scanKey, {
+                    found: true,
+                    box2d: persistedHit.box2d,
+                    matchedText: persistedHit.matchedText,
+                  });
+                  const scanBox = box2dToCanvasBox(persistedHit.box2d, viewport.width, viewport.height);
+                  firstHighlightTop = drawHighlightBoxes(ctx, [scanBox]);
+                  didHighlightOnCanvas = true;
+                  matchedLineRawText = persistedHit.matchedText || highlightText || '';
+                } else if (canUseGeminiAi) {
+                  const cleanBmp = pageRenderCacheRef.current.get(safePage)?.offscreenCanvas;
+                  const snapDataUrl = cleanBmp ? snapshotCanvasForLocate(cleanBmp) : null;
+                  if (snapDataUrl) {
+                    setLocatingHighlight(true);
+                    void (async () => {
+                      try {
+                        const authHeaders = await getFirebaseAuthHeaders();
+                        const { ok, data } = await safeFetchJson('/api/gemini/locate-highlight', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', ...authHeaders },
+                          body: JSON.stringify({
+                            imageBase64: snapDataUrl,
+                            mimeType: 'image/jpeg',
+                            highlightText: highlightText || '',
+                            pdfName: title || pdfPath,
+                            pageNumber: safePage,
+                            userApiKey: userApiKey || undefined,
+                            preferredModel: verifiedMeta.model,
+                            preferredVertexai: verifiedMeta.vertexai,
+                          }),
+                        });
+                        const found = Boolean(
+                          ok &&
+                            data?.success &&
+                            data?.found &&
+                            Array.isArray(data?.box2d) &&
+                            data.box2d.length === 4
+                        );
+                        const cachedResult = found
+                          ? {
+                              found: true,
+                              box2d: data.box2d as [number, number, number, number],
+                              matchedText: String(data.matchedText || highlightText || '').trim(),
+                            }
+                          : { found: false };
+                        scannedHighlightCacheRef.current.set(scanKey, cachedResult);
+                        if (cachedResult.found && cachedResult.box2d) {
+                          void saveScannedHighlightCoordinate({
+                            pdfPath,
+                            page: safePage,
+                            highlightText: highlightText || '',
+                            box2d: cachedResult.box2d,
+                            matchedText: cachedResult.matchedText || highlightText || '',
+                          });
+                        }
 
                       if (
                         cachedResult.found &&
@@ -1247,6 +1334,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                   })();
                 }
               }
+            }
             }
           }
         } catch {
@@ -1367,7 +1455,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         setRenderingPage(false);
       }
     }
-  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, fitMode, highlightText, ordinanceAmendments, title, userApiKey, verifiedMeta.model, verifiedMeta.vertexai]);
+  }, [pdfPath, page, loadingDoc, suspended, viewerMode, containerSize, compact, zoomScale, fitMode, highlightText, ordinanceAmendments, title, canUseGeminiAi, userApiKey, verifiedMeta.model, verifiedMeta.vertexai]);
 
   useEffect(() => {
     setLocatingHighlight(false);
@@ -1488,7 +1576,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               <button
                 type="button"
                 onClick={() => applyZoomAnchoredAtClientPoint(zoomScale - 0.25)}
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
+                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
                 title="जुम घटाउनुहोस्"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -1496,7 +1584,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               <button
                 type="button"
                 onClick={() => applyZoomAnchoredAtClientPoint(1)}
-                className="px-1.5 sm:px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono tabular-nums cursor-pointer shrink-0"
+                className="px-2 py-1 min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono tabular-nums cursor-pointer shrink-0"
                 title="स्क्रिन फिट रिसेट"
               >
                 {Math.round(zoomScale * 100)}%
@@ -1504,7 +1592,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               <button
                 type="button"
                 onClick={() => applyZoomAnchoredAtClientPoint(zoomScale + 0.25)}
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
+                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
                 title="जुम बढाउनुहोस्"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -1615,25 +1703,65 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       ) : (
         <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-900/95">
           {/* Pinned Viewport Edge Page Turn Buttons (never shift or cover text on zoom/pan) */}
-          {!errorMsg && page > 1 && (
+          {!errorMsg && (
             <button
               type="button"
-              onClick={() => onPageChange?.(Math.max(1, page - 1))}
-              className="absolute left-1.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-12 sm:w-12 sm:h-16 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 shadow-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
-              title="अघिल्लो पृष्ठ (Previous Page)"
+              onClick={() => {
+                if (page <= 1) {
+                  triggerBoundaryFeedback('left');
+                  return;
+                }
+                const next = Math.max(1, page - 1);
+                if (next === 1) {
+                  triggerBoundaryFeedback('left');
+                }
+                onPageChange?.(next);
+              }}
+              aria-label="अघिल्लो पृष्ठ"
+              className={`absolute left-1.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-12 sm:w-12 sm:h-16 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 shadow-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-xs ${
+                page <= 1 ? 'opacity-35 hover:opacity-55' : 'opacity-80 hover:opacity-100'
+              }`}
+              title={page <= 1 ? 'पहिलो पृष्ठ (यसअगाडि पृष्ठ छैन)' : 'अघिल्लो पृष्ठ (Previous Page)'}
             >
               <ChevronLeft className="w-5 h-5 sm:w-8 sm:h-8" />
             </button>
           )}
-          {!errorMsg && (!totalPages || page < totalPages) && (
+          {!errorMsg && (
             <button
               type="button"
-              onClick={() => onPageChange?.(totalPages > 0 ? Math.min(totalPages, page + 1) : page + 1)}
-              className="absolute right-1.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-12 sm:w-12 sm:h-16 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 shadow-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
-              title="पछिल्लो पृष्ठ (Next Page)"
+              onClick={() => {
+                if (totalPages > 0 && page >= totalPages) {
+                  triggerBoundaryFeedback('right');
+                  return;
+                }
+                const next = totalPages > 0 ? Math.min(totalPages, page + 1) : page + 1;
+                if (totalPages > 0 && next === totalPages) {
+                  triggerBoundaryFeedback('right');
+                }
+                onPageChange?.(next);
+              }}
+              aria-label="पछिल्लो पृष्ठ"
+              className={`absolute right-1.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-12 sm:w-12 sm:h-16 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-amber-300 border border-slate-700/80 shadow-xl flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-xs ${
+                totalPages > 0 && page >= totalPages
+                  ? 'opacity-35 hover:opacity-55'
+                  : 'opacity-80 hover:opacity-100'
+              }`}
+              title={
+                totalPages > 0 && page >= totalPages
+                  ? 'अन्तिम पृष्ठ (यसपछि पृष्ठ छैन)'
+                  : 'पछिल्लो पृष्ठ (Next Page)'
+              }
             >
               <ChevronRight className="w-5 h-5 sm:w-8 sm:h-8" />
             </button>
+          )}
+
+          {boundaryBounce && !errorMsg && (
+            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-lg bg-slate-950/90 border border-amber-400/50 text-amber-200 text-[11px] font-bold shadow-lg whitespace-nowrap">
+              {boundaryBounce === 'left'
+                ? 'पहिलो पृष्ठ (पृष्ठ १)'
+                : `अन्तिम पृष्ठ (पृष्ठ ${toDeva(totalPages || page)})`}
+            </div>
           )}
 
           <div
@@ -1718,7 +1846,15 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative w-fit max-w-none mx-auto mb-auto">
+              <div
+                className={`relative w-fit max-w-none mx-auto mb-auto ${
+                  boundaryBounce === 'left'
+                    ? 'pdf-boundary-bounce-left'
+                    : boundaryBounce === 'right'
+                    ? 'pdf-boundary-bounce-right'
+                    : ''
+                }`}
+              >
                 <div className="relative w-fit mx-auto">
                   {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
                   <canvas

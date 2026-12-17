@@ -198,7 +198,7 @@ service cloud.firestore {
     // Master PDF Summaries collection (Public read, Owner/Admin-only writes)
     match /pdf_summaries/{summaryId} {
       allow get: if isValidId(summaryId) && (resource == null || resource.data.isPublic == true || canManageStore());
-      allow list: if resource.data.isPublic == true;
+      allow list: if canManageStore() || resource.data.isPublic == true;
 
       allow create: if isValidId(summaryId) &&
         canManageStore() &&
@@ -226,7 +226,7 @@ service cloud.firestore {
     // Master Individual Dafa / Section Summaries collection (Public read, Owner/Admin-only writes)
     match /dafa_summaries/{dafaId} {
       allow get: if isValidId(dafaId) && (resource == null || resource.data.isPublic == true || canManageStore());
-      allow list: if resource.data.isPublic == true;
+      allow list: if canManageStore() || resource.data.isPublic == true;
 
       allow create: if isValidId(dafaId) &&
         canManageStore() &&
@@ -295,7 +295,7 @@ service cloud.firestore {
     // Trusted Admin Allowlist (managed strictly by Owner or Admin)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (canManageStore() || (isVerified() && request.auth.uid == adminUid));
-      allow list: if isBootstrapMaster() && resource.data.uid is string;
+      allow list: if isBootstrapMaster();
       allow create: if isValidId(adminUid) &&
         canManageStore() &&
         incoming().keys().hasAll(['uid', 'email', 'createdAt']) &&

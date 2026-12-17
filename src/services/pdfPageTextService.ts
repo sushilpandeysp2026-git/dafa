@@ -1,4 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsLib from './pdfjsServerLoader.js';
 import { resolvePdfBuffer } from './pdfResolver.js';
 import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
 import { hasCorruptedPdfCmap } from '../utils/summarySanitizer.js';

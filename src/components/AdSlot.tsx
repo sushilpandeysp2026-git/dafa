@@ -44,40 +44,91 @@ export const AdSlot: React.FC<AdSlotProps> = ({ slotId, className = '' }) => {
     const container = containerRef.current;
     if (!container) return;
 
-    container.innerHTML = '';
+    let cancelled = false;
+    let mounted = false;
+    let idleTimer: number | null = null;
+    let observer: IntersectionObserver | null = null;
 
-    const iframe = document.createElement('iframe');
-    iframe.style.width = `${spec.width || 300}px`;
-    iframe.style.height = `${spec.height || 250}px`;
-    iframe.style.border = 'none';
-    iframe.style.overflow = 'hidden';
-    iframe.scrolling = 'no';
-    iframe.title = spec.titleNe;
-    container.appendChild(iframe);
+    const injectFrame = () => {
+      if (cancelled || mounted) return;
+      mounted = true;
+      container.innerHTML = '';
 
-    const doc = iframe.contentWindow?.document;
-    if (doc) {
-      doc.open();
-      doc.write(`
-        <!DOCTYPE html>
-        <html>
-          <head><style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;background:transparent;}</style></head>
-          <body>
-            <script>
-              atOptions = {
-                'key' : '${spec.adsterraKey}',
-                'format' : 'iframe',
-                'height' : ${spec.height || 250},
-                'width' : ${spec.width || 300},
-                'params' : {}
-              };
-            </script>
-            <script data-cfasync="false" src="${spec.scriptUrl}"></script>
-          </body>
-        </html>
-      `);
-      doc.close();
+      const iframe = document.createElement('iframe');
+      iframe.style.width = `${spec.width || 300}px`;
+      iframe.style.height = `${spec.height || 250}px`;
+      iframe.style.border = 'none';
+      iframe.style.overflow = 'hidden';
+      iframe.scrolling = 'no';
+      iframe.loading = 'lazy';
+      iframe.title = spec.titleNe;
+      container.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document;
+      if (doc) {
+        doc.open();
+        doc.write(`
+          <!DOCTYPE html>
+          <html>
+            <head><style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;background:transparent;}</style></head>
+            <body>
+              <script>
+                atOptions = {
+                  'key' : '${spec.adsterraKey}',
+                  'format' : 'iframe',
+                  'height' : ${spec.height || 250},
+                  'width' : ${spec.width || 300},
+                  'params' : {}
+                };
+              </script>
+              <script data-cfasync="false" src="${spec.scriptUrl}"></script>
+            </body>
+          </html>
+        `);
+        doc.close();
+      }
+    };
+
+    const scheduleIdleInject = () => {
+      const ric = (window as any).requestIdleCallback;
+      if (typeof ric === 'function') {
+        idleTimer = ric(injectFrame, { timeout: 600 });
+      } else {
+        idleTimer = window.setTimeout(injectFrame, 120);
+      }
+    };
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        entries => {
+          if (entries.some(e => e.isIntersecting)) {
+            observer?.disconnect();
+            scheduleIdleInject();
+          }
+        },
+        { rootMargin: '220px' }
+      );
+      observer.observe(container);
+    } else {
+      scheduleIdleInject();
     }
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      if (idleTimer !== null) {
+        const cic = (window as any).cancelIdleCallback;
+        if (typeof cic === 'function') {
+          try {
+            cic(idleTimer);
+          } catch {
+            window.clearTimeout(idleTimer);
+          }
+        } else {
+          window.clearTimeout(idleTimer);
+        }
+      }
+    };
   }, [isViewportEligible, hasLiveAdUnit, spec]);
 
   if (!isViewportEligible) return null;

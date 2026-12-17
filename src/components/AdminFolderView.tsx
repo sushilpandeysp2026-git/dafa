@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ShieldCheck,
   Layers,
@@ -32,6 +32,7 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   ApprovedRepoDocumentEntry,
+  BatchProgressState,
   DocumentSummary,
   ExternalAiModalTarget,
   GitHubRepoPdfDiffItem,
@@ -154,6 +155,8 @@ interface AdminFolderViewProps {
   onRefreshSummaryStore?: (force?: boolean) => Promise<void>;
   onScanUpdafaInventory?: (opts?: { includeOcrWithAi?: boolean; targetPdfPath?: string }) => Promise<any>;
   scanningUpdafaInventory?: boolean;
+  batchProgress?: BatchProgressState | null;
+  onCancelBatchOperation?: () => void;
   sabdakoshEntries?: SabdakoshEntry[];
   onRefreshSabdakosh?: (force?: boolean) => Promise<any>;
   allRows?: LegalRow[];
@@ -216,6 +219,8 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   onRefreshSummaryStore,
   onScanUpdafaInventory,
   scanningUpdafaInventory = false,
+  batchProgress = null,
+  onCancelBatchOperation,
   sabdakoshEntries = [],
   onRefreshSabdakosh,
   allRows = [],
@@ -269,6 +274,12 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   const [migratingLegacy, setMigratingLegacy] = useState<boolean>(false);
   const [runningDailyBackup, setRunningDailyBackup] = useState<boolean>(false);
   const [legacyProgress, setLegacyProgress] = useState<string>('');
+  const [legacyProgressDetail, setLegacyProgressDetail] = useState<{
+    current: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const legacyAbortRef = useRef<AbortController | null>(null);
   const [legacyStatus, setLegacyStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -396,10 +407,12 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
     }
   };
 
+  const [confirmDeleteSabdakoshId, setConfirmDeleteSabdakoshId] = useState<string | null>(null);
+
   const handleDeleteSabdakoshWord = async (id: string, word: string) => {
     if (deletingSabdakoshId) return;
-    if (!window.confirm(`के तपाईं “${word}” शब्द शब्दकोशबाट हटाउन निश्चित हुनुहुन्छ?`)) return;
     setDeletingSabdakoshId(id);
+    setConfirmDeleteSabdakoshId(null);
     try {
       await deleteSabdakoshEntryViaServer(id);
       setSabdakoshFeedback(`“${word}” शब्द Turso र GitHub बाट हटाइयो।`);
@@ -529,13 +542,26 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleCancelLegacyMigrate = () => {
+    if (legacyAbortRef.current) {
+      legacyAbortRef.current.abort();
+    }
+    setLegacyProgress('प्रयोगकर्ताद्वारा रद्द गरिँदैछ...');
+  };
+
   const handleMigrateLegacyToTurso = async () => {
-    if (!isOwner) return;
+    if (!isOwner || migratingLegacy) return;
+    const controller = new AbortController();
+    legacyAbortRef.current = controller;
     setMigratingLegacy(true);
     setLegacyStatus(null);
     setLegacyProgress('Firestore र पोर्टल PDF डेटा संकलन गरिँदैछ...');
+    setLegacyProgressDetail({ current: 0, total: Math.max(1, documents.length), label: 'प्रारम्भ गरिँदै...' });
     try {
       const bundle = legacyBundle || (await fetchLegacyFirestoreDataForMigration());
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
       setLegacyBundle(bundle);
 
       // Merge full portal documents catalog with Firestore pdfMetadata so data/pdfs.json has every PDF
@@ -566,6 +592,9 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
       let adminCount = 0;
       let adminsGhSynced = false;
       if (bundle.admins.length > 0) {
+        if (controller.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
         setLegacyProgress(`Admin सूची (${toDevaDigits(bundle.admins.length)}) Turso मा सार्दै...`);
         const adminRes = await migrateAdminsViaServer(bundle.admins);
         adminCount = adminRes.importedCount;
@@ -577,7 +606,9 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
         pdfSummaries: bundle.pdfSummaries,
         dafaSummaries: bundle.dafaSummaries,
         pdfMetadata: mergedPdfMetadata,
+        signal: controller.signal,
         onProgress: setLegacyProgress,
+        onProgressDetail: setLegacyProgressDetail,
       });
 
       await loadAdmins();
@@ -596,13 +627,24 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
         }`,
       });
     } catch (err: any) {
-      setLegacyStatus({
-        type: 'err',
-        text: err?.message || 'Turso/GitHub सिंक असफल भयो।',
-      });
+      if (err?.name === 'AbortError' || err?.message === 'Aborted') {
+        setLegacyStatus({
+          type: 'err',
+          text: 'Turso/GitHub सिंक प्रयोगकर्ताद्वारा रद्द गरियो।',
+        });
+      } else {
+        setLegacyStatus({
+          type: 'err',
+          text: err?.message || 'Turso/GitHub सिंक असफल भयो।',
+        });
+      }
     } finally {
+      if (legacyAbortRef.current === controller) {
+        legacyAbortRef.current = null;
+      }
       setMigratingLegacy(false);
       setLegacyProgress('');
+      setLegacyProgressDetail(null);
     }
   };
 
@@ -1547,6 +1589,63 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                 )}
               </div>
             </div>
+            {batchProgress &&
+              batchProgress.active &&
+              (batchProgress.taskType === 'turso-sync' || batchProgress.taskType === 'updafa-scan') && (
+                <div className="rounded-lg bg-indigo-50/90 border border-indigo-200 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-bold text-indigo-950 flex items-center gap-2">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600 shrink-0" />
+                        <span className="truncate">{batchProgress.title}</span>
+                      </div>
+                      <div className="text-[11px] text-indigo-800 truncate">
+                        {batchProgress.itemLabel}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-bold text-indigo-900 tabular-nums">
+                        {toDevaDigits(batchProgress.current)} / {toDevaDigits(batchProgress.total)} (
+                        {toDevaDigits(
+                          Math.min(
+                            100,
+                            Math.round(
+                              (batchProgress.current / Math.max(1, batchProgress.total)) * 100
+                            )
+                          )
+                        )}
+                        %)
+                      </span>
+                      {onCancelBatchOperation && (
+                        <button
+                          type="button"
+                          onClick={onCancelBatchOperation}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                        >
+                          <XCircle className="w-3 h-3" />
+                          <span>रद्द गर्नुहोस्</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-indigo-100 overflow-hidden">
+                    <div
+                      className="h-full bg-indigo-600 transition-all duration-200"
+                      style={{
+                        width: `${Math.max(
+                          3,
+                          Math.min(
+                            100,
+                            Math.round(
+                              (batchProgress.current / Math.max(1, batchProgress.total)) * 100
+                            )
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
             {firestoreSyncStatus && (
               <div className="text-xs px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
                 {firestoreSyncStatus}
@@ -1871,15 +1970,37 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                               )}
                             </button>
 
-                            <button
-                              type="button"
-                              disabled={isDeleting}
-                              onClick={() => void handleDeleteSabdakoshWord(e.id, e.word)}
-                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
-                              title="यो शब्द Turso र GitHub बाट हटाउनुहोस्"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {confirmDeleteSabdakoshId === e.id ? (
+                              <span className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 text-[10px]">
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => void handleDeleteSabdakoshWord(e.id, e.word)}
+                                  className="font-bold text-rose-700 hover:underline cursor-pointer"
+                                >
+                                  हो हटाउनुहोस्
+                                </button>
+                                <span className="text-slate-300">|</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSabdakoshId(null)}
+                                  className="text-slate-600 hover:underline cursor-pointer"
+                                >
+                                  रद्द
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmDeleteSabdakoshId(e.id)}
+                                className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition-colors"
+                                title="यो शब्द Turso र GitHub बाट हटाउनुहोस्"
+                                aria-label={`${e.word} हटाउनुहोस्`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -2073,6 +2194,17 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   </span>
                 </button>
 
+                {migratingLegacy && (
+                  <button
+                    type="button"
+                    onClick={handleCancelLegacyMigrate}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>रद्द गर्नुहोस्</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   disabled={loadingLegacy || migratingLegacy || runningDailyBackup}
@@ -2084,6 +2216,48 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   <span>{runningDailyBackup ? 'ब्याकअप हुँदैछ...' : 'Daily Backup अबै चलाउनुहोस्'}</span>
                 </button>
               </div>
+
+              {migratingLegacy && legacyProgressDetail && (
+                <div className="rounded-lg bg-emerald-50/90 border border-emerald-200 p-3 space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-950 truncate">
+                      {legacyProgress || legacyProgressDetail.label}
+                    </span>
+                    <span className="font-bold text-emerald-800 tabular-nums shrink-0">
+                      {toDevaDigits(legacyProgressDetail.current)} /{' '}
+                      {toDevaDigits(legacyProgressDetail.total)} (
+                      {toDevaDigits(
+                        Math.min(
+                          100,
+                          Math.round(
+                            (legacyProgressDetail.current / Math.max(1, legacyProgressDetail.total)) *
+                              100
+                          )
+                        )
+                      )}
+                      %)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-emerald-100 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-200"
+                      style={{
+                        width: `${Math.max(
+                          3,
+                          Math.min(
+                            100,
+                            Math.round(
+                              (legacyProgressDetail.current /
+                                Math.max(1, legacyProgressDetail.total)) *
+                                100
+                            )
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {legacyBundle && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
@@ -2221,6 +2395,59 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                 </button>
               </div>
             </div>
+
+            {batchProgress && batchProgress.active && batchProgress.taskType === 'github-sync' && (
+              <div className="rounded-lg bg-emerald-50/90 border border-emerald-200 p-3 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="font-bold text-emerald-950 truncate">{batchProgress.title}</div>
+                    <div className="text-[11px] text-emerald-800 truncate">
+                      {batchProgress.itemLabel}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-bold text-emerald-900 tabular-nums">
+                      {toDevaDigits(batchProgress.current)} / {toDevaDigits(batchProgress.total)} (
+                      {toDevaDigits(
+                        Math.min(
+                          100,
+                          Math.round(
+                            (batchProgress.current / Math.max(1, batchProgress.total)) * 100
+                          )
+                        )
+                      )}
+                      %)
+                    </span>
+                    {onCancelBatchOperation && (
+                      <button
+                        type="button"
+                        onClick={onCancelBatchOperation}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] cursor-pointer whitespace-nowrap"
+                      >
+                        <XCircle className="w-3 h-3" />
+                        <span>रद्द गर्नुहोस्</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="h-2 w-full rounded-full bg-emerald-100 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 transition-all duration-200"
+                    style={{
+                      width: `${Math.max(
+                        3,
+                        Math.min(
+                          100,
+                          Math.round(
+                            (batchProgress.current / Math.max(1, batchProgress.total)) * 100
+                          )
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             {editingGithubConfig && onSaveGithubRepoConfig && (
               <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2.5 text-xs">

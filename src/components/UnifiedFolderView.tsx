@@ -285,20 +285,63 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
     [cachedDafaMap, canonicalDafaIdx]
   );
 
-  // Precompute doc.filename -> { rows, sections, schedules } map for instant card & dropdown renders
+  // Precompute doc.filename -> { rows, sections, schedules } map in O(R) for instant card & dropdown renders
   const docStatsMap = useMemo(() => {
+    const grouped = new Map<string, LegalRow[]>();
+    for (const r of folderRows) {
+      const key = (r.pdf_name || '').trim().normalize('NFC');
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key)!.push(r);
+    }
     const map = new Map<string, { rows: LegalRow[]; sections: number; schedules: number }>();
     for (const doc of folderDocs) {
-      const rows = folderRows.filter(r => matchesDocName(r.pdf_name, doc.filename));
-      const sections = rows.length > 0 ? rows.filter(r => r.section_id && !isAnusuchiRow(r)).length : doc.totalSections;
-      const schedules = rows.length > 0 ? rows.filter(r => isAnusuchiRow(r)).length : doc.totalSchedules;
+      const exactKey = (doc.filename || '').trim().normalize('NFC');
+      let rows = grouped.get(exactKey);
+      if (!rows) {
+        rows = [];
+        for (const [k, list] of grouped.entries()) {
+          if (matchesDocName(k, doc.filename)) {
+            rows.push(...list);
+          }
+        }
+      }
+      let sections = 0;
+      let schedules = 0;
+      if (rows.length > 0) {
+        for (const r of rows) {
+          if (isAnusuchiRow(r)) schedules++;
+          else if (r.section_id) sections++;
+        }
+      } else {
+        sections = doc.totalSections;
+        schedules = doc.totalSchedules;
+      }
       map.set(doc.filename, { rows, sections, schedules });
     }
     return map;
   }, [folderDocs, folderRows]);
 
-  // Precompute subfolder stats for instant subfolder pill rendering
+  // Precompute subfolder stats in O(D + R) single pass for instant folder switch & pill rendering
   const subfolderStatsMap = useMemo(() => {
+    const docsBySf = new Map<string, DocumentSummary[]>();
+    for (const d of folderDocs) {
+      const sf = d.subfolderName || '';
+      if (!sf) continue;
+      let list = docsBySf.get(sf);
+      if (!list) {
+        list = [];
+        docsBySf.set(sf, list);
+      }
+      list.push(d);
+    }
+
+    const rowCountBySf = new Map<string, number>();
+    for (const r of folderRows) {
+      const sf = r.subfolder_name || '';
+      if (!sf) continue;
+      rowCountBySf.set(sf, (rowCountBySf.get(sf) || 0) + 1);
+    }
+
     const map = new Map<
       string,
       {
@@ -313,8 +356,8 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
       }
     >();
     for (const sf of subfolders) {
-      const sfDocs = folderDocs.filter(d => d.subfolderName === sf);
-      const sfRowsCount = folderRows.filter(r => r.subfolder_name === sf).length;
+      const sfDocs = docsBySf.get(sf) || [];
+      const sfRowsCount = rowCountBySf.get(sf) || 0;
       let completeCount = 0;
       let pdfReadyCount = 0;
       let dafaReadyCount = 0;
@@ -1429,6 +1472,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                       >
                         <div className="flex items-center justify-center gap-1">
                           <button
+                            type="button"
                             onClick={() => {
                               const isAnu = isAnusuchiRow(row);
                               const targetPage =
@@ -1441,23 +1485,25 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                                   [formatAnusuchiIdOnly(row.anusuchi_id), row.anusuchi_title].filter(Boolean).join(' ');
                               onOpenPdf(row.pdf_path, targetPage, targetHighlight);
                             }}
-                            className="p-1 rounded hover:bg-slate-200 text-slate-600 hover:text-indigo-700 transition-colors cursor-pointer"
+                            className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-md hover:bg-slate-200 text-slate-600 hover:text-indigo-700 transition-colors cursor-pointer"
                             title="यस पेजको PDF हेर्नुहोस्"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
                           {onOpenMdSync && (
                             <button
+                              type="button"
                               onClick={() => onOpenMdSync(row.pdf_name, row.anusuchi_print_page || row.title_page || '1')}
-                              className="p-1 rounded hover:bg-indigo-100 text-indigo-600 transition-colors"
+                              className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-md hover:bg-indigo-100 text-indigo-600 transition-colors cursor-pointer"
                               title="MD + PDF सिंक हेर्नुहोस्"
                             >
                               <Columns className="w-3.5 h-3.5" />
                             </button>
                           )}
                           <button
+                            type="button"
                             onClick={() => onOpenModal(row, folderRows)}
-                            className="p-1 rounded hover:bg-slate-200 text-slate-600 hover:text-indigo-600 transition-colors"
+                            className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-md hover:bg-slate-200 text-slate-600 hover:text-indigo-600 transition-colors cursor-pointer"
                             title="१० स्तम्भ विवरण खोल्नुहोस्"
                           >
                             <ArrowRight className="w-3.5 h-3.5" />

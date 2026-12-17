@@ -1,7 +1,6 @@
-import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsLib from '../src/services/pdfjsServerLoader.js';
+import { resolvePdfBuffer } from '../src/services/pdfResolver.js';
 import {
   readSabdakoshFromTurso,
   upsertSabdakoshEntriesToTursoAndGitHub,
@@ -14,9 +13,7 @@ import type { SabdakoshEntry } from '../src/types.js';
 import { convertPreetiSegment, isLikelyPreetiText } from '../src/services/preetiToUnicode.js';
 import { parseSabdakoshInput } from '../src/utils/sabdakoshTextParser.js';
 import { dehydrateSabdakoshEntryForStorage } from '../src/utils/sabdakoshStorage.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { buildSabdakoshPromptTemplate } from '../src/utils/sabdakoshPromptTemplate.js';
 
 async function extractPdfPageTextRange(
   pdfPathRelative: string,
@@ -29,145 +26,84 @@ async function extractPdfPageTextRange(
   extractedPages: Array<{ pageNumber: number; text: string }>;
   promptTemplate: string;
 }> {
-  const rootDir = path.resolve(__dirname, '..');
   const cleanRel = pdfPathRelative.replace(/^\/+/, '');
   const withPdfs = cleanRel.startsWith('pdfs/') ? cleanRel : `pdfs/${cleanRel}`;
-  const fullPath = path.resolve(rootDir, 'public', withPdfs);
-  if (!fs.existsSync(fullPath)) {
-    throw new Error(`PDF फाइल फेला परेन: ${pdfPathRelative}`);
-  }
+  const { buffer } = await resolvePdfBuffer(withPdfs);
 
-  const buf = new Uint8Array(fs.readFileSync(fullPath));
-  const doc = await pdfjsLib.getDocument({
+  const buf = new Uint8Array(buffer);
+  const loadingTask = pdfjsLib.getDocument({
     data: buf,
     useSystemFonts: true,
-  }).promise;
+    useWorkerFetch: false,
+  });
+  const doc = await loadingTask.promise;
 
-  const totalPages = doc.numPages;
-  const safeStart = Math.max(1, Math.min(totalPages, startPage || 1));
-  const safeEnd = Math.max(safeStart, Math.min(totalPages, endPage || safeStart + 10));
-  const clampedEnd = Math.min(safeEnd, safeStart + maxPages - 1);
+  try {
+    const totalPages = doc.numPages;
+    const safeStart = Math.max(1, Math.min(totalPages, startPage || 1));
+    const safeEnd = Math.max(safeStart, Math.min(totalPages, endPage || safeStart + 10));
+    const clampedEnd = Math.min(safeEnd, safeStart + maxPages - 1);
 
-  const extractedPages: Array<{ pageNumber: number; text: string }> = [];
+    const extractedPages: Array<{ pageNumber: number; text: string }> = [];
 
-  for (let p = safeStart; p <= clampedEnd; p++) {
-    const page = await doc.getPage(p);
-    const tc = await page.getTextContent();
-    const styles = (tc.styles || {}) as Record<string, any>;
-    const items = tc.items as any[];
+    for (let p = safeStart; p <= clampedEnd; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      const styles = (tc.styles || {}) as Record<string, any>;
+      const items = tc.items as any[];
 
-    const rawJoined = items.map((it: any) => it.str || '').join(' ');
-    const preetiPage = isLikelyPreetiText(rawJoined);
+      const rawJoined = items.map((it: any) => it.str || '').join(' ');
+      const preetiPage = isLikelyPreetiText(rawJoined);
 
-    const decodedChunks: string[] = [];
-    for (const it of items) {
-      const s = String(it?.str || '');
-      if (!s) continue;
-      const st = styles[it.fontName];
-      const isEnglishSerif = Boolean(st && (st.fontFamily === 'serif' || (st.ascent || 0) > 0.85));
-      const isAsciiNumHeader = Boolean(st && Math.abs((st.ascent || 0) - 1.081) < 0.03 && /^\d+$/.test(s.trim()));
+      const decodedChunks: string[] = [];
+      for (const it of items) {
+        const s = String(it?.str || '');
+        if (!s) continue;
+        const st = styles[it.fontName];
+        const isEnglishSerif = Boolean(st && (st.fontFamily === 'serif' || (st.ascent || 0) > 0.85));
+        const isAsciiNumHeader = Boolean(
+          st && Math.abs((st.ascent || 0) - 1.081) < 0.03 && /^\d+$/.test(s.trim())
+        );
 
-      if (/[\u0900-\u097F]/.test(s) || isEnglishSerif || isAsciiNumHeader || !preetiPage) {
-        decodedChunks.push(s);
-      } else {
-        const cleaned = convertPreetiSegment(
-          s.replace(/…([^…Ú\n]{1,60})Ú/g, (_, inner) => `‘${inner}’`).replace(/Ù/g, '@@SEMI@@')
-        ).replace(/@@SEMI@@/g, ';');
-        decodedChunks.push(cleaned);
+        if (/[\u0900-\u097F]/.test(s) || isEnglishSerif || isAsciiNumHeader || !preetiPage) {
+          decodedChunks.push(s);
+        } else {
+          const cleaned = convertPreetiSegment(
+            s.replace(/…([^…Ú\n]{1,60})Ú/g, (_, inner) => `‘${inner}’`).replace(/Ù/g, '@@SEMI@@')
+          ).replace(/@@SEMI@@/g, ';');
+          decodedChunks.push(cleaned);
+        }
       }
+
+      const cleanText = decodedChunks
+        .join(' ')
+        .replace(/([ुू])ृ/g, '$1')
+        .replace(/ृ([ुू])/g, '$1')
+        .replace(/\s+([,।;:?])/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      extractedPages.push({ pageNumber: p, text: cleanText });
+      page.cleanup();
     }
 
-    const cleanText = decodedChunks
-      .join(' ')
-      .replace(/([ुू])ृ/g, '$1')
-      .replace(/ृ([ुू])/g, '$1')
-      .replace(/\s+([,।;:?])/g, '$1')
-      .replace(/\s+/g, ' ')
-      .trim();
-    extractedPages.push({ pageNumber: p, text: cleanText });
-    page.cleanup();
+    const pdfBaseName = path.basename(withPdfs);
+    const promptTemplate = buildSabdakoshPromptTemplate({
+      pdfBaseName,
+      withPdfs,
+      startPage: safeStart,
+      endPage: clampedEnd,
+      extractedPages,
+      outputFormat,
+    });
+
+    return {
+      totalPages,
+      extractedPages,
+      promptTemplate,
+    };
+  } finally {
+    await loadingTask.destroy().catch(() => {});
   }
-
-  const combinedSample = extractedPages
-    .map(p => `--- पृष्ठ ${p.pageNumber} ---\n${p.text}`)
-    .join('\n\n');
-
-  const pdfBaseName = path.basename(withPdfs);
-
-  const promptTemplate =
-    outputFormat === 'text'
-      ? `तपाईं नेपालको भूमि व्यवस्था, मालपोत, नापी र कानुन सम्बन्धी एक विज्ञ कानुनी शब्दकोश सम्पादक हुनुहुन्छ।
-
-तल "${pdfBaseName}" (पृष्ठ ${safeStart} देखि ${clampedEnd}) बाट निकालिएको पाठ दिइएको छ। PDF मा भएका प्रत्येक शब्द र त्यसको **सटीक अर्थ (Exact Verbatim Meaning)** शुद्ध नेपाली युनिकोड (Text-to-Text) मा तलको सादा पाठ ढाँचामा निकाल्नुहोस्।
-
-【अनिवार्य निर्देशनहरू】:
-१. JSON होइन, सिधै तलको **सादा Text ढाँचा (Text-to-Text)** मा उत्तर दिनुहोस् र प्रत्येक प्रविष्टिलाई "---" ले छुट्याउनुहोस्।
-२. अर्थ संक्षेप वा अनुमान नगर्नुहोस् — PDF मा लेखिए अनुसार पूर्ण र सटीक परिभाषा राख्नुहोस्।
-३. प्रत्येक शब्दका लागि निम्न लाइनहरू राख्नुहोस्:
-शब्द: <शुद्ध नेपाली शब्द>
-रोमन: <अंग्रेजी रोमन हिज्जे>
-अंग्रेजी: <PDF मा भए अनुसार अंग्रेजी शब्द>
-पृष्ठ: <PDF पृष्ठ नम्बर>
-सन्दर्भ: ${pdfBaseName}
-अर्थ: <PDF मा दिइएको पूरा र सटीक नेपाली अर्थ/परिभाषा>
----
-
-【उदाहरण ढाँचा】:
-शब्द: अकर
-रोमन: akar
-अंग्रेजी: tax free, without tax
-पृष्ठ: ${safeStart}
-सन्दर्भ: भूमि शब्दकोश (तेस्रो संशोधन २०७७)
-अर्थ: सरकारी वा गैरसरकारी कर, पोत, शुल्क आदि नलाग्ने। कर मिनाहा भएको।
----
-
-【PDF स्रोत पाठ】:
-${combinedSample.slice(0, 45000)}
-`
-      : `तपाईं नेपालको भूमि व्यवस्था, मालपोत, नापी र कानुन सम्बन्धी एक विज्ञ कानुनी शब्दकोश विश्लेषक हुनुहुन्छ।
-
-तल "${pdfBaseName}" (पृष्ठ ${safeStart} देखि ${clampedEnd}) बाट निकालिएको पाठ दिइएको छ। यो पाठबाट प्रत्येक शब्दको आधिकारिक र सटीक परिभाषा पहिचान गरी केवल तलको JSON ढाँचामा रूपान्तरण गर्नुहोस्।
-
-【अनिवार्य निर्देशनहरू】:
-१. कुनै भूमिका वा markdown ब्याख्या बिना केवल शुद्ध JSON ढाँचामा उत्तर दिनुहोस्।
-२. प्रत्येक शब्दको अर्थ PDF मा लेखिए अनुसार **सटीक (Exact)** राख्नुहोस्।
-३. प्रत्येक शब्दका लागि निम्न कीहरू (Keys) अनिवार्य भर्नुहोस्:
-   - "word": शुद्ध नेपाली शब्द (उदा. "अव्यवस्थित बसोबासी", "मोहियानी हक", "कित्ताकाट")
-   - "romanized": अंग्रेजी रोमन हिज्जे (उदा. "abyabasthit basobasi")
-   - "englishTerm": मिल्ने अंग्रेजी कानुनी/प्रशासनिक शब्द (उदा. "Unorganized Settler")
-   - "meaningNepali": PDF मा दिइएको स्पष्ट र सटीक नेपाली अर्थ/परिभाषा
-   - "category": वर्ग (उदा. "भूमि व्यवस्थापन" / "मालपोत प्रशासन" / "नापी" / "कानुन")
-   - "referenceLaw": सम्बन्धित नेपाल कानुन वा दफा (अन्यथा "भूमि शब्दकोश २०७७")
-   - "page": PDF को पृष्ठ नम्बर (उदा. "${safeStart}")
-   - "examples": शब्द प्रयोग वा उदाहरणका बुँदाहरू (array)
-
-【अपेक्षित JSON ढाँचा】:
-{
-  "sourcePdfName": "${pdfBaseName}",
-  "sourcePdfPath": "${withPdfs}",
-  "entries": [
-    {
-      "word": "...",
-      "romanized": "...",
-      "englishTerm": "...",
-      "meaningNepali": "...",
-      "category": "...",
-      "referenceLaw": "...",
-      "page": "...",
-      "examples": ["..."]
-    }
-  ]
-}
-
-【स्रोत पाठ】:
-${combinedSample.slice(0, 45000)}
-`;
-
-  return {
-    totalPages,
-    extractedPages,
-    promptTemplate,
-  };
 }
 
 export default async function handler(req: any, res: any) {

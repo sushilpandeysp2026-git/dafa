@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useTransition } from 'react';
 import {
   Search,
   X,
@@ -30,6 +30,7 @@ import type {
   SabdakoshEntry,
 } from '../types';
 import {
+  partitionSabdakoshEntries,
   searchSabdakosh,
   speakSabdakoshEntry,
   stopSabdakoshSpeech,
@@ -264,6 +265,8 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | 'dafa' | 'anusuchi' | 'sabdartha'>('all');
+  const [visualKindFilter, setVisualKindFilter] = useState<'all' | 'dafa' | 'anusuchi' | 'sabdartha'>('all');
+  const [isFilterPending, startFilterTransition] = useTransition();
   const [speakingSabdakoshId, setSpeakingSabdakoshId] = useState<string | null>(null);
   const [useExternalInternet, setUseExternalInternet] = useState(false);
   const [showKeyBox, setShowKeyBox] = useState(false);
@@ -287,14 +290,11 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   }, []);
 
   const [sabdakoshSourceFilter, setSabdakoshSourceFilter] = useState<'all' | 'bhumi' | 'brihat'>('all');
+  const [visualSabdakoshSourceFilter, setVisualSabdakoshSourceFilter] = useState<'all' | 'bhumi' | 'brihat'>('all');
 
   const sabdakoshScopedEntries = useMemo(() => {
     if (kindFilter !== 'sabdartha') return [];
-    return sabdakoshSourceFilter === 'bhumi'
-      ? sabdakoshEntries.filter(e => !String(e.id || '').startsWith('bhs_'))
-      : sabdakoshSourceFilter === 'brihat'
-      ? sabdakoshEntries.filter(e => String(e.id || '').startsWith('bhs_'))
-      : sabdakoshEntries;
+    return partitionSabdakoshEntries(sabdakoshEntries, sabdakoshSourceFilter);
   }, [sabdakoshEntries, kindFilter, sabdakoshSourceFilter]);
 
   const sabdakoshMatches: SabdakoshMatchResult[] = useMemo(() => {
@@ -473,10 +473,15 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
     [mergedMatches, limit]
   );
 
-  const runLocalFolderAiEngine = async (overrideQuery?: string) => {
+  const runLocalFolderAiEngine = async (
+    overrideQuery?: string,
+    filterOverride?: 'all' | 'dafa' | 'anusuchi' | 'sabdartha'
+  ) => {
+    const activeKind = filterOverride ?? kindFilter;
     const activeQuery = (overrideQuery ?? query).trim();
-    if (!activeQuery || kindFilter === 'sabdartha') {
+    if (!activeQuery || activeKind === 'sabdartha') {
       setLocalAiResult(null);
+      setLocalAiLoading(false);
       return;
     }
     stopLocalNepaliSpeech();
@@ -490,7 +495,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
         cachedDafaMap,
         cachedPdfSummaries,
         presetScope: { type: 'folder', folderId, folderName },
-        kindFilter,
+        kindFilter: activeKind === 'dafa' || activeKind === 'anusuchi' ? activeKind : 'all',
         maxDistinctPdfs: 3,
       });
       setLocalAiResult(res);
@@ -611,27 +616,35 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const handleSelectKindFilter = (nextFilter: 'all' | 'dafa' | 'anusuchi' | 'sabdartha') => {
     stopLocalNepaliSpeech();
     setIsSpeakingLocalAi(false);
-    if (nextFilter === 'sabdartha') {
-      stopSabdakoshSpeech();
-      setSpeakingSabdakoshId(null);
-      setKindFilter('sabdartha');
-      setSubmittedQuery('');
-      setAiResult(null);
-      setLocalAiResult(null);
+    stopSabdakoshSpeech();
+    setSpeakingSabdakoshId(null);
+    setVisualKindFilter(nextFilter);
+
+    const trimmed = query.trim();
+    if (trimmed) {
+      setSubmittedQuery(trimmed);
       setAiError('');
-      setLastAiSignature('');
-      return;
-    }
-    if (kindFilter === 'sabdartha') {
-      stopSabdakoshSpeech();
-      setSpeakingSabdakoshId(null);
-      setSubmittedQuery('');
-      setAiResult(null);
-      setLocalAiResult(null);
+      if (nextFilter !== 'sabdartha') {
+        setLimit(8);
+        void runLocalFolderAiEngine(trimmed, nextFilter);
+        if (canUseGeminiAi || useExternalInternet) {
+          void runFolderAiSearch(trimmed);
+        }
+      }
+    } else {
       setAiError('');
-      setLastAiSignature('');
     }
-    setKindFilter(nextFilter);
+
+    startFilterTransition(() => {
+      setKindFilter(nextFilter);
+    });
+  };
+
+  const handleSelectSabdakoshSource = (src: 'all' | 'bhumi' | 'brihat') => {
+    setVisualSabdakoshSourceFilter(src);
+    startFilterTransition(() => {
+      setSabdakoshSourceFilter(src);
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -756,7 +769,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             ) : (
               <Search className="w-3 h-3" />
             )}
-            <span>खोज्नुहोस्</span>
+            <span>{aiLoading || localAiLoading ? 'खोजिँदैछ...' : 'खोज्नुहोस्'}</span>
           </button>
 
           {/* Kind Filter (Parity with Top Search Bar) */}
@@ -765,7 +778,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
               type="button"
               onClick={() => handleSelectKindFilter('all')}
               className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                kindFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+                visualKindFilter === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               सबै
@@ -774,7 +787,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
               type="button"
               onClick={() => handleSelectKindFilter('dafa')}
               className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                kindFilter === 'dafa' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                visualKindFilter === 'dafa' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               दफा / धारा
@@ -783,7 +796,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
               type="button"
               onClick={() => handleSelectKindFilter('anusuchi')}
               className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                kindFilter === 'anusuchi' ? 'bg-purple-700 text-white' : 'text-slate-600 hover:text-slate-900'
+                visualKindFilter === 'anusuchi' ? 'bg-purple-700 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               अनुसूची
@@ -791,12 +804,15 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             <button
               type="button"
               onClick={() => handleSelectKindFilter('sabdartha')}
-              className={`px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
-                kindFilter === 'sabdartha' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${
+                visualKindFilter === 'sabdartha' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
               title="नेपाली बृहत् शब्दकोश र भूमि शब्दकोशका शब्दार्थ हेर्नुहोस्"
             >
-              शब्दार्थ
+              {isFilterPending && visualKindFilter === 'sabdartha' && (
+                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+              )}
+              <span>शब्दार्थ</span>
             </button>
           </div>
         </div>
@@ -942,15 +958,29 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
         </div>
       )}
 
-      {/* Loading Indicator */}
+      {/* Immediate Search-in-Progress / AI Thinking Skeleton Card */}
       {kindFilter !== 'sabdartha' && (aiLoading || localAiLoading) && (
-        <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 flex items-center gap-2 text-xs font-semibold text-indigo-900">
-          <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600 shrink-0" />
-          <span>
-            {useExternalInternet && aiLoading
-              ? `“${folderName}” का PDF + बाह्य इन्टरनेटमा खोजिँदैछ...`
-              : `“${folderName}” फोल्डरभित्र AI Brain द्वारा सटीक दफा र उपदफा खोजिँदैछ...`}
-          </span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-slate-50 p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-indigo-900">
+            <div className="flex items-center gap-2 min-w-0">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-600 shrink-0" />
+              <span className="truncate">
+                {useExternalInternet && aiLoading
+                  ? `खोज जारी छ · “${folderName}” + बाह्य इन्टरनेट विश्लेषण हुँदैछ...`
+                  : `खोज जारी छ / AI विश्लेषण हुँदैछ — “${folderName}” भित्र...`}
+              </span>
+            </div>
+            <span className="text-[10px] text-indigo-600 animate-pulse shrink-0">पर्खनुहोस्</span>
+          </div>
+          <div className="space-y-1.5 animate-pulse">
+            <div className="h-3 bg-indigo-100/90 rounded w-11/12" />
+            <div className="h-3 bg-indigo-100/75 rounded w-4/5" />
+            <div className="h-2.5 bg-slate-200/80 rounded w-2/3" />
+          </div>
         </div>
       )}
 
@@ -981,8 +1011,10 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                       setIsSpeakingLocalAi(false);
                     } else {
                       setIsSpeakingLocalAi(true);
-                      speakLocalNepaliText(localAiResult.spokenReply, () =>
-                        setIsSpeakingLocalAi(false)
+                      speakLocalNepaliText(
+                        localAiResult.spokenReply,
+                        () => setIsSpeakingLocalAi(false),
+                        `फोल्डर AI उत्तर: ${submittedQuery.slice(0, 26)}`
                       );
                     }
                   }}
@@ -1599,9 +1631,9 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
               <div className="inline-flex items-center bg-amber-100/70 p-0.5 rounded-lg border border-amber-200 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setSabdakoshSourceFilter('all')}
+                  onClick={() => handleSelectSabdakoshSource('all')}
                   className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                    sabdakoshSourceFilter === 'all'
+                    visualSabdakoshSourceFilter === 'all'
                       ? 'bg-amber-700 text-white'
                       : 'text-amber-900 hover:bg-amber-200/60'
                   }`}
@@ -1610,9 +1642,9 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSabdakoshSourceFilter('bhumi')}
+                  onClick={() => handleSelectSabdakoshSource('bhumi')}
                   className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                    sabdakoshSourceFilter === 'bhumi'
+                    visualSabdakoshSourceFilter === 'bhumi'
                       ? 'bg-amber-700 text-white'
                       : 'text-amber-900 hover:bg-amber-200/60'
                   }`}
@@ -1621,9 +1653,9 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSabdakoshSourceFilter('brihat')}
+                  onClick={() => handleSelectSabdakoshSource('brihat')}
                   className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                    sabdakoshSourceFilter === 'brihat'
+                    visualSabdakoshSourceFilter === 'brihat'
                       ? 'bg-amber-700 text-white'
                       : 'text-amber-900 hover:bg-amber-200/60'
                   }`}

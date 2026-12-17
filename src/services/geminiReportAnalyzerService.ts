@@ -1,5 +1,5 @@
 import { type GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsLib from './pdfjsServerLoader.js';
 import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
 import { hasCorruptedPdfCmap } from '../utils/summarySanitizer.js';
 import {

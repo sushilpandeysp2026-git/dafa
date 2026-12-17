@@ -43,6 +43,12 @@ import {
   type AnalyzedLegalQuery,
 } from './legalQueryIntent';
 import {
+  registerVoiceStopHook,
+  speakWithBrowserFallback,
+  stopAllVoicePlayback,
+  unlockVoiceAudioPlayback,
+} from './voiceAudioPlayer';
+import {
   computeLearnedRuleDeltaForRow,
   getLearnedTargetPdfHintsForQuery,
 } from './searchQualityEngine';
@@ -1123,41 +1129,45 @@ export async function runLocalPortalAiSearch(params: {
   };
 }
 
-export function stopLocalNepaliSpeech(): void {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+let activeLocalSpeechEndCb: (() => void) | null = null;
+
+function clearLocalSpeechEndCb(): void {
+  const cb = activeLocalSpeechEndCb;
+  activeLocalSpeechEndCb = null;
+  if (cb) {
     try {
-      window.speechSynthesis.cancel();
+      cb();
     } catch {
       // ignore
     }
   }
 }
 
-export function speakLocalNepaliText(text: string, onEnd?: () => void): void {
+registerVoiceStopHook(clearLocalSpeechEndCb);
+
+export function stopLocalNepaliSpeech(): void {
+  clearLocalSpeechEndCb();
+  stopAllVoicePlayback();
+}
+
+export function speakLocalNepaliText(text: string, onEnd?: () => void, label?: string): void {
   const clean = cleanSpokenNepali(text || '');
   if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onEnd?.();
     return;
   }
-  try {
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(clean);
-    const voices = window.speechSynthesis.getVoices();
-    const neVoice =
-      voices.find(v => /ne[-_]?np/i.test(v.lang)) ||
-      voices.find(v => /hi[-_]?in/i.test(v.lang));
-    if (neVoice) {
-      utt.voice = neVoice;
-      utt.lang = neVoice.lang;
-    } else {
-      utt.lang = 'ne-NP';
-    }
-    utt.rate = 0.98;
-    utt.onend = () => onEnd?.();
-    utt.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utt);
-  } catch {
-    onEnd?.();
+  unlockVoiceAudioPlayback();
+  stopLocalNepaliSpeech();
+  activeLocalSpeechEndCb = onEnd || null;
+  const started = speakWithBrowserFallback(clean, 'ne', {
+    voiceStyle: 'nepali_documentary',
+    label: label || 'खोज सारांश वाचन',
+    source: 'search',
+    onEnd: () => clearLocalSpeechEndCb(),
+    onError: () => clearLocalSpeechEndCb(),
+  });
+  if (!started) {
+    clearLocalSpeechEndCb();
   }
 }
 

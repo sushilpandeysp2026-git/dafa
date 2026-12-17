@@ -828,10 +828,14 @@ export default async function handler(req: any, res: any) {
     tursoStatus.error = 'TURSO_DATABASE_URL वा TURSO_AUTH_TOKEN सेट गरिएको छैन।';
   }
 
-  // GitHub remote manifest check (uses GITHUB_TOKEN if configured; read-only)
-  const ghRepo = stripQuotes(process.env.GITHUB_REPO || 'sushilpandeysp2026-git/Dafa');
-  const ghBranch = stripQuotes(process.env.GITHUB_BRANCH || 'main');
-  const ghToken = stripQuotes(process.env.GITHUB_TOKEN || '');
+  // GitHub remote manifest check (uses resolveGitHubToken() if configured; read-only)
+  const ghRepo = stripQuotes(
+    process.env.GITHUB_REPO || process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/Dafa'
+  );
+  const ghBranch = stripQuotes(
+    process.env.GITHUB_BRANCH || process.env.GITHUB_PDF_BRANCH || 'main'
+  );
+  const ghToken = resolveGitHubToken().token;
   const githubStatus: Record<string, any> = {
     configured: Boolean(ghToken),
     repo: ghRepo,

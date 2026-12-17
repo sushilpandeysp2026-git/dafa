@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import {
   browserPopupRedirectResolver,
   getRedirectResult,
@@ -15,6 +15,8 @@ import {
   getConfiguredGoogleClientId,
   isAllowedDefaultGisOrigin,
   isExplicitGoogleClientIdConfigured,
+  readPersistedGoogleProfileHint,
+  registerSilentGoogleTokenRefresher,
   setInMemoryGoogleSession,
   subscribeActiveAuthUser,
 } from './googleAuthSession';
@@ -77,11 +79,16 @@ function formatSignInErrorMessage(
   return `Google Sign-In असफल भयो${code ? ` (${code})` : ''}: ${err?.message || 'अज्ञात त्रुटि'}`;
 }
 
-async function signInWithDirectGoogleOAuth(clientId: string): Promise<User> {
+async function signInWithDirectGoogleOAuth(
+  clientId: string,
+  options?: { loginHint?: string }
+): Promise<User> {
   const oauth2 = typeof window !== 'undefined' ? (window as any).google?.accounts?.oauth2 : null;
   if (!clientId || !oauth2 || typeof oauth2.initTokenClient !== 'function') {
     throw Object.assign(new Error('Google Identity Services not ready'), { code: 'gis/unavailable' });
   }
+  const promptMode = 'select_account';
+  const timeoutMs = 90_000;
 
   const tokenResp = await new Promise<{ access_token: string; expires_in?: number }>(
     (resolve, reject) => {
@@ -91,7 +98,7 @@ async function signInWithDirectGoogleOAuth(clientId: string): Promise<User> {
           settled = true;
           reject(Object.assign(new Error('Google Sign-In समय सकियो।'), { code: 'gis/timeout' }));
         }
-      }, 90_000);
+      }, timeoutMs);
 
       const finish = (fn: () => void) => {
         if (settled) return;
@@ -101,10 +108,10 @@ async function signInWithDirectGoogleOAuth(clientId: string): Promise<User> {
       };
 
       try {
-        const tokenClient = oauth2.initTokenClient({
+        const clientConfig: Record<string, any> = {
           client_id: clientId,
           scope: 'openid email profile',
-          prompt: 'select_account',
+          prompt: promptMode,
           callback: (resp: any) => {
             if (resp?.error) {
               const errStr = String(resp.error);
@@ -152,8 +159,16 @@ async function signInWithDirectGoogleOAuth(clientId: string): Promise<User> {
               reject(Object.assign(new Error(String(err?.message || type)), { code: mappedCode }))
             );
           },
-        });
-        tokenClient.requestAccessToken({ prompt: 'select_account' });
+        };
+        if (options?.loginHint) {
+          clientConfig.login_hint = options.loginHint;
+        }
+        const tokenClient = oauth2.initTokenClient(clientConfig);
+        const reqOpts: Record<string, string> = { prompt: promptMode };
+        if (options?.loginHint) {
+          reqOpts.login_hint = options.loginHint;
+        }
+        tokenClient.requestAccessToken(reqOpts);
       } catch (initErr: any) {
         finish(() =>
           reject(
@@ -203,6 +218,73 @@ async function signInWithDirectGoogleOAuth(clientId: string): Promise<User> {
   );
   void refreshAccountGeminiKeyStatus(user, true);
   return user;
+}
+
+let silentRestorePromise: Promise<User | null> | null = null;
+
+/**
+ * Restores a signed-in user session on page reload or before token expiry via the server's
+ * HttpOnly signed session cookie (/api/admins?session=restore). Never invokes popup/GIS windows
+ * automatically outside a user click (prevents browser popup-blocker / GSI_LOGGER errors).
+ */
+export async function attemptSilentGoogleSessionRestore(emailOverride?: string): Promise<User | null> {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    await auth.authStateReady();
+  } catch {
+    // ignore authStateReady error
+  }
+
+  const active = getActiveAuthUser();
+  if (active && !emailOverride) return active;
+
+  const hint = readPersistedGoogleProfileHint();
+  if (!hint?.email && !emailOverride) {
+    return null;
+  }
+
+  if (silentRestorePromise) return silentRestorePromise;
+
+  silentRestorePromise = (async () => {
+    try {
+      const res = await fetch('/api/admins?session=restore', {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const data = (await res.json().catch(() => null)) as any;
+      if (!data?.authenticated || !data?.sessionToken || !data?.email || !data?.uid) {
+        return null;
+      }
+
+      const restoredUser = setInMemoryGoogleSession(
+        {
+          uid: String(data.uid),
+          sub: String(data.uid),
+          email: String(data.email),
+          emailVerified: true,
+          name: typeof data.displayName === 'string' ? data.displayName : hint?.name,
+          picture: hint?.picture,
+        },
+        String(data.sessionToken),
+        Number(data.expiresIn) || 43200
+      );
+      void refreshAccountGeminiKeyStatus(restoredUser, true);
+      return restoredUser;
+    } catch {
+      return null;
+    } finally {
+      silentRestorePromise = null;
+    }
+  })();
+
+  return silentRestorePromise;
+}
+
+if (typeof window !== 'undefined') {
+  registerSilentGoogleTokenRefresher(emailHint => attemptSilentGoogleSessionRestore(emailHint));
 }
 
 /**
@@ -258,7 +340,8 @@ export async function signInWithGoogleUnified(
       typeof (window as any).google?.accounts?.oauth2?.initTokenClient === 'function'
     ) {
       try {
-        return await signInWithDirectGoogleOAuth(googleClientId);
+        const hintEmail = readPersistedGoogleProfileHint()?.email;
+        return await signInWithDirectGoogleOAuth(googleClientId, { loginHint: hintEmail });
       } catch (gisErr: any) {
         const gisCode = String(gisErr?.code || '');
         if (gisCode === 'auth/popup-closed-by-user') {
@@ -272,8 +355,9 @@ export async function signInWithGoogleUnified(
       }
     }
 
+    // Clear any stale GIS session before Firebase popup fallback
     const attemptPopup = async () => {
-      clearInMemoryGoogleSession();
+      clearInMemoryGoogleSession(false);
       const cred = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       if (cred.user) {
         await refreshAccountGeminiKeyStatus(cred.user, true);
@@ -463,12 +547,32 @@ let sharedSnapshot: AccountKeySnapshot = {
 let authListenerAttached = false;
 let lastLoadedUid = '';
 let inFlightFetchUid = '';
+const storeListeners = new Set<() => void>();
 
 function emitSnapshot(next: AccountKeySnapshot) {
   sharedSnapshot = next;
+  for (const listener of storeListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore subscriber error
+    }
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(KEY_SYNC_EVENT, { detail: next }));
   }
+}
+
+function subscribeSnapshot(listener: () => void): () => void {
+  ensureAuthListener();
+  storeListeners.add(listener);
+  return () => {
+    storeListeners.delete(listener);
+  };
+}
+
+function getSnapshot(): AccountKeySnapshot {
+  return sharedSnapshot;
 }
 
 export async function refreshAccountGeminiKeyStatus(
@@ -539,6 +643,45 @@ export async function refreshAccountGeminiKeyStatus(
       return next;
     }
 
+    // If user previously entered a valid guest key before logging in and has no saved account key yet,
+    // auto-promote & save that key encrypted to their Google account in Turso!
+    if (ok && !data?.hasKey && guest?.apiKey && guest.apiKey.length >= 15) {
+      try {
+        const promoteRes = await safeFetchJson('/api/user-gemini-key', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ apiKey: guest.apiKey }),
+        });
+        if (promoteRes.ok && promoteRes.data?.hasKey) {
+          const promotedSnap: AccountKeySnapshot = {
+            currentUser: user,
+            isSignedIn: true,
+            isLoadingAccountKey: false,
+            hasAccountKey: true,
+            hasGuestKey: true,
+            guestApiKey: guest.apiKey,
+            keyHint: String(promoteRes.data.keyHint || guest.keyHint || ''),
+            keyStatus: 'valid',
+            keyMessage: 'खातामा अटो-सेभ र लिङ्क गरिएको ✓',
+            verifiedMeta: {
+              model: promoteRes.data.model || promoteRes.data.preferredModel || guest.model,
+              vertexai:
+                typeof promoteRes.data.vertexai === 'boolean'
+                  ? promoteRes.data.vertexai
+                  : guest.vertexai,
+            },
+          };
+          emitSnapshot(promotedSnap);
+          return promotedSnap;
+        }
+      } catch {
+        // Non-fatal fallback to guest key
+      }
+    }
+
     const noKeySnap: AccountKeySnapshot = {
       currentUser: user,
       isSignedIn: true,
@@ -584,6 +727,10 @@ function ensureAuthListener() {
   subscribeActiveAuthUser(user => {
     void refreshAccountGeminiKeyStatus(user, false);
   });
+  const activeUser = getActiveAuthUser();
+  if (activeUser && lastLoadedUid !== activeUser.uid) {
+    void refreshAccountGeminiKeyStatus(activeUser, false);
+  }
 }
 
 export function openAccountGeminiKeyModal() {
@@ -592,33 +739,14 @@ export function openAccountGeminiKeyModal() {
   }
 }
 
+const signInWithGoogleStable = async (options?: UnifiedSignInOptions): Promise<User | null> => {
+  return signInWithGoogleUnified(options);
+};
+
 export function useUserGeminiKeySession() {
-  const [state, setState] = useState<AccountKeySnapshot>(() => {
-    ensureAuthListener();
-    return sharedSnapshot;
-  });
+  const state = useSyncExternalStore(subscribeSnapshot, getSnapshot, getSnapshot);
 
-  useEffect(() => {
-    ensureAuthListener();
-    const onSync = (e: Event) => {
-      const custom = e as CustomEvent<AccountKeySnapshot>;
-      if (custom.detail) {
-        setState(custom.detail);
-      } else {
-        setState(sharedSnapshot);
-      }
-    };
-    window.addEventListener(KEY_SYNC_EVENT, onSync);
-    const activeUser = getActiveAuthUser();
-    if (activeUser && lastLoadedUid !== activeUser.uid) {
-      void refreshAccountGeminiKeyStatus(activeUser, false);
-    }
-    return () => window.removeEventListener(KEY_SYNC_EVENT, onSync);
-  }, []);
-
-  const signInWithGoogle = useCallback(async (options?: UnifiedSignInOptions): Promise<User | null> => {
-    return signInWithGoogleUnified(options);
-  }, []);
+  const signInWithGoogle = signInWithGoogleStable;
 
   const saveAccountApiKey = useCallback(async (rawApiKey: string): Promise<{ ok: boolean; message: string }> => {
     const user = getActiveAuthUser();

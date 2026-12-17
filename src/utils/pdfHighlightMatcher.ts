@@ -73,7 +73,7 @@ export function stripZeroWidth(text: string): string {
   return String(text || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
 }
 
-function normalizeSoftNepali(raw: string): string {
+export function normalizeSoftNepali(raw: string): string {
   return devaToAsciiDigits(stripZeroWidth(raw).normalize('NFC'))
     .toLowerCase()
     .replace(/[ी]/g, 'ि')

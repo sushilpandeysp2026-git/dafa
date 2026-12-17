@@ -9,7 +9,7 @@ interface PrivacyPolicyModalProps {
 }
 
 const PORTAL_NAME = 'नेपाली कानुनी दस्तावेजहरूको सङ्गालो';
-const PORTAL_URL = 'https://ais-pre-vykruns5w23wo2q46u2oyh-337710253799.asia-southeast1.run.app';
+const PORTAL_URL = 'https://dafaa.vercel.app';
 const CONTACT_EMAIL = 'barshap.bp2026@gmail.com';
 
 export const UNIQUE_PRIVACY_POLICY_TEXT = `गोपनीयता नीति (Privacy Policy)

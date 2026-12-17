@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Upload,
   FilePlus2,
@@ -26,7 +26,6 @@ import {
   toDevaDigitsStr,
   validateNepaliSubmissionFilename,
 } from '../utils/pdfUploadValidation';
-import { safeFetchJson } from '../utils/safeFetchJson';
 import { toDevaDigits } from '../utils/summaryCoverage';
 
 export interface FolderOptionItem {
@@ -97,6 +96,11 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
   const [screenshotDataUrl, setScreenshotDataUrl] = useState<string>('');
   const [expandedScreenshotSubId, setExpandedScreenshotSubId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [submitError, setSubmitError] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState('');
 
@@ -223,6 +227,12 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
     }
   };
 
+  const handleCancelUpload = () => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError('');
@@ -251,26 +261,79 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
       return;
     }
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setSubmitting(true);
+    setUploadProgress({ percent: 8, label: `फाइल तयार गरिँदैछ: ${selectedFile.name}` });
+
     try {
       const idToken = await currentUser.getIdToken();
-      const base64Pdf = await readFileAsBase64(selectedFile);
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
 
-      const { ok, data } = await safeFetchJson('/api/pdf-submissions/upload', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          folderId: selectedFolder.folderId,
-          folderName: selectedFolder.folderName,
-          subfolderName: selectedSubfolder.trim(),
-          pdfName: nameValidation.canonicalName,
-          submissionType,
-          base64Pdf,
-          headingScreenshotBase64: screenshotDataUrl,
-        }),
+      setUploadProgress({ percent: 18, label: `PDF पढिँदैछ: ${selectedFile.name}` });
+      const base64Pdf = await readFileAsBase64(selectedFile);
+      if (controller.signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const payloadStr = JSON.stringify({
+        folderId: selectedFolder.folderId,
+        folderName: selectedFolder.folderName,
+        subfolderName: selectedSubfolder.trim(),
+        pdfName: nameValidation.canonicalName,
+        submissionType,
+        base64Pdf,
+        headingScreenshotBase64: screenshotDataUrl,
+      });
+
+      const { ok, data } = await new Promise<{ ok: boolean; data: any }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/pdf-submissions/upload');
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+
+        const onAbort = () => xhr.abort();
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+
+        xhr.upload.onprogress = ev => {
+          if (ev.lengthComputable && ev.total > 0) {
+            const pct = Math.min(94, 20 + Math.round((ev.loaded / ev.total) * 74));
+            setUploadProgress({
+              percent: pct,
+              label: `सर्भरमा अपलोड हुँदैछ: ${nameValidation.canonicalName}`,
+            });
+          }
+        };
+
+        xhr.onload = () => {
+          controller.signal.removeEventListener('abort', onAbort);
+          if (xhr.status === 200) {
+            setUploadProgress({ percent: 98, label: 'सर्भरमा दर्ता गरिँदैछ...' });
+          }
+          try {
+            const parsed = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+            resolve({ ok: xhr.status >= 200 && xhr.status < 300, data: parsed });
+          } catch {
+            resolve({
+              ok: false,
+              data: { error: `सर्भरबाट अमान्य जवाफ आयो (HTTP ${xhr.status})` },
+            });
+          }
+        };
+
+        xhr.onerror = () => {
+          controller.signal.removeEventListener('abort', onAbort);
+          reject(new Error('नेटवर्क जडान समस्याले PDF अपलोड पूरा हुन सकेन।'));
+        };
+
+        xhr.onabort = () => {
+          controller.signal.removeEventListener('abort', onAbort);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+
+        xhr.send(payloadStr);
       });
 
       if (!ok || !data?.success || !data?.record) {
@@ -293,8 +356,16 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
       setManualFilename('');
       setManualEdited(false);
     } catch (err: any) {
-      setSubmitError(err?.message || 'PDF पठाउन असफल भयो।');
+      if (err?.name === 'AbortError' || err?.message === 'Aborted') {
+        setSubmitError('PDF अपलोड प्रयोगकर्ताद्वारा रद्द गरियो।');
+      } else {
+        setSubmitError(err?.message || 'PDF पठाउन असफल भयो।');
+      }
     } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+      setUploadProgress(null);
       setSubmitting(false);
     }
   };
@@ -719,7 +790,34 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
           </div>
         )}
 
-        <div className="flex justify-end pt-1">
+        {submitting && uploadProgress && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/80 p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-indigo-950 truncate">{uploadProgress.label}</span>
+              <span className="font-extrabold text-indigo-700 tabular-nums shrink-0">
+                {toDevaDigits(uploadProgress.percent)}%
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-indigo-100 overflow-hidden">
+              <div
+                className="h-full bg-indigo-600 transition-all duration-200"
+                style={{ width: `${Math.max(4, Math.min(100, uploadProgress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          {submitting && (
+            <button
+              type="button"
+              onClick={handleCancelUpload}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+            >
+              <XCircle className="w-4 h-4" />
+              <span>रद्द गर्नुहोस्</span>
+            </button>
+          )}
           <button
             type="submit"
             disabled={
@@ -736,7 +834,11 @@ export const PdfUploadView: React.FC<PdfUploadViewProps> = ({
             ) : (
               <Upload className="w-4 h-4" />
             )}
-            <span>{submitting ? 'पठाउँदैछ...' : 'स्वीकृतिका लागि पठाउनुहोस्'}</span>
+            <span>
+              {submitting && uploadProgress
+                ? `पठाउँदैछ (${toDevaDigits(uploadProgress.percent)}%)...`
+                : 'स्वीकृतिका लागि पठाउनुहोस्'}
+            </span>
           </button>
         </div>
       </form>

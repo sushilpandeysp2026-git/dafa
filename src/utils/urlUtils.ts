@@ -323,6 +323,10 @@ export function getDisplaySectionPage(row: LegalRow): string {
 }
 
 
+const NE_COLLATOR = new Intl.Collator('ne', { numeric: true });
+const DEVA_INT_CACHE = new Map<string, number>();
+const PREFIX_PARTS_CACHE = new Map<string, number[]>();
+
 /**
  * Converts Devanagari digits (०-९) in a string to ASCII digits (0-9)
  */
@@ -335,19 +339,27 @@ export function devaDigitsToAscii(s: string): string {
  */
 export function parseDevaInt(s: string): number {
   if (!s) return 999999;
+  const cached = DEVA_INT_CACHE.get(s);
+  if (cached !== undefined) return cached;
   const ascii = devaDigitsToAscii(s).trim();
   const m = ascii.match(/^([0-9]+)/);
-  return m ? parseInt(m[1], 10) : 999999;
+  const val = m ? parseInt(m[1], 10) : 999999;
+  if (DEVA_INT_CACHE.size < 2000) DEVA_INT_CACHE.set(s, val);
+  return val;
 }
 
 /**
  * Extracts hierarchical numeric prefix from filenames/subfolder IDs (e.g., "१.४.१. ..." -> [1, 4, 1])
  */
 export function extractNumericPrefixParts(s: string): number[] {
-  const ascii = devaDigitsToAscii(s || '').trim();
+  const key = s || '';
+  const cached = PREFIX_PARTS_CACHE.get(key);
+  if (cached) return cached;
+  const ascii = devaDigitsToAscii(key).trim();
   const m = ascii.match(/^([0-9]+(?:\.[0-9]+)*)/);
-  if (!m) return [999999];
-  return m[1].split('.').map(n => parseInt(n, 10) || 0);
+  const parts = m ? m[1].split('.').map(n => parseInt(n, 10) || 0) : [999999];
+  if (PREFIX_PARTS_CACHE.size < 3000) PREFIX_PARTS_CACHE.set(key, parts);
+  return parts;
 }
 
 export function compareNumericPrefixes(a: string, b: string): number {
@@ -359,17 +371,24 @@ export function compareNumericPrefixes(a: string, b: string): number {
     const vb = pb[i] ?? -1;
     if (va !== vb) return va - vb;
   }
-  return (a || '').localeCompare(b || '', 'ne');
+  return NE_COLLATOR.compare(a || '', b || '');
 }
 
 const NEPALI_SUFFIX_ORDER = 'कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह';
 
-function parseSectionSortKey(row: LegalRow): {
+interface ParsedSectionSortKey {
   isSchedule: boolean;
   nums: number[];
   suffixRank: number;
   raw: string;
-} {
+}
+
+const SECTION_SORT_KEY_CACHE = new WeakMap<LegalRow, ParsedSectionSortKey>();
+
+function parseSectionSortKey(row: LegalRow): ParsedSectionSortKey {
+  const cached = SECTION_SORT_KEY_CACHE.get(row);
+  if (cached) return cached;
+
   const isSchedule = isAnusuchiRow(row);
   const target = isSchedule
     ? (row.anusuchi_id || row.section_id || '')
@@ -388,7 +407,9 @@ function parseSectionSortKey(row: LegalRow): {
     suffixRank = idx >= 0 ? idx + 1 : 99;
   }
 
-  return { isSchedule, nums, suffixRank, raw: ascii };
+  const key = { isSchedule, nums, suffixRank, raw: ascii };
+  SECTION_SORT_KEY_CACHE.set(row, key);
+  return key;
 }
 
 /**
@@ -431,5 +452,5 @@ export function compareLegalRows(a: LegalRow, b: LegalRow): number {
     return a.order_index - b.order_index;
   }
 
-  return ka.raw.localeCompare(kb.raw, 'ne');
+  return NE_COLLATOR.compare(ka.raw, kb.raw);
 }

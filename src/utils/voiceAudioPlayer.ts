@@ -24,6 +24,55 @@ let activeCallbacks: { onEnd?: () => void } | null = null;
 let currentPlaybackRate = clampVoiceRate(getStoredVoiceRate());
 let pinnedSessionVoiceUri = getStoredLockedBrowserVoiceUri();
 
+export interface ActiveSpeechState {
+  isSpeaking: boolean;
+  label: string;
+  source?: 'tts' | 'sabdakosh' | 'search' | 'narrator' | 'voice';
+}
+
+let activeSpeechState: ActiveSpeechState = { isSpeaking: false, label: '' };
+const activeSpeechListeners = new Set<(state: ActiveSpeechState) => void>();
+const externalStopHooks = new Set<() => void>();
+
+export function getActiveSpeechState(): ActiveSpeechState {
+  return activeSpeechState;
+}
+
+export function notifyActiveSpeechState(next: ActiveSpeechState): void {
+  if (
+    activeSpeechState.isSpeaking === next.isSpeaking &&
+    activeSpeechState.label === next.label &&
+    activeSpeechState.source === next.source
+  ) {
+    return;
+  }
+  activeSpeechState = next;
+  for (const listener of activeSpeechListeners) {
+    try {
+      listener(activeSpeechState);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+export function subscribeActiveSpeechState(
+  listener: (state: ActiveSpeechState) => void
+): () => void {
+  activeSpeechListeners.add(listener);
+  listener(activeSpeechState);
+  return () => {
+    activeSpeechListeners.delete(listener);
+  };
+}
+
+export function registerVoiceStopHook(hook: () => void): () => void {
+  externalStopHooks.add(hook);
+  return () => {
+    externalStopHooks.delete(hook);
+  };
+}
+
 /**
  * Updates voice playback speed immediately—even mid-sentence on WebAudio or HTMLAudio—
  * and updates subsequent browser SpeechSynthesis chunks.
@@ -194,6 +243,16 @@ export function stopAllVoicePlayback(): void {
     activeCallbacks = null;
     cb();
   }
+
+  for (const hook of externalStopHooks) {
+    try {
+      hook();
+    } catch {
+      // ignore
+    }
+  }
+
+  notifyActiveSpeechState({ isSpeaking: false, label: '' });
 }
 
 function detectAudioMimeType(bytes: Uint8Array, explicitMime?: string): string {
@@ -280,6 +339,8 @@ export async function playTtsWavBase64(
   callbacks?: {
     mimeType?: string;
     voiceStyle?: VoiceStylePref;
+    label?: string;
+    source?: ActiveSpeechState['source'];
     onStart?: () => void;
     onEnd?: () => void;
     onError?: () => void;
@@ -334,8 +395,14 @@ export async function playTtsWavBase64(
         }
         activeAuxNodes = [];
         activeCallbacks = null;
+        notifyActiveSpeechState({ isSpeaking: false, label: '' });
         callbacks?.onEnd?.();
       };
+      notifyActiveSpeechState({
+        isSpeaking: true,
+        label: callbacks?.label || activeSpeechState.label || 'नेपाली आवाज',
+        source: callbacks?.source || activeSpeechState.source || 'tts',
+      });
       callbacks?.onStart?.();
       source.start(0);
       return 'played';
@@ -372,13 +439,20 @@ export async function playTtsWavBase64(
       el.onended = () => {
         activeCallbacks = null;
         revokeObjectUrl();
+        notifyActiveSpeechState({ isSpeaking: false, label: '' });
         callbacks?.onEnd?.();
       };
       el.onerror = () => {
         activeCallbacks = null;
         revokeObjectUrl();
+        notifyActiveSpeechState({ isSpeaking: false, label: '' });
         callbacks?.onError?.();
       };
+      notifyActiveSpeechState({
+        isSpeaking: true,
+        label: callbacks?.label || activeSpeechState.label || 'नेपाली आवाज',
+        source: callbacks?.source || activeSpeechState.source || 'tts',
+      });
       callbacks?.onStart?.();
       await el.play();
       if (myToken !== activeSpeechToken) {
@@ -426,8 +500,14 @@ export async function playTtsWavBase64(
             activeAuxNodes = [];
             activeCallbacks = null;
             revokeObjectUrl();
+            notifyActiveSpeechState({ isSpeaking: false, label: '' });
             callbacks?.onEnd?.();
           };
+          notifyActiveSpeechState({
+            isSpeaking: true,
+            label: callbacks?.label || activeSpeechState.label || 'नेपाली आवाज',
+            source: callbacks?.source || activeSpeechState.source || 'tts',
+          });
           callbacks?.onStart?.();
           source.start(0);
           return 'played';
@@ -454,6 +534,8 @@ export function playTtsWavBase64AndWait(
   options?: {
     mimeType?: string;
     voiceStyle?: VoiceStylePref;
+    label?: string;
+    source?: ActiveSpeechState['source'];
     onStart?: () => void;
     isCancelled?: () => boolean;
   }
@@ -474,6 +556,8 @@ export function playTtsWavBase64AndWait(
     void playTtsWavBase64(base64Audio, {
       mimeType: options?.mimeType,
       voiceStyle: options?.voiceStyle,
+      label: options?.label,
+      source: options?.source,
       onStart: () => {
         playbackToken = activeSpeechToken;
         options?.onStart?.();
@@ -762,6 +846,8 @@ export function speakWithBrowserFallback(
   lang: 'ne' | 'en' = 'ne',
   callbacks?: {
     voiceStyle?: VoiceStylePref;
+    label?: string;
+    source?: ActiveSpeechState['source'];
     onStart?: () => void;
     onChunkStart?: (chunkIndex: number) => void;
     onEnd?: () => void;
@@ -801,6 +887,7 @@ export function speakWithBrowserFallback(
         if (activeCallbacks?.onEnd === callbacks?.onEnd) {
           activeCallbacks = null;
         }
+        notifyActiveSpeechState({ isSpeaking: false, label: '' });
         callbacks?.onEnd?.();
         return;
       }
@@ -826,6 +913,11 @@ export function speakWithBrowserFallback(
         if (myToken !== activeSpeechToken) return;
         if (!started) {
           started = true;
+          notifyActiveSpeechState({
+            isSpeaking: true,
+            label: callbacks?.label || activeSpeechState.label || 'ब्राउजर आवाज',
+            source: callbacks?.source || activeSpeechState.source || 'tts',
+          });
           callbacks?.onStart?.();
         }
         callbacks?.onChunkStart?.(currentChunkIdx);
@@ -844,6 +936,7 @@ export function speakWithBrowserFallback(
           if (activeCallbacks?.onEnd === callbacks?.onEnd) {
             activeCallbacks = null;
           }
+          notifyActiveSpeechState({ isSpeaking: false, label: '' });
           callbacks?.onError?.();
         }
       };
@@ -854,11 +947,17 @@ export function speakWithBrowserFallback(
       window.speechSynthesis.speak(utterance);
     };
 
+    notifyActiveSpeechState({
+      isSpeaking: true,
+      label: callbacks?.label || activeSpeechState.label || 'ब्राउजर आवाज',
+      source: callbacks?.source || activeSpeechState.source || 'tts',
+    });
     callbacks?.onStart?.();
     started = true;
     speakNextChunk();
     return true;
   } catch {
+    notifyActiveSpeechState({ isSpeaking: false, label: '' });
     callbacks?.onError?.();
     return false;
   }

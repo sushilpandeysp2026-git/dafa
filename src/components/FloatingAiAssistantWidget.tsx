@@ -16,7 +16,9 @@ import {
   Send,
   Smartphone,
   ExternalLink,
+  RotateCcw,
 } from 'lucide-react';
+import { triggerTapHaptic } from '../utils/hapticFeedback';
 import type {
   DocumentSummary,
   LegalRow,
@@ -354,6 +356,42 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     },
     []
   );
+
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef<boolean>(false);
+
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  const resetWidgetPosition = useCallback(
+    (showHudNotice = true) => {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      const vw = window.visualViewport?.width ?? window.innerWidth;
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      const rect = widgetRef.current?.getBoundingClientRect();
+      const w = rect && rect.width > 0 ? rect.width : 185;
+      const h = rect && rect.height > 0 ? rect.height : 104;
+      setClampedPosition(vw - w - 16, vh - h - 16, w, h);
+      triggerTapHaptic('confirm');
+      if (showHudNotice) {
+        setHudVisible(true);
+        setVoiceNotice('सहायक पोजिसन डिफल्ट स्थानमा रिसेट गरियो।');
+      }
+    },
+    [setClampedPosition]
+  );
+
+  useEffect(() => {
+    return () => clearLongPressTimer();
+  }, [clearLongPressTimer]);
 
   useEffect(() => {
     const initializePosition = () => {
@@ -1031,25 +1069,29 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       if (!dragStartRef.current) return;
       const deltaX = e.clientX - dragStartRef.current.startX;
       const deltaY = e.clientY - dragStartRef.current.startY;
-      if (Math.abs(deltaX) > 5 || Math.abs(deltaY) > 5) {
+      if (Math.abs(deltaX) > 8 || Math.abs(deltaY) > 8) {
         dragStartRef.current.hasMoved = true;
+        clearLongPressTimer();
       }
       setClampedPosition(dragStartRef.current.origX + deltaX, dragStartRef.current.origY + deltaY);
     };
 
     const finishDrag = () => {
+      clearLongPressTimer();
       const info = dragStartRef.current;
+      const didLongPress = longPressFiredRef.current;
+      longPressFiredRef.current = false;
       dragStartRef.current = null;
       isDraggingRef.current = false;
       setIsDragging(false);
-      if (latestPosRef.current) {
+      if (latestPosRef.current && !didLongPress) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(latestPosRef.current));
         } catch {
           // ignore
         }
       }
-      if (info && !info.hasMoved && info.source === 'launcher') {
+      if (info && !info.hasMoved && !didLongPress && info.source === 'launcher') {
         onOpenChat();
       }
     };
@@ -1062,7 +1104,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       window.removeEventListener('pointerup', finishDrag);
       window.removeEventListener('pointercancel', finishDrag);
     };
-  }, [isDragging, onOpenChat, setClampedPosition]);
+  }, [isDragging, onOpenChat, setClampedPosition, clearLongPressTimer]);
 
   const beginDragFromPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -1076,6 +1118,19 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     const cur = latestPosRef.current ?? position;
     const currentX = cur?.x ?? window.innerWidth - 195;
     const currentY = cur?.y ?? window.innerHeight - 104;
+
+    longPressFiredRef.current = false;
+    clearLongPressTimer();
+    if (source === 'launcher') {
+      longPressTimerRef.current = window.setTimeout(() => {
+        if (dragStartRef.current && !dragStartRef.current.hasMoved) {
+          longPressFiredRef.current = true;
+          isDraggingRef.current = false;
+          setIsDragging(false);
+          resetWidgetPosition(true);
+        }
+      }, 650);
+    }
 
     dragStartRef.current = {
       startX: e.clientX,
@@ -1154,6 +1209,19 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
               >
                 <Languages className="w-3 h-3" />
                 <span>{langBadgeLabel}</span>
+              </button>
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  resetWidgetPosition(true);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 border border-slate-700 cursor-pointer"
+                title="पोजिसन डिफल्ट स्थानमा रिसेट गर्नुहोस् (वा पिलमा लामो ट्याप गर्नुहोस्)"
+                aria-label="पोजिसन रिसेट गर्नुहोस्"
+              >
+                <RotateCcw className="w-3 h-3 text-amber-300" />
+                <span className="hidden xs:inline">रिसेट</span>
               </button>
               <button
                 type="button"
@@ -1514,11 +1582,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           {langBadgeLabel}
         </button>
 
-        <a
-          href="#voice-mic"
+        <button
+          type="button"
+          data-no-drag="true"
+          disabled={isProcessing}
           onPointerDown={e => e.stopPropagation()}
           onClick={e => {
-            e.preventDefault();
             e.stopPropagation();
             if (!isProcessing) void startVoiceRecording(e);
           }}
@@ -1526,7 +1595,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             isListening
               ? 'bg-rose-600 text-white border-rose-400 animate-pulse scale-110'
               : isProcessing
-              ? 'bg-amber-500 text-white border-amber-300 pointer-events-none'
+              ? 'bg-amber-500 text-white border-amber-300 opacity-85 cursor-wait'
               : 'bg-white hover:bg-indigo-50 text-indigo-700 border-indigo-300'
           }`}
           title="Sign-in बिना नै सिधै बोलेर आवाज निर्देशन दिनुहोस्"
@@ -1539,7 +1608,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           ) : (
             <Mic className="w-4 h-4" />
           )}
-        </a>
+        </button>
       </div>
 
       {/* Main Draggable Floating Button ("कानुनी सहायक") with direct linkable Mic */}
@@ -1563,12 +1632,12 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         <span className="font-bold text-xs sm:text-sm tracking-tight whitespace-nowrap">
           कानुनी सहायक
         </span>
-        <a
-          href="#voice-mic"
+        <button
+          type="button"
           data-no-drag="true"
+          disabled={isProcessing}
           onPointerDown={e => e.stopPropagation()}
           onClick={e => {
-            e.preventDefault();
             e.stopPropagation();
             if (!isProcessing) void startVoiceRecording(e);
           }}
@@ -1576,7 +1645,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             isListening
               ? 'bg-rose-500 text-white border-rose-300 animate-pulse'
               : isProcessing
-              ? 'bg-amber-500 text-white border-amber-300 pointer-events-none'
+              ? 'bg-amber-500 text-white border-amber-300 opacity-85 cursor-wait'
               : 'bg-white/15 hover:bg-white/25 text-white border-white/25'
           }`}
           title="कानुनी सहायक माइक — ट्याप गरी सिधै आवाज निर्देशन दिनुहोस्"
@@ -1589,7 +1658,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           ) : (
             <Mic className="w-3.5 h-3.5" />
           )}
-        </a>
+        </button>
       </div>
     </div>
   );

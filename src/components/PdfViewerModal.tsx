@@ -37,6 +37,7 @@ import {
 } from '../utils/nepaliNarrator';
 import { VoiceSpeedLockControls } from './VoiceSpeedLockControls';
 import { useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+import { triggerTapHaptic } from '../utils/hapticFeedback';
 
 interface PdfViewerModalProps {
   isOpen: boolean;
@@ -85,6 +86,29 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   const [totalPages, setTotalPages] = React.useState<number>(0);
   const [offsetVersion, setOffsetVersion] = React.useState<number>(0);
   const [highlightMatch, setHighlightMatch] = React.useState<PdfHighlightMatchInfo | null>(null);
+  const [boundaryNudge, setBoundaryNudge] = React.useState<'left' | 'right' | null>(null);
+  const boundaryNudgeTimerRef = React.useRef<number | null>(null);
+
+  const fireBoundaryNudge = React.useCallback((side: 'left' | 'right') => {
+    triggerTapHaptic('tab', 20);
+    if (boundaryNudgeTimerRef.current !== null) {
+      window.clearTimeout(boundaryNudgeTimerRef.current);
+    }
+    setBoundaryNudge(null);
+    window.requestAnimationFrame(() => setBoundaryNudge(side));
+    boundaryNudgeTimerRef.current = window.setTimeout(() => {
+      setBoundaryNudge(null);
+      boundaryNudgeTimerRef.current = null;
+    }, 300);
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (boundaryNudgeTimerRef.current !== null) {
+        window.clearTimeout(boundaryNudgeTimerRef.current);
+      }
+    };
+  }, []);
 
   React.useEffect(() => {
     setOverrideDoc(null);
@@ -338,14 +362,32 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
             {/* Physical PDF Page Jumper */}
-            <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-900/80 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-700 text-xs text-slate-300">
+            <div
+              className={`flex items-center gap-1 sm:gap-1.5 bg-slate-900/80 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-700 text-xs text-slate-300 ${
+                boundaryNudge === 'left'
+                  ? 'pdf-boundary-bounce-left'
+                  : boundaryNudge === 'right'
+                  ? 'pdf-boundary-bounce-right'
+                  : ''
+              }`}
+            >
               <span className="hidden sm:inline">PDF पृष्ठ:</span>
               <button
                 type="button"
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
-                className="p-0.5 sm:p-1 hover:text-white hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
-                title="अघिल्लो पृष्ठ"
+                onClick={() => {
+                  if (currentPage <= 1) {
+                    fireBoundaryNudge('left');
+                    return;
+                  }
+                  const next = Math.max(1, currentPage - 1);
+                  if (next === 1) fireBoundaryNudge('left');
+                  setCurrentPage(next);
+                }}
+                aria-disabled={currentPage <= 1}
+                className={`p-0.5 sm:p-1 hover:text-white hover:bg-slate-800 rounded cursor-pointer ${
+                  currentPage <= 1 ? 'opacity-40' : ''
+                }`}
+                title={currentPage <= 1 ? 'पहिलो पृष्ठ (यसअगाडि पृष्ठ छैन)' : 'अघिल्लो पृष्ठ'}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -367,12 +409,24 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
               )}
               <button
                 type="button"
-                onClick={() =>
-                  setCurrentPage(p => (totalPages > 0 ? Math.min(totalPages, p + 1) : p + 1))
+                onClick={() => {
+                  if (totalPages > 0 && currentPage >= totalPages) {
+                    fireBoundaryNudge('right');
+                    return;
+                  }
+                  const next = totalPages > 0 ? Math.min(totalPages, currentPage + 1) : currentPage + 1;
+                  if (totalPages > 0 && next === totalPages) fireBoundaryNudge('right');
+                  setCurrentPage(next);
+                }}
+                aria-disabled={totalPages > 0 && currentPage >= totalPages}
+                className={`p-0.5 sm:p-1 hover:text-white hover:bg-slate-800 rounded cursor-pointer ${
+                  totalPages > 0 && currentPage >= totalPages ? 'opacity-40' : ''
+                }`}
+                title={
+                  totalPages > 0 && currentPage >= totalPages
+                    ? 'अन्तिम पृष्ठ (यसपछि पृष्ठ छैन)'
+                    : 'पछिल्लो पृष्ठ'
                 }
-                disabled={totalPages > 0 && currentPage >= totalPages}
-                className="p-0.5 sm:p-1 hover:text-white hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
-                title="पछिल्लो पृष्ठ"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>

@@ -192,6 +192,22 @@ export async function fetchLegacyFirestoreDataForMigration(): Promise<LegacyFire
   let dafaSummaries: StoredDafaSummaryRecord[] = [];
   let pdfSubmissions: PdfSubmissionRecord[] = [];
 
+  if (!auth.currentUser) {
+    warnings.push(
+      'Firestore डेटा पढ्न Firebase Auth लगइन (dafaa.vercel.app) आवश्यक हुन्छ; Turso र GitHub ब्याकअप भने सिधै सक्रिय छ।'
+    );
+    return {
+      exportedAt: new Date().toISOString(),
+      projectId: firebaseConfig.projectId,
+      admins,
+      pdfSummaries,
+      dafaSummaries,
+      pdfSubmissions,
+      pdfMetadata: [],
+      warnings,
+    };
+  }
+
   try {
     const snap = await getDocs(collection(db, 'admins'));
     admins = snap.docs
@@ -209,7 +225,12 @@ export async function fetchLegacyFirestoreDataForMigration(): Promise<LegacyFire
   }
 
   try {
-    const snap = await getDocs(collection(db, 'pdf_summaries'));
+    let snap;
+    try {
+      snap = await getDocs(collection(db, 'pdf_summaries'));
+    } catch {
+      snap = await getDocs(query(collection(db, 'pdf_summaries'), where('isPublic', '==', true)));
+    }
     pdfSummaries = snap.docs.map(d => {
       const data = d.data() as Record<string, any>;
       return {
@@ -224,7 +245,12 @@ export async function fetchLegacyFirestoreDataForMigration(): Promise<LegacyFire
   }
 
   try {
-    const snap = await getDocs(collection(db, 'dafa_summaries'));
+    let snap;
+    try {
+      snap = await getDocs(collection(db, 'dafa_summaries'));
+    } catch {
+      snap = await getDocs(query(collection(db, 'dafa_summaries'), where('isPublic', '==', true)));
+    }
     dafaSummaries = snap.docs.map(d => {
       const data = d.data() as Record<string, any>;
       return {

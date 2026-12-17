@@ -45,6 +45,18 @@ export const AccountGeminiKeyModal: React.FC = () => {
     return () => window.removeEventListener(OPEN_ACCOUNT_GEMINI_KEY_MODAL_EVENT, onOpen);
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleSignIn = async () => {
@@ -83,8 +95,17 @@ export const AccountGeminiKeyModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+    <div
+      className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={() => setIsOpen(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-label="मेरो Google खाता · Gemini Key"
+    >
+      <div
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-600/20 border border-emerald-400/30 flex items-center justify-center">

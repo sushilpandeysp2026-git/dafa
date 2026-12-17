@@ -2,7 +2,7 @@ import { ThinkingLevel, Type, createPartFromUri } from '@google/genai';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import * as pdfjsLib from './pdfjsServerLoader.js';
 import { resolvePdfBuffer } from './pdfResolver.js';
 import { buildRepresentativePageList, slicePdfPages } from './pdfSlicer.js';
 import { convertPreetiPageToUnicode, isLikelyPreetiText } from './preetiToUnicode.js';
