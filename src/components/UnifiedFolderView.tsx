@@ -189,6 +189,7 @@ export interface UnifiedFolderViewProps {
   onOpenCompare?: (row: LegalRow) => void;
   onSummarizePdf?: (docPath: string, page?: string) => void;
   onOpenPurjaPrakriya?: () => void;
+  onOpenHalsabikPrakriya?: () => void;
   isAdminOrOwner?: boolean;
   onOpenExternalAiModal?: (target: ExternalAiModalTarget) => void;
 }
@@ -211,6 +212,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
   onOpenCompare,
   onSummarizePdf,
   onOpenPurjaPrakriya,
+  onOpenHalsabikPrakriya,
   isAdminOrOwner = false,
   onOpenExternalAiModal,
 }) => {
@@ -749,6 +751,19 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                   className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 transition-colors cursor-pointer"
                 >
                   <span>१३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया (चरणबद्ध कार्यविधि र कानुन समन्वय) खोल्नुहोस्</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            )}
+
+            {onOpenHalsabikPrakriya && (folderId === '५.' || folderId === '१२.') && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenHalsabikPrakriya}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-50 hover:bg-cyan-100 text-cyan-950 border border-cyan-200 transition-colors cursor-pointer"
+                >
+                  <span>१४. हालसाविक गर्ने प्रक्रिया (अमिन कार्यविधि, निवेदन ढाँचा र अभिलेख भिडान) खोल्नुहोस्</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                 </button>
               </div>

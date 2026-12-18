@@ -8,6 +8,14 @@ import {
   resolveGitHubToken,
 } from './githubAuthHelper.js';
 import {
+  buildSummaryShardsDataset,
+  computeShardIdForPdf,
+  syncSummaryShardsToGitHub,
+  writeSummaryShardsToLocalAndPublic,
+  type SummaryShardManifest,
+  type SyncSummaryShardsResult,
+} from './summaryShardSync.js';
+import {
   dehydrateSabdakoshEntryForStorage,
   hydrateSabdakoshEntries,
 } from '../utils/sabdakoshStorage.js';
@@ -1010,11 +1018,11 @@ async function commitJsonFileToGitHub(
       };
     }
 
-    // Also update local workspace file when running in stateful Express/local dev
+    // Also update local workspace file when running in stateful Express/local dev (keep compact format parity)
     try {
       const localPath = path.resolve(process.cwd(), repoRelPath);
       fs.mkdirSync(path.dirname(localPath), { recursive: true });
-      fs.writeFileSync(localPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(localPath, serializedJson, 'utf8');
     } catch {
       // Read-only filesystem on Vercel serverless is expected
     }
@@ -1378,31 +1386,95 @@ async function readSummariesFallbackFromGitHub(options: {
   nextOffset?: number | null;
 }> {
   const { type, docId, pdfPath, since, offset = 0, limit, tursoConfigured } = options;
-  const needSummariesJson = type !== 'metadata';
+  const needSummariesData = type !== 'metadata';
+  const needDafasData = type === 'all' || type === 'dafa';
   const needPdfsJson = type === 'all' || type === 'core' || type === 'metadata';
+
+  let pdfs: StoredPdfSummaryRecord[] = [];
+  let dafas: StoredDafaSummaryRecord[] = [];
+  let metas: TursoPdfMetadataRecord[] = [];
+  let loadedFromShards = false;
+
+  const pdfsFallbackPromise = needPdfsJson
+    ? readFallbackJsonFromGitHubOrLocal<{
+        pdfs?: TursoPdfMetadataRecord[];
+      }>('data/pdfs.json')
+    : Promise.resolve(null);
+
+  if (needSummariesData) {
+    try {
+      const manifest = await readFallbackJsonFromGitHubOrLocal<SummaryShardManifest>(
+        'data/summary-shards/manifest.json'
+      );
+      if (manifest && Array.isArray(manifest.shards)) {
+        const catalogFile = manifest.pdfCatalogFile || 'pdf-summaries.json';
+        const catalog = await readFallbackJsonFromGitHubOrLocal<{
+          pdfSummaries?: StoredPdfSummaryRecord[];
+          pdfMetadata?: TursoPdfMetadataRecord[];
+        }>(`data/summary-shards/${catalogFile}`);
+
+        if (catalog) {
+          loadedFromShards = true;
+          pdfs = Array.isArray(catalog.pdfSummaries) ? catalog.pdfSummaries : [];
+          metas = Array.isArray(catalog.pdfMetadata) ? catalog.pdfMetadata : [];
+
+          if (needDafasData) {
+            const targetShardId = pdfPath ? computeShardIdForPdf(pdfPath) : '';
+            const shardsToLoad = targetShardId
+              ? manifest.shards.filter(
+                  s =>
+                    s.id === targetShardId ||
+                    s.pdfPath === pdfPath ||
+                    s.pdfKey === pdfPath?.trim().toLowerCase()
+                )
+              : manifest.shards;
+
+            const CONCURRENCY = 6;
+            const collected: StoredDafaSummaryRecord[][] = new Array(shardsToLoad.length);
+            let cursor = 0;
+            const workers = Array.from(
+              { length: Math.min(CONCURRENCY, Math.max(1, shardsToLoad.length)) },
+              async () => {
+                while (cursor < shardsToLoad.length) {
+                  const idx = cursor++;
+                  const shardEntry = shardsToLoad[idx];
+                  const items = await readFallbackJsonFromGitHubOrLocal<StoredDafaSummaryRecord[]>(
+                    `data/summary-shards/${shardEntry.file}`
+                  );
+                  collected[idx] = Array.isArray(items) ? items : [];
+                }
+              }
+            );
+            await Promise.all(workers);
+            dafas = collected.flat();
+          }
+        }
+      }
+    } catch {
+      loadedFromShards = false;
+    }
+  }
+
   const [summariesFallback, pdfsFallback] = await Promise.all([
-    needSummariesJson
+    needSummariesData && !loadedFromShards
       ? readFallbackJsonFromGitHubOrLocal<{
           pdfSummaries?: StoredPdfSummaryRecord[];
           dafaSummaries?: StoredDafaSummaryRecord[];
           pdfMetadata?: TursoPdfMetadataRecord[];
         }>('data/summaries.json')
       : Promise.resolve(null),
-    needPdfsJson
-      ? readFallbackJsonFromGitHubOrLocal<{
-          pdfs?: TursoPdfMetadataRecord[];
-        }>('data/pdfs.json')
-      : Promise.resolve(null),
+    pdfsFallbackPromise,
   ]);
 
-  let pdfs = Array.isArray(summariesFallback?.pdfSummaries) ? summariesFallback.pdfSummaries : [];
-  let dafas = Array.isArray(summariesFallback?.dafaSummaries) ? summariesFallback.dafaSummaries : [];
-  let metas =
-    Array.isArray(pdfsFallback?.pdfs) && pdfsFallback.pdfs.length > 0
-      ? pdfsFallback.pdfs
-      : Array.isArray(summariesFallback?.pdfMetadata)
-        ? summariesFallback.pdfMetadata
-        : [];
+  if (!loadedFromShards && summariesFallback) {
+    pdfs = Array.isArray(summariesFallback.pdfSummaries) ? summariesFallback.pdfSummaries : [];
+    dafas = Array.isArray(summariesFallback.dafaSummaries) ? summariesFallback.dafaSummaries : [];
+  }
+  if (Array.isArray(pdfsFallback?.pdfs) && pdfsFallback.pdfs.length > 0) {
+    metas = pdfsFallback.pdfs;
+  } else if (metas.length === 0 && Array.isArray(summariesFallback?.pdfMetadata)) {
+    metas = summariesFallback.pdfMetadata;
+  }
 
   if (docId) {
     pdfs = pdfs.filter(p => p.docId === docId);
@@ -1643,23 +1715,56 @@ export async function readAllSummariesFromTurso(options?: {
 }
 
 export async function syncSummariesToGitHub(
-  commitMessage = 'Sync summaries & PDF metadata to data/summaries.json'
-): Promise<GitHubSyncResult> {
+  commitMessage = 'Sync summary shards & metadata to GitHub',
+  options?: {
+    touchedPdfPaths?: string[];
+    includeMonolithIfSmall?: boolean;
+  }
+): Promise<SyncSummaryShardsResult> {
   const all = await readAllSummariesFromTurso({ type: 'all' });
-  return commitJsonFileToGitHub(
-    'data/summaries.json',
-    {
-      updatedAt: new Date().toISOString(),
-      source: 'Turso LibSQL + Nepal Legal Portal',
-      totalPdfSummaries: all.pdfSummaries.length,
-      totalDafaSummaries: all.dafaSummaries.length,
-      totalPdfMetadata: all.pdfMetadata.length,
-      pdfSummaries: all.pdfSummaries,
-      dafaSummaries: all.dafaSummaries,
-      pdfMetadata: all.pdfMetadata,
-    },
-    commitMessage
-  );
+  const updatedAt = new Date().toISOString();
+  const dataset = buildSummaryShardsDataset({
+    pdfSummaries: all.pdfSummaries,
+    dafaSummaries: all.dafaSummaries,
+    pdfMetadata: all.pdfMetadata,
+    updatedAt,
+  });
+
+  // Only serialize monolithic data/summaries.json when explicitly allowed & still well below ~28MB
+  let monolithJson: string | null = null;
+  if (options?.includeMonolithIfSmall !== false) {
+    try {
+      const candidate = JSON.stringify({
+        updatedAt,
+        source: 'Turso LibSQL + Nepal Legal Portal',
+        totalPdfSummaries: all.pdfSummaries.length,
+        totalDafaSummaries: all.dafaSummaries.length,
+        totalPdfMetadata: all.pdfMetadata.length,
+        pdfSummaries: all.pdfSummaries,
+        dafaSummaries: all.dafaSummaries,
+        pdfMetadata: all.pdfMetadata,
+      });
+      if (Buffer.byteLength(candidate, 'utf8') <= 28 * 1024 * 1024) {
+        monolithJson = candidate;
+      }
+    } catch {
+      monolithJson = null;
+    }
+  }
+
+  writeSummaryShardsToLocalAndPublic(dataset, {
+    alsoWriteMonolithIfSmall: { serializedMonolith: monolithJson },
+  });
+
+  const { repo, branch } = getGitHubDataRepoConfig();
+  return syncSummaryShardsToGitHub({
+    repo,
+    branch,
+    dataset,
+    commitMessage,
+    touchedPdfPaths: options?.touchedPdfPaths,
+    monolithJsonIfEligible: monolithJson,
+  });
 }
 
 export async function syncPdfsToGitHub(
@@ -2063,10 +2168,20 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
   let githubSync: GitHubSyncResult | undefined;
   let pdfsGithubSync: GitHubSyncResult | undefined;
   if (!params.skipGitHubSync && allStmts.length > 0) {
+    const touchedPaths = Array.from(
+      new Set(
+        [
+          ...savedPdfs.map(p => p.pdfPath),
+          ...savedDafas.map(d => d.pdfPath),
+          ...savedMetadata.map(m => m.path),
+        ].filter(Boolean)
+      )
+    );
     try {
       githubSync = await syncSummariesToGitHub(
         params.commitMessage ||
-          `Update data/summaries.json (PDF: ${savedPdfs.length}, Dafa: ${savedDafas.length}, Meta: ${savedMetadata.length})`
+          `Update summary shards (PDF: ${savedPdfs.length}, Dafa: ${savedDafas.length}, Meta: ${savedMetadata.length})`,
+        { touchedPdfPaths: touchedPaths }
       );
       if (savedMetadata.length > 0) {
         pdfsGithubSync = await syncPdfsToGitHub(
@@ -2078,7 +2193,7 @@ export async function upsertSummariesAndMetadataToTursoAndGitHub(params: {
       const { repo, branch } = getGitHubDataRepoConfig();
       githubSync = {
         synced: false,
-        path: 'data/summaries.json',
+        path: 'data/summary-shards/manifest.json',
         repo,
         branch,
         error: ghErr?.message || 'GitHub सिंक असफल (Turso मा सेभ सुरक्षित छ)।',
@@ -2149,7 +2264,8 @@ export async function deleteSummaryOrMetadataFromTursoAndGitHub(params: {
   }
 
   const githubSync = await syncSummariesToGitHub(
-    `Delete ${params.targetType} (${docId || pdfPath}) from data/summaries.json`
+    `Delete ${params.targetType} (${docId || pdfPath}) from summary shards`,
+    { touchedPdfPaths: pdfPath ? [pdfPath] : undefined }
   );
   let pdfsGithubSync: GitHubSyncResult | undefined;
   if (params.targetType === 'metadata' || params.targetType === 'pdf_all') {

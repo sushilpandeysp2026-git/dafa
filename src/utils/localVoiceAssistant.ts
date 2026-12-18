@@ -215,6 +215,14 @@ const FOLDER_ALIASES: FolderAliasSpec[] = [
     keywords: ['जिल्ला समिति', 'पुर्जा बाँड्ने', 'पुर्जा बाड्ने', 'पुर्जा वितरण', 'purja'],
   },
   {
+    folderTabId: 'folder-14',
+    folderId: '१४.',
+    labelNe: '१४. हालसाविक गर्ने प्रक्रिया',
+    labelEn: 'Folder 14: Halsabik Process for Amin & Surveyors',
+    numbers: ['14', '१४', 'चौधौ', 'चौध'],
+    keywords: ['हालसाविक', 'हल्सबिक', 'हाल साविक', 'halsabik', 'टायल चेक', 'अमिन'],
+  },
+  {
     folderTabId: 'compare',
     folderId: 'compare',
     labelNe: 'संशोधन तुलना (Compare View)',

@@ -67,6 +67,8 @@ interface FirestoreCounts {
 
 export const AdminSyncParityCard: React.FC = () => {
   const [loading, setLoading] = useState(false);
+  const [syncingShards, setSyncingShards] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
   const [error, setError] = useState('');
   const [report, setReport] = useState<ParityResponse | null>(null);
   const [firestoreCounts, setFirestoreCounts] = useState<FirestoreCounts | null>(null);
@@ -133,6 +135,39 @@ export const AdminSyncParityCard: React.FC = () => {
     }
   }, []);
 
+  const runShardSyncToGitHub = useCallback(async () => {
+    setSyncingShards(true);
+    setError('');
+    setSyncNotice('');
+    try {
+      const res = await safeFetchJson<{
+        success: boolean;
+        messageNe?: string;
+        error?: string;
+        shardSync?: { error?: string; shardCount?: number; uploadedShards?: number };
+      }>('/api/sync-parity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync-shards-github' }),
+      });
+      if (!res.ok || !res.data?.success) {
+        setError(
+          res.data?.shardSync?.error ||
+            res.data?.error ||
+            res.data?.messageNe ||
+            'Summary shards GitHub मा सिंक गर्न सकिएन।'
+        );
+      } else {
+        setSyncNotice(res.data?.messageNe || 'Summary shards GitHub मा सफलतापूर्वक सिंक भए!');
+        await runParityCheck();
+      }
+    } catch (err: any) {
+      setError(err?.message || 'GitHub शार्ड सिंक अनुरोध असफल भयो।');
+    } finally {
+      setSyncingShards(false);
+    }
+  }, [runParityCheck]);
+
   const fmt = (n: number | null | undefined) =>
     typeof n === 'number' && Number.isFinite(n) ? toDevaDigits(n) : '—';
 
@@ -150,16 +185,34 @@ export const AdminSyncParityCard: React.FC = () => {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void runParityCheck()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          {loading ? 'जाँच हुँदैछ...' : 'समानता जाँच गर्नुहोस्'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void runShardSyncToGitHub()}
+            disabled={syncingShards || loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+          >
+            <GitBranch className={`w-3.5 h-3.5 ${syncingShards ? 'animate-pulse' : ''}`} />
+            {syncingShards ? 'Shards सिंक हुँदै...' : 'Shards GitHub मा सिंक'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void runParityCheck()}
+            disabled={loading || syncingShards}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? 'जाँच हुँदैछ...' : 'समानता जाँच गर्नुहोस्'}
+          </button>
+        </div>
       </div>
+
+      {syncNotice && (
+        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800 flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{syncNotice}</span>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 flex items-start gap-2">

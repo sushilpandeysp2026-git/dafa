@@ -535,6 +535,7 @@ Available Portal Folders & Views:
 - folder-11 (folderId "११."): ११. जोड्नु पर्ने कानुन (Unified Complementary Land & Purja Laws + AI Synthesis)
 - folder-12 (folderId "१२."): १२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि
 - folder-13 (folderId "१३."): १३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया (Step-by-step Lalpurja workflow, Anusuchi-11 20-point checklist, Cross-law precedence, Schedule Matrix)
+- folder-14 (folderId "१४."): १४. हालसाविक गर्ने प्रक्रिया (Amin/Surveyor Halsabik guide, Anusuchi-56/55/46 application builder, 5-layer record reconciliation, Non-conflicting statutory rules, Area converter)
 - all: मास्टर तालिका (All 10-column rows table)
 - md-sync: MD + PDF सिंक (Markdown & PDF Synchronized Dual View)
 - compare: तुलना दृश्य (Side-by-side comparison)
@@ -646,7 +647,7 @@ Portal PDF Documents Index:
 ${docsSummaryList || '(No document list provided)'}
 
 Determine the user's intent carefully:
-1. "open_folder": User asks to go to a folder/tab (e.g., "folder 13 khol", "गो टु फोल्डर ३", "open constitution folder", "मास्टर तालिकामा जाऔँ", "open compare view", "MD sync खोल", "PDF थप्ने ठाउँ खोल"). Set params.folderTabId to one of ['folder-1','folder-2','folder-3','folder-4','folder-5','folder-8','folder-9','folder-10','folder-11','folder-12','folder-13','all','md-sync','compare','upload'].
+1. "open_folder": User asks to go to a folder/tab (e.g., "folder 13 khol", "folder 14 khol", "गो टु फोल्डर ३", "open constitution folder", "मास्टर तालिकामा जाऔँ", "open compare view", "MD sync खोल", "PDF थप्ने ठाउँ खोल"). Set params.folderTabId to one of ['folder-1','folder-2','folder-3','folder-4','folder-5','folder-8','folder-9','folder-10','folder-11','folder-12','folder-13','folder-14','all','md-sync','compare','upload'].
 2. "open_pdf": User wants to open a specific PDF (e.g., "संविधान PDF खोल", "Open Malpot Act", "लगत निर्देशिका पृष्ठ ३६ खोल"). Set params.pdfQuery to the closest matching filename keyword from the index and optional params.page.
 3. "read_pdf": User wants the assistant to read aloud the currently open PDF page OR a named PDF/page (e.g., "यो PDF पढेर सुनाऊ", "Read this PDF page", "पेज ५ पढ्नुहोस्", "अध्यादेश पढ").
    - If activePdfTextSnippet or activeRowSummary is available for the currently open PDF and user wants current page read aloud, write a smooth, natural, easy-to-listen spoken version of the extracted page text in "spokenReply" (~3-6 crisp sentences / under 1200 chars so TTS reads it cleanly!). Also provide full clean readable text in "displayText".

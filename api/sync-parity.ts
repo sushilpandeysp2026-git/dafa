@@ -10,6 +10,7 @@ import {
   readSearchQaLogsFromTurso,
   recordSearchQaLogToTurso,
   syncSearchLearningRulesToGitHub,
+  syncSummariesToGitHub,
   upsertSearchLearningRuleToTursoAndGitHub,
   verifyFirebaseTokenAndResolveRole,
 } from '../src/services/tursoGitHubStore.js';
@@ -730,6 +731,41 @@ export default async function handler(req: any, res: any) {
       }
     }
 
+    if (action === 'sync-shards-github') {
+      let verified;
+      try {
+        verified = await verifyFirebaseTokenAndResolveRole(req?.headers?.authorization);
+      } catch (err: any) {
+        return res.status(401).json({
+          success: false,
+          error: err?.message || 'प्रमाणीकरण आवश्यक छ।',
+        });
+      }
+      if (!verified.isAdminOrOwner) {
+        return res.status(403).json({
+          success: false,
+          error: 'Summary shards GitHub मा सिंक गर्ने अनुमति Owner वा Admin लाई मात्र छ।',
+        });
+      }
+      try {
+        const shardSync = await syncSummariesToGitHub(
+          `Manual shard sync via parity panel (${new Date().toISOString().slice(0, 10)})`
+        );
+        return res.status(200).json({
+          success: shardSync.synced,
+          shardSync,
+          messageNe: shardSync.synced
+            ? `${shardSync.shardCount} वटा शार्ड (${shardSync.uploadedShards} अपडेट) GitHub मा सिंक भए!`
+            : shardSync.error || 'GitHub शार्ड सिंक हुन सकेन।',
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          success: false,
+          error: err?.message || 'Summary shards सिंक असफल भयो।',
+        });
+      }
+    }
+
     return res.status(400).json({ success: false, error: 'अमान्य action।' });
   }
 
@@ -759,6 +795,8 @@ export default async function handler(req: any, res: any) {
   const pubDataDir = path.join(root, 'public', 'data');
 
   const manifest = readJsonSafe(path.join(pubDataDir, 'summary-shards', 'manifest.json'));
+  const dataManifestHash = fileMd5Short(path.join(dataDir, 'summary-shards', 'manifest.json'));
+  const pubManifestHash = fileMd5Short(path.join(pubDataDir, 'summary-shards', 'manifest.json'));
   const cleanupReport = readJsonSafe(path.join(pubDataDir, 'cleanup-report.json'));
   const dataSumHash = fileMd5Short(path.join(dataDir, 'summaries.json'));
   const pubSumHash = fileMd5Short(path.join(pubDataDir, 'summaries.json'));
@@ -778,7 +816,8 @@ export default async function handler(req: any, res: any) {
     contentHash: String(manifest?.contentHash || pubSumHash || ''),
     updatedAt: String(manifest?.updatedAt || ''),
     dataAndPublicIdentical:
-      Boolean(dataSumHash && pubSumHash && dataSumHash === pubSumHash) &&
+      (Boolean(dataManifestHash && pubManifestHash && dataManifestHash === pubManifestHash) ||
+        Boolean(dataSumHash && pubSumHash && dataSumHash === pubSumHash)) &&
       (!dataPdfHash || dataPdfHash === pubPdfHash),
     sabdakoshLocalPresent: sabdakoshLocal,
     pdfVoiceIndexPresent: pdfVoiceIndexLocal,

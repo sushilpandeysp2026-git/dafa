@@ -24,6 +24,11 @@ const JillaSamitiPurjaPrakriyaView = lazy(() =>
     default: m.JillaSamitiPurjaPrakriyaView,
   }))
 );
+const HalsabikPrakriyaView = lazy(() =>
+  import('./components/HalsabikPrakriyaView').then(m => ({
+    default: m.HalsabikPrakriyaView,
+  }))
+);
 const TenColumnTable = lazy(() =>
   import('./components/TenColumnTable').then(m => ({ default: m.TenColumnTable }))
 );
@@ -279,6 +284,7 @@ const ACTIVE_TAB_STORAGE_KEY = 'nepal_legal_active_tab_v1';
 const VALID_WORKSPACE_TABS = new Set<string>([
   ...FOLDERS_CONFIG.map(f => f.id),
   'folder-13',
+  'folder-14',
   'all',
   'md-sync',
   'compare',
@@ -2266,7 +2272,11 @@ export default function App() {
     return FOLDERS_CONFIG.find(f => f.id === activeTab);
   }, [activeTab]);
   const isVisualFolderView = useMemo(() => {
-    return FOLDERS_CONFIG.some(f => f.id === visualTab) || visualTab === 'folder-13';
+    return (
+      FOLDERS_CONFIG.some(f => f.id === visualTab) ||
+      visualTab === 'folder-13' ||
+      visualTab === 'folder-14'
+    );
   }, [visualTab]);
   const isTabTransitioning = visualTab !== activeTab;
 
@@ -2403,6 +2413,8 @@ export default function App() {
       activeFolderName:
         activeTab === 'folder-13'
           ? '१३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया'
+          : activeTab === 'folder-14'
+          ? '१४. हालसाविक गर्ने प्रक्रिया'
           : activeFolderConfig?.folderName || activeTab,
       pdfViewerOpen,
       pdfPath: pdfViewerOpen ? currentPdfPath : activeTab === 'md-sync' ? mdDocObj?.path || '' : '',
@@ -2524,7 +2536,7 @@ export default function App() {
       if (action === 'open_folder') {
         setPdfViewerOpen(false);
         const tabCandidate = (params?.folderTabId || '').trim();
-        const validSpecial = ['all', 'md-sync', 'compare', 'upload', 'folder-13'];
+        const validSpecial = ['all', 'md-sync', 'compare', 'upload', 'folder-13', 'folder-14'];
         if (
           validSpecial.includes(tabCandidate) ||
           FOLDERS_CONFIG.some(f => f.id === tabCandidate)
@@ -2535,6 +2547,10 @@ export default function App() {
         const fId = (params?.folderId || '').trim();
         if (fId === '१३' || fId === '१३.' || fId === '13') {
           switchTab('folder-13');
+          return;
+        }
+        if (fId === '१४' || fId === '१४.' || fId === '14') {
+          switchTab('folder-14');
           return;
         }
         const found = FOLDERS_CONFIG.find(
@@ -2984,13 +3000,35 @@ export default function App() {
                 )}
                 <span>१३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया</span>
               </button>
+              <button
+                type="button"
+                data-folder-tab="folder-14"
+                onClick={() => switchTab('folder-14')}
+                title="हालसाविक गर्ने प्रक्रिया — अमिन/सर्भेक्षक गाइड, निवेदन ढाँचा (अनुसूची-५६/५५/४६), भिडान तालिका र ऐन-नियम सुरक्षा"
+                className={`shrink-0 inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  visualTab === 'folder-14'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-cyan-50 text-cyan-950 hover:bg-cyan-100 border border-cyan-200'
+                }`}
+              >
+                {visualTab === 'folder-14' && isTabTransitioning ? (
+                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-cyan-300" />
+                ) : (
+                  <CheckCircle2
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      visualTab === 'folder-14' ? 'text-cyan-300' : 'text-cyan-700'
+                    }`}
+                  />
+                )}
+                <span>१४. हालसाविक गर्ने प्रक्रिया</span>
+              </button>
             </div>
 
             {folderScrollState.canRight && (
               <div className="absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-white via-white/95 to-transparent pr-1.5 pl-5 pointer-events-none">
                 <button
                   type="button"
-                  aria-label="थप फोल्डरहरू (५–१३) हेर्नुहोस्"
+                  aria-label="थप फोल्डरहरू (५–१४) हेर्नुहोस्"
                   onClick={() => scrollFolderStripBy(220)}
                   className="pointer-events-auto inline-flex items-center gap-0.5 px-2 h-7 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold shadow-sm cursor-pointer transition-transform active:scale-95"
                 >
@@ -3038,6 +3076,7 @@ export default function App() {
             onOpenCompare={handleOpenCompare}
             onSummarizePdf={handleOpenPdfSummary}
             onOpenPurjaPrakriya={() => switchTab('folder-13')}
+            onOpenHalsabikPrakriya={() => switchTab('folder-14')}
             isAdminOrOwner={isAdminOrOwner}
             onOpenExternalAiModal={handleOpenExternalAiModal}
           />
@@ -3047,6 +3086,21 @@ export default function App() {
         {activeTab === 'folder-13' && (
           <Suspense fallback={<LazyViewFallback />}>
             <JillaSamitiPurjaPrakriyaView
+              allRows={allRows}
+              documents={documents}
+              cachedDafaMap={cachedDafaMap}
+              onOpenPdf={handleOpenPdf}
+              onOpenMdSync={handleOpenInMdSync}
+              onOpenModal={handleOpenModal}
+              onJumpToFolder={folderId => switchTab(folderId)}
+            />
+          </Suspense>
+        )}
+
+        {/* Folder 14: Amin / Surveyor Halsabik Guided Workflow */}
+        {activeTab === 'folder-14' && (
+          <Suspense fallback={<LazyViewFallback />}>
+            <HalsabikPrakriyaView
               allRows={allRows}
               documents={documents}
               cachedDafaMap={cachedDafaMap}

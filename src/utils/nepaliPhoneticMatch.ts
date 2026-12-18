@@ -348,6 +348,15 @@ const FOLDER_SCOPE_SPECS: FolderCategoryPattern[] = [
     categoryWordRx: /(?:जिल्ला\s*समितिले?\s*पुर्जा\s*बाँड्ने\s*प्रक्रिया|पुर्जा\s*प्रक्रिया\s*(?:मा|भित्र))/iu,
     stripRx: /(?:फोल्डर\s*(?:13|१३|तेह्र)|folder\s*13\b)/giu,
   },
+  {
+    folderNum: 14,
+    folderId: '१४.',
+    shortLabel: 'हालसाविक प्रक्रिया',
+    fullLabel: '१४. हालसाविक गर्ने प्रक्रिया',
+    explicitFolderRx: /(?:फोल्डर\s*(?:14|१४|चौध)|folder\s*14\b|(?:हालसाविक|हल्सबिक)\s*(?:फोल्डर|फोलडर))/iu,
+    categoryWordRx: /(?:हालसाविक\s*(?:गर्ने\s*प्रक्रिया|प्रक्रिया|मा|भित्र)|halsabik\s*(?:folder|process))/iu,
+    stripRx: /(?:फोल्डर\s*(?:14|१४|चौध)|folder\s*14\b)/giu,
+  },
 ];
 
 // Named-title nouns that immediately precede ऐन/नियमावली/अध्यादेश/निर्देशिका in Tier-1 PDF titles
