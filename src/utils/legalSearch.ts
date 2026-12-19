@@ -1976,6 +1976,17 @@ function tokenMatchesSingleTextZone(
     return hasWholeWordToken(normText, tok) ? 'exact' : null;
   }
 
+  // Guard short Devanagari words (e.g. "हक", "वन", "कर") so they never match inside unrelated words like "तहको"
+  if (entry.isDeva && tok.length <= 2) {
+    if (hasWholeWordToken(normText, tok)) {
+      return 'exact';
+    }
+    if (entry.folded && hasWholeWordToken(foldedText, entry.folded)) {
+      return 'folded';
+    }
+    return null;
+  }
+
   if (normText.includes(tok)) {
     return 'exact';
   }
@@ -2466,9 +2477,48 @@ export function evaluatePreparedLegalRow(
       }
     }
 
-    if (titleMatchedCount === allContentTokens.length) score += 90;
+    if (titleMatchedCount === allContentTokens.length) score += 260;
     if (dafaSumMatchedCount === allContentTokens.length) score += 65;
     if (updafaSumMatchedCount === allContentTokens.length) score += 65;
+  }
+
+  // Exact cleaned section-title dominance boost (handles both Devanagari and transliterated Romanized queries)
+  // e.g. "Suchana ko hak" / "सूचनाको हक" -> "२७. सूचनाको हक" beats "सञ्चारको हक" and "स्थानीय तहको..."
+  if (allContentTokens.length > 0 && titleMatchedCount === allContentTokens.length) {
+    const cleanRowTitle = (
+      rIdx.isRowAnusuchi ? row.anusuchi_title || row.title_name || '' : row.title_name || ''
+    )
+      .replace(/^\s*(?:अनुसूची|दफा|धारा|नियम)?\s*[-–—:.]?\s*[०-९0-9]+\s*(?:\([क-ह०-९0-9]+\)|[क-ह])?\s*[-–—:.]?\s*/u, '')
+      .trim();
+    const normCleanTitle = normalizeSearchText(cleanRowTitle);
+    const titleWords = normCleanTitle.split(/\s+/).filter(Boolean);
+    const stripCaseEnd = (w: string) =>
+      w.length > 3 ? w.replace(/(?:को|का|की|मा|ले|लाई|बाट)$/u, '') : w;
+    const strippedTitleWords = titleWords.map(stripCaseEnd);
+    const strippedQueryWords = allContentTokens
+      .map(t => stripCaseEnd(t.tok))
+      .filter(Boolean);
+
+    if (strippedQueryWords.length > 0 && strippedTitleWords.length > 0) {
+      const joinedQuery = strippedQueryWords.join(' ');
+      const joinedTitle = strippedTitleWords.join(' ');
+      const isExactTitle =
+        normCleanTitle === fullPhrase ||
+        joinedTitle === joinedQuery ||
+        strippedTitleWords.join('') === strippedQueryWords.join('');
+      if (isExactTitle) {
+        score += 1400;
+      } else if (
+        strippedTitleWords.length <= strippedQueryWords.length + 1 &&
+        strippedQueryWords.every(qw => strippedTitleWords.some(tw => tw === qw || foldNepaliPhonetic(tw) === foldNepaliPhonetic(qw)))
+      ) {
+        score += 850;
+      } else if (
+        strippedQueryWords.every(qw => strippedTitleWords.some(tw => tw === qw || foldNepaliPhonetic(tw) === foldNepaliPhonetic(qw)))
+      ) {
+        score += 360;
+      }
+    }
   }
 
   const totalKeywordCount =
@@ -2802,12 +2852,21 @@ export function splitTextForHighlight(
     const parts = src.split(rx);
     if (parts.length <= 1) return [{ text: src, match: false }];
     const lowerSet = new Set(candidates.map(c => c.toLowerCase()));
-    return parts
-      .filter(p => p.length > 0)
-      .map(p => ({
-        text: p,
-        match: lowerSet.has(p.toLowerCase()),
-      }));
+    const devaCharRe = /[\u0900-\u097F]/;
+    const rawParts = parts.filter(p => p.length > 0);
+    return rawParts.map((p, idx) => {
+      let isMatch = lowerSet.has(p.toLowerCase());
+      if (isMatch && p.length <= 2 && devaCharRe.test(p)) {
+        const prev = rawParts[idx - 1] || '';
+        const next = rawParts[idx + 1] || '';
+        const prevChar = prev ? prev[prev.length - 1] : '';
+        const nextChar = next ? next[0] : '';
+        if ((prevChar && devaCharRe.test(prevChar)) || (nextChar && devaCharRe.test(nextChar))) {
+          isMatch = false;
+        }
+      }
+      return { text: p, match: isMatch };
+    });
   } catch {
     return [{ text: src, match: false }];
   }

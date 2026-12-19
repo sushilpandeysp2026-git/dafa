@@ -34,6 +34,7 @@ import type {
   StoredPdfSummaryRecord,
 } from '../types';
 import {
+  getSingleWordDictionaryFocus,
   partitionSabdakoshEntries,
   searchSabdakosh,
   speakSabdakoshEntry,
@@ -58,6 +59,7 @@ import {
   getCachedCanonicalDafaLookupIndex,
 } from '../utils/summaryDocIds';
 import { hasCleanUpdafaSummary } from '../utils/summarySanitizer';
+import { transliterateRomanQuestionTokens } from '../utils/legalQueryIntent';
 import {
   buildPdfSummaryLookupByRow,
   buildRowSummarySearchText,
@@ -190,6 +192,24 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
     return searchSabdakosh(sabdakoshScopedEntries, raw);
   }, [sabdakoshScopedEntries, submittedQuery, kindFilter]);
 
+  // Strict single-word Sabdartha focus for default "सबै" tab:
+  // - Bare 1 word OR explicit 1-word meaning question ("kanlaa yo vaneko k ho", "कान्लाको अर्थ के हो") -> show Sabdartha card at top
+  // - Multi-word queries -> NEVER show Sabdartha in "सबै" tab (go strictly to exact dafa title / scope / summary / AI brain)
+  const singleWordDictFocus = useMemo(
+    () => getSingleWordDictionaryFocus(submittedQuery),
+    [submittedQuery]
+  );
+
+  const singleWordSabdakoshMatches: SabdakoshMatchResult[] = useMemo(() => {
+    if (kindFilter !== 'all' || !singleWordDictFocus.isSingleWordFocus || !singleWordDictFocus.headword) {
+      return [];
+    }
+    if (!sabdakoshEntries || sabdakoshEntries.length === 0) return [];
+    return searchSabdakosh(sabdakoshEntries, singleWordDictFocus.headword)
+      .filter(m => m.score >= 850 || m.matchType === 'exact' || (m.matchType === 'roman_english' && m.score >= 660))
+      .slice(0, 3);
+  }, [kindFilter, singleWordDictFocus, sabdakoshEntries]);
+
   // AI Smart Search + Local Zero-Key Semantic Brain states
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -293,10 +313,11 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       presetScope: { type: 'portal' },
     });
     const scopedQ = portalScope.effectiveQuery || trimmed;
+    const effectiveLexQ = transliterateRomanQuestionTokens(scopedQ) || scopedQ;
 
     const { prepared, scored } = searchLegalRowsWithFallback(
       portalScope.scopedRows,
-      scopedQ,
+      effectiveLexQ,
       row => rowDafaMap.get(row),
       {
         allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
@@ -333,7 +354,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
 
     const pdfSummaryMatches =
       kindFilter === 'all'
-        ? searchPdfSummariesRanked(portalScope.scopedPdfSummaries, portalScope.scopedDocs, scopedQ)
+        ? searchPdfSummariesRanked(portalScope.scopedPdfSummaries, portalScope.scopedDocs, effectiveLexQ)
         : ([] as PdfSummarySearchResult[]);
 
     const uniquePdfKeys = new Set(finalRows.map(r => r.pdf_path || r.pdf_name));
@@ -416,9 +437,10 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       const topRows = canReuseComputed
         ? mergedMatches.slice(0, 5)
         : (() => {
+            const fallbackRawQ = portalScope.effectiveQuery || activeQuery;
             const { scored } = searchLegalRowsWithFallback(
               portalScope.scopedRows,
-              portalScope.effectiveQuery || activeQuery,
+              transliterateRomanQuestionTokens(fallbackRawQ) || fallbackRawQ,
               row => rowDafaMap.get(row),
               {
                 allowAnusuchiOnDottedNumber: kindFilter === 'anusuchi',
@@ -666,7 +688,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             ) : (
               <Search className="w-3.5 h-3.5" />
             )}
-            <span>{aiLoading || localAiLoading ? 'खोजिँदैछ...' : 'खोज्नुहोस्'}</span>
+            <span>{aiLoading || localAiLoading ? 'खोजिँदैछ...' : 'खोज्नुहोस् · AI'}</span>
           </button>
 
           {/* Quick Kind Filter */}
@@ -907,6 +929,83 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
               <div className="w-16 h-4 rounded bg-indigo-100" />
               <div className="flex-1 h-3.5 rounded bg-slate-100" />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Single-Word Dictionary ("शब्दार्थ") Priority Card on default "सबै" tab (never shown for multi-word queries) */}
+      {kindFilter === 'all' && hasSubmittedQuery && singleWordSabdakoshMatches.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-gradient-to-br from-amber-50/70 via-white to-orange-50/30 p-3.5 sm:p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-300">
+                <Book className="w-3.5 h-3.5 text-amber-700" />
+                <span>शब्दार्थ (एकल शब्द खोज)</span>
+              </span>
+              <span className="text-[11px] text-amber-900 font-semibold">
+                “{singleWordDictFocus.headword}”
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const topEntry = singleWordSabdakoshMatches[0].entry;
+                if (speakingSabdakoshId === topEntry.id) {
+                  stopSabdakoshSpeech();
+                  setSpeakingSabdakoshId(null);
+                } else {
+                  setSpeakingSabdakoshId(topEntry.id);
+                  speakSabdakoshEntry(topEntry, () => setSpeakingSabdakoshId(null));
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                speakingSabdakoshId === singleWordSabdakoshMatches[0].entry.id
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                  : 'bg-amber-600 hover:bg-amber-500 text-white'
+              }`}
+            >
+              {speakingSabdakoshId === singleWordSabdakoshMatches[0].entry.id ? (
+                <>
+                  <VolumeX className="w-3.5 h-3.5" />
+                  <span>सुनाउन रोक्नुहोस्</span>
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>आवाजमा सुनाउनुहोस्</span>
+                </>
+              )}
+            </button>
+          </div>
+          <div className="space-y-2">
+            {singleWordSabdakoshMatches.map(({ entry }) => {
+              const isBrihat =
+                (entry.category || '').includes('बृहत्') ||
+                (entry.referenceLaw || '').includes('बृहत्') ||
+                (entry.referenceLaw || '').includes('प्रज्ञा');
+              return (
+                <div
+                  key={entry.id}
+                  className="rounded-lg bg-white border border-amber-200 px-3 py-2 space-y-1"
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                    <span className="font-bold text-slate-900">{entry.word}</span>
+                    {entry.romanized && (
+                      <span className="text-slate-500 italic text-xs">({entry.romanized})</span>
+                    )}
+                    {entry.englishTerm && (
+                      <span className="text-indigo-700 font-medium text-xs">— {entry.englishTerm}</span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[10px] font-semibold">
+                      {isBrihat ? 'नेपाली बृहत् शब्दकोश' : 'भूमि शब्दकोश'}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                    {entry.meaningNepali}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

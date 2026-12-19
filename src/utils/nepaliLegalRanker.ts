@@ -175,6 +175,16 @@ const STOP_STEM_WORDS = new Set([
   'अथवा',
   'पनि',
   'तर',
+  'को',
+  'का',
+  'की',
+  'मा',
+  'ले',
+  'बाट',
+  'लाई',
+  'सँग',
+  'संग',
+  'द्वारा',
   'यो',
   'त्यो',
   'यस',
@@ -988,16 +998,43 @@ export function scoreNepaliBm25Query(
       if (doc.isDefinitionSection) normScore -= 0.1;
     }
 
-    // Title-Subject structural heading boost so sections titled around the topic win cleanly
+    // Title-Subject & Exact-Title structural heading boost so exact headings (e.g. "२५. सम्पत्तिको हक")
+    // always outrank longer partial matches (e.g. "४२५. वारेसले सम्पत्ति हक हस्तान्तरण गर्न सक्ने")
     if (titleMatchedCount > 0) {
       if (subjectPhraseFold && doc.titleFoldedBlob.includes(subjectPhraseFold)) {
-        normScore += 0.24;
-      } else if (subjectFoldTokens.length > 0) {
+        normScore += 0.42;
+      }
+      if (subjectFoldTokens.length > 0) {
         const titleSubjectHits = subjectFoldTokens.filter(st => doc.titleTf.has(st)).length;
         if (titleSubjectHits === subjectFoldTokens.length) {
-          normScore += 0.22;
+          normScore += doc.titleLen <= subjectFoldTokens.length + 2 ? 0.65 : 0.34;
         } else if (titleSubjectHits > 0) {
-          normScore += 0.1;
+          normScore += 0.08;
+        }
+      }
+      // Universal full-query exact/compact cleaned section-title boost (excludes PDF filename!)
+      const uniqueBaseTerms = termList.filter(([, meta]) => !meta.isSynonym).map(([tok]) => tok);
+      if (uniqueBaseTerms.length > 0 && matchedDirect === uniqueBaseTerms.length) {
+        const rawSecHeading = String(
+          doc.isAnusuchi
+            ? doc.row.anusuchi_title || doc.row.title_name || ''
+            : doc.row.title_name || doc.row.anusuchi_title || ''
+        )
+          .replace(/^\s*(?:अनुसूची|दफा|धारा|नियम)?\s*[-–—:.]?\s*[०-९0-9]+\s*(?:\([क-ह०-९0-9]+\)|[क-ह])?\s*[-–—:.]?\s*/u, '')
+          .trim();
+        const headingStems = tokenizeAndStemNepaliText(rawSecHeading, { keepNumbers: false });
+        if (headingStems.length > 0) {
+          const headingSet = new Set(headingStems);
+          const allDirectInHeading = uniqueBaseTerms.every(dt => headingSet.has(dt));
+          if (allDirectInHeading) {
+            if (headingStems.length === uniqueBaseTerms.length) {
+              normScore += 1.05;
+            } else if (headingStems.length <= uniqueBaseTerms.length + 1) {
+              normScore += 0.65;
+            } else {
+              normScore += 0.28;
+            }
+          }
         }
       }
     }

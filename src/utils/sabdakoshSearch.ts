@@ -79,13 +79,22 @@ function canonicalNepaliFold(raw: string): string {
 }
 
 const DICT_TRAILING_PHRASE_RE =
-  /\s*(?:भनेको\s*के\s*हो|भनेको\s*के|भन्नाले\s*के\s*हो|भन्नाले\s*के|केलाई\s*भनिन्छ|कसलाई\s*भनिन्छ|शब्द\s*को\s*अर्थ\s*के\s*हो|शब्दको\s*अर्थ\s*के\s*हो|शब्द\s*को\s*अर्थ|शब्दको\s*अर्थ|शब्दार्थ|को\s*अर्थ\s*के\s*हो|को\s*अर्थ\s*के|को\s*अर्थ|को\s*परिभाषा|को\s*मतलब|meaning\s+in\s+nepali|meaning|definition|vaneko\s*ke?\s*ho|bhaneko\s*ke?\s*ho|vaneko\s*ke?|bhaneko\s*ke?|bhannale\s*ke?\s*ho|vannale\s*ke?\s*ho|sabda\s*ko\s*artha?\s*ke?\s*ho|sabdako\s*artha?\s*ke?\s*ho|shabda\s*ko\s*artha?\s*ke?\s*ho|shabdako\s*artha?\s*ke?\s*ho|sanda\s*ko\s*artha?\s*ke?\s*ho|sabda\s*ko\s*artha?|sabdako\s*artha?|shabda\s*ko\s*artha?|shabdako\s*artha?|sanda\s*ko\s*artha?|ko\s*artha?\s*ke?\s*ho|ko\s*artha?|ko\s*paribhasa|ko\s*matlab|shabdartha|sabdartha|vaneko|bhaneko|k\s*ho|ke\s*ho)\s*[?।!]*$/iu;
+  /\s*(?:यो\s*भनेको\s*के\s*हो|यो\s*भनेको\s*के|यसको\s*अर्थ\s*के\s*हो|यसको\s*अर्थ\s*के|यसको\s*अर्थ|भनेको\s*के\s*हो|भनेको\s*के|भन्नाले\s*के\s*हो|भन्नाले\s*के|केलाई\s*भनिन्छ|कसलाई\s*भनिन्छ|शब्द\s*को\s*अर्थ\s*के\s*हो|शब्दको\s*अर्थ\s*के\s*हो|शब्द\s*को\s*अर्थ|शब्दको\s*अर्थ|शब्दार्थ|को\s*अर्थ\s*के\s*हो|को\s*अर्थ\s*के|को\s*अर्थ|को\s*परिभाषा|को\s*मतलब|yo\s*vaneko\s*ke?\s*ho|yo\s*bhaneko\s*ke?\s*ho|yesko\s*artha?\s*ke?\s*ho|yasko\s*artha?\s*ke?\s*ho|yesko\s*meaning\s*ke?\s*ho|yasko\s*meaning\s*ke?\s*ho|yesko\s*artha?|yasko\s*artha?|yesko\s*meaning|meaning\s*ke?\s*ho|meaning\s+in\s+nepali|meaning|definition|vaneko\s*ke?\s*ho|bhaneko\s*ke?\s*ho|vaneko\s*ke?|bhaneko\s*ke?|bhannale\s*ke?\s*ho|vannale\s*ke?\s*ho|sabda\s*ko\s*artha?\s*ke?\s*ho|sabdako\s*artha?\s*ke?\s*ho|shabda\s*ko\s*artha?\s*ke?\s*ho|shabdako\s*artha?\s*ke?\s*ho|sanda\s*ko\s*artha?\s*ke?\s*ho|sabda\s*ko\s*artha?|sabdako\s*artha?|shabda\s*ko\s*artha?|shabdako\s*artha?|sanda\s*ko\s*artha?|ko\s*artha?\s*ke?\s*ho|ko\s*artha?|ko\s*paribhasa|ko\s*matlab|shabdartha|sabdartha|vaneko|bhaneko|k\s*ho|ke\s*ho)\s*[?।!]*$/iu;
 
 const DICT_LEADING_PHRASE_RE =
   /^(?:meaning\s+of|definition\s+of|what\s+is\s+(?:the\s+)?meaning\s+of|artha\s+of|शब्दार्थ|अर्थ)\s+/iu;
 
 const DICT_EXPLICIT_INTENT_RE =
-  /(?:भनेको\s*के(?:\s*हो)?|भन्नाले\s*के(?:\s*हो)?|केलाई\s*भनिन्छ|कसलाई\s*भनिन्छ|को\s*अर्थ(?:\s*के(?:\s*हो)?)?|शब्द\s*को\s*अर्थ|शब्दको\s*अर्थ|शब्दार्थ|को\s*मतलब|vaneko\s*ke?(?:\s*ho)?|bhaneko\s*ke?(?:\s*ho)?|bhannale\s*ke?(?:\s*ho)?|vannale\s*ke?(?:\s*ho)?|(?:sabda|shabda|sanda)\s*ko\s*artha?|(?:sabdako|shabdako)\s*artha?|ko\s*artha?(?:\s*ke?\s*ho)?|ko\s*matlab|shabdartha|sabdartha|meaning(?:\s+of|\s+in\s+nepali)?|definition(?:\s+of)?)/iu;
+  /(?:यो\s*भनेको\s*के(?:\s*हो)?|यसको\s*अर्थ(?:\s*के(?:\s*हो)?)?|भनेको\s*के(?:\s*हो)?|भन्नाले\s*के(?:\s*हो)?|केलाई\s*भनिन्छ|कसलाई\s*भनिन्छ|को\s*अर्थ(?:\s*के(?:\s*हो)?)?|शब्द\s*को\s*अर्थ|शब्दको\s*अर्थ|शब्दार्थ|को\s*मतलब|yo\s*vaneko|yo\s*bhaneko|yesko\s*artha?|yasko\s*artha?|yesko\s*meaning|yasko\s*meaning|vaneko\s*ke?(?:\s*ho)?|bhaneko\s*ke?(?:\s*ho)?|bhannale\s*ke?(?:\s*ho)?|vannale\s*ke?(?:\s*ho)?|(?:sabda|shabda|sanda)\s*ko\s*artha?|(?:sabdako|shabdako)\s*artha?|ko\s*artha?(?:\s*ke?\s*ho)?|ko\s*matlab|shabdartha|sabdartha|meaning(?:\s+of|\s+in\s+nepali|\s*ke?\s*ho)?|definition(?:\s+of)?)/iu;
+
+const DICT_STATUTE_GUARD_RE =
+  /(?:दफा|धारा|उपदफा|नियम|उपनियम|अनुसूची|ऐन|नियमावली|निर्देशिका|कार्यविधि|अध्यादेश|संविधान|संबिधान|मापदण्ड|गठन\s*आदेश|परिपत्र|फोल्डर|संहिता|मुलुकी|जग्गा\s*नापजाँच|मालपोत|भूउपयोग|गुठी\s*संस्थान|वन\s*ऐन|local\s*govt|folder|section|article|rule|schedule|clause|ordinance|constitution|act|pdf|[०-९0-9])/iu;
+
+export interface SingleWordDictionaryFocus {
+  isSingleWordFocus: boolean;
+  headword: string;
+  isExplicitMeaningPhrase: boolean;
+}
 
 export function isDictionaryMeaningQuestion(raw: string): boolean {
   const s = (raw || '').trim();
@@ -95,8 +104,8 @@ export function isDictionaryMeaningQuestion(raw: string): boolean {
 
 export function cleanDictionaryQuery(raw: string): string {
   let out = (raw || '').trim();
-  // Loop up to 2 times so nested forms like "kanlaa sabda ko artha k ho" strip cleanly
-  for (let i = 0; i < 2; i++) {
+  // Loop up to 3 times so nested forms like "kanlaa yo vaneko k ho" or "kanlaa sabda ko artha k ho" strip cleanly
+  for (let i = 0; i < 3; i++) {
     const next = out
       .replace(DICT_LEADING_PHRASE_RE, '')
       .replace(DICT_TRAILING_PHRASE_RE, '')
@@ -106,6 +115,40 @@ export function cleanDictionaryQuery(raw: string): string {
     out = next;
   }
   return out;
+}
+
+/**
+ * Determines whether a search/voice query strictly focuses on a SINGLE word for Sabdartha lookup.
+ * - Bare single word (e.g. "कान्ला", "kanlaa", "गुठी", "मोही") -> TRUE
+ * - Explicit meaning question around ONE word (e.g. "kanlaa yo vaneko k ho", "कान्लाको अर्थ के हो", "guthi meaning k ho") -> TRUE
+ * - Multiple content words (e.g. "सूचनाको हक", "जग्गा दर्ता", "mohi hak") -> FALSE (never show Sabdartha)
+ * - Statute / folder / section / numbered citations -> FALSE
+ */
+export function getSingleWordDictionaryFocus(raw: string): SingleWordDictionaryFocus {
+  const s = (raw || '').trim();
+  if (!s || DICT_STATUTE_GUARD_RE.test(s)) {
+    return { isSingleWordFocus: false, headword: '', isExplicitMeaningPhrase: false };
+  }
+  const isExplicit = isDictionaryMeaningQuestion(s);
+  const cleaned = cleanDictionaryQuery(s)
+    .replace(/^["'“‘(]+|["'”’)?।!,;:]+$/g, '')
+    .trim();
+  if (!cleaned) {
+    return { isSingleWordFocus: false, headword: '', isExplicitMeaningPhrase: isExplicit };
+  }
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  if (tokens.length !== 1) {
+    return { isSingleWordFocus: false, headword: '', isExplicitMeaningPhrase: isExplicit };
+  }
+  // Ignore standalone Nepali stop/question particles
+  if (/^(?:के|हो|छ|यो|त्यो|कुन|कहाँ|कसरी|र|वा|तथा|मा|को|का|की|ले|लाई|बाट|k|ke|ho|yo|ra|ma|ko)$/iu.test(tokens[0])) {
+    return { isSingleWordFocus: false, headword: '', isExplicitMeaningPhrase: isExplicit };
+  }
+  return {
+    isSingleWordFocus: true,
+    headword: tokens[0],
+    isExplicitMeaningPhrase: isExplicit,
+  };
 }
 
 function extractHeadwordVariants(word: string): string[] {

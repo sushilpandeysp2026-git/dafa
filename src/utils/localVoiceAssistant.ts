@@ -96,6 +96,7 @@ import {
   BRIHAT_SABDAKOSH_PDF_NAME,
   BRIHAT_SABDAKOSH_PDF_PATH,
   cleanDictionaryQuery,
+  getSingleWordDictionaryFocus,
   isDictionaryMeaningQuestion,
   searchSabdakosh,
 } from './sabdakoshSearch';
@@ -109,31 +110,22 @@ export interface LocalPortalKnowledgeBase {
   activeContext?: Record<string, any>;
 }
 
-const STATUTE_GUARD_RE =
-  /(?:दफा|धारा|उपदफा|नियम|उपनियम|अनुसूची|ऐन|नियमावली|निर्देशिका|कार्यविधि|अध्यादेश|संविधान|मापदण्ड|गठन\s*आदेश|परिपत्र|फोल्डर|संहिता|मुलुकी|जग्गा\s*नापजाँच|मालपोत|भूउपयोग|गुठी|वन\s*ऐन|local\s*govt|folder|section|article|rule|schedule|clause|ordinance|constitution|act|pdf|[०-९0-9])/iu;
-
 function tryBuildSabdakoshVoiceReply(params: {
   transcript: string;
   kb: LocalPortalKnowledgeBase;
   lang: 'ne' | 'en';
   requireExplicitIntent: boolean;
+  preferredLanguage?: 'ne' | 'en' | 'auto';
 }): VoiceActionPayload | null {
-  const { transcript, kb, lang, requireExplicitIntent } = params;
+  const { transcript, kb, lang, requireExplicitIntent, preferredLanguage } = params;
   const entries = kb.sabdakoshEntries;
   if (!Array.isArray(entries) || entries.length === 0) return null;
 
-  const isExplicit = isDictionaryMeaningQuestion(transcript);
-  if (requireExplicitIntent && !isExplicit) return null;
+  const focus = getSingleWordDictionaryFocus(transcript);
+  if (!focus.isSingleWordFocus || !focus.headword) return null;
+  if (requireExplicitIntent && !focus.isExplicitMeaningPhrase) return null;
 
-  // Never hijack explicit statute/section/act/folder/number questions
-  if (STATUTE_GUARD_RE.test(transcript)) return null;
-
-  const cleanedHeadword = cleanDictionaryQuery(transcript);
-  if (!cleanedHeadword) return null;
-  const wordTokens = cleanedHeadword.split(/\s+/).filter(Boolean);
-  if (wordTokens.length === 0 || wordTokens.length > 2) return null;
-
-  const matches = searchSabdakosh(entries, cleanedHeadword);
+  const matches = searchSabdakosh(entries, focus.headword);
   if (matches.length === 0) return null;
 
   const top = matches[0];
@@ -141,8 +133,10 @@ function tryBuildSabdakoshVoiceReply(params: {
   const isStrongMatch =
     top.score >= 850 ||
     top.matchType === 'exact' ||
-    (isExplicit && top.matchType === 'roman_english' && top.score >= 660);
+    (top.matchType === 'roman_english' && top.score >= 660);
   if (!isStrongMatch) return null;
+  // Speak Nepali meanings in Nepali unless the user explicitly forced English mode
+  const useEnglish = preferredLanguage === 'en';
 
   const e = top.entry;
   const isBrihat =
@@ -156,16 +150,16 @@ function tryBuildSabdakoshVoiceReply(params: {
   if (!meaningClean) return null;
 
   const spokenParts: string[] = [];
-  if (lang === 'en') {
+  if (useEnglish) {
     spokenParts.push(`According to ${isBrihat ? 'Nepali Brihat Sabdakosh' : 'Bhumi Sabdakosh'}, "${e.word}" means: ${meaningClean}`);
   } else {
     spokenParts.push(`${isBrihat ? 'नेपाली बृहत् शब्दकोश' : 'भूमि शब्दकोश'} अनुसार “${e.word}” को अर्थ हो: ${meaningClean}`);
   }
   if (e.englishTerm) {
-    spokenParts.push(lang === 'en' ? `English: ${e.englishTerm}.` : `अङ्ग्रेजीमा: ${e.englishTerm}।`);
+    spokenParts.push(useEnglish ? `English: ${e.englishTerm}.` : `अङ्ग्रेजीमा: ${e.englishTerm}।`);
   }
   if (e.referenceLaw && !e.referenceLaw.includes('शब्दकोश')) {
-    spokenParts.push(lang === 'en' ? `Reference: ${e.referenceLaw}.` : `सन्दर्भ: ${e.referenceLaw}।`);
+    spokenParts.push(useEnglish ? `Reference: ${e.referenceLaw}.` : `सन्दर्भ: ${e.referenceLaw}।`);
   }
 
   const extraMatches = matches
@@ -2888,15 +2882,18 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 2.5 Single-word / explicit meaning questions ("kanlaa vaneko k ho", "kanlaa ko artha k ho", "kanlaa sabda ko artha", "कान्ला भनेको के हो")
-  const explicitDictReply = tryBuildSabdakoshVoiceReply({
+  // 2.5 Single-word / explicit single-word meaning questions ALWAYS resolve from Sabdartha FIRST
+  // (e.g. "कान्ला", "kanlaa", "गुठी", "मोही", "kanlaa yo vaneko k ho", "kanlaa yesko artha k ho", "guthi meaning k ho")
+  // Multi-word queries NEVER enter Sabdartha and continue strictly to exact dafa title / scope / summary / AI Brain.
+  const singleWordDictReply = tryBuildSabdakoshVoiceReply({
     transcript,
     kb,
     lang,
-    requireExplicitIntent: true,
+    preferredLanguage: params.preferredLanguage,
+    requireExplicitIntent: false,
   });
-  if (explicitDictReply) {
-    return explicitDictReply;
+  if (singleWordDictReply) {
+    return singleWordDictReply;
   }
 
   const explicitSection = extractExplicitSectionQuery(transcript);
@@ -3068,7 +3065,7 @@ export async function resolveLocalVoiceCommand(params: {
   let queryForScopedSearch = transcript;
   let scopeDecision: SearchScopeDecision = detectSearchScope4Tier({
     transcript,
-    totalPdfCount: kb.documents.length || 84,
+    totalPdfCount: kb.documents.length,
   });
 
   if (folderAlias) {
@@ -3113,7 +3110,7 @@ export async function resolveLocalVoiceCommand(params: {
   // Re-evaluate 4-tier scope taking explicit folder alias into account
   scopeDecision = detectSearchScope4Tier({
     transcript,
-    totalPdfCount: kb.documents.length || 84,
+    totalPdfCount: kb.documents.length,
     lockedFolderFromAlias: lockedFolder
       ? { folderId: lockedFolder.folderId, labelNe: lockedFolder.labelNe }
       : null,
@@ -3183,7 +3180,7 @@ export async function resolveLocalVoiceCommand(params: {
     };
     scopeDecision = detectSearchScope4Tier({
       transcript,
-      totalPdfCount: kb.documents.length || 84,
+      totalPdfCount: kb.documents.length,
       lockedTargetPdfNames: lockedDocs.map(d => d.filename),
     });
     if (multiTargetMatch.residualQuery) {
@@ -3198,7 +3195,7 @@ export async function resolveLocalVoiceCommand(params: {
     if (targetMatch?.confident) {
       scopeDecision = detectSearchScope4Tier({
         transcript,
-        totalPdfCount: kb.documents.length || 84,
+        totalPdfCount: kb.documents.length,
         lockedTargetPdfName: targetMatch.doc.filename,
       });
     }
@@ -5023,18 +5020,7 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // Single-word dictionary fallback ("कान्ला", "kanlaa") when no legal document/section matched
-  if (scopeDecision.tier === 4 || !lockedFolder) {
-    const fallbackDictReply = tryBuildSabdakoshVoiceReply({
-      transcript,
-      kb,
-      lang,
-      requireExplicitIntent: false,
-    });
-    if (fallbackDictReply) {
-      return fallbackDictReply;
-    }
-  }
+  // Multi-word queries intentionally skip Sabdartha fallback per strict single-word dictionary rule.
 
   const notFoundNe =
     scopeDecision.tier === 2 || scopeDecision.tier === 3

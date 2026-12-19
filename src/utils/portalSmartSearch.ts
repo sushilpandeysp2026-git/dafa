@@ -880,16 +880,16 @@ export async function runLocalPortalAiSearch(params: {
   // (a) Lexical + phonetic fallback
   const lexRes = searchLegalRowsWithFallback(scope.scopedRows, translitQ, r => getRec(r));
 
-  // (b) BM25 morphological + intent ranker
+  // (b) BM25 morphological + intent ranker (use translitQ so Romanized queries like "Suchana ko hak" match Devanagari titles!)
   const bm25Idx = getCachedNepaliBm25Index(scope.scopedRows, activeDafaMap, scope.scopedPdfSummaries);
-  const bm25Hits = scoreNepaliBm25Query(bm25Idx, effectiveQ, {
+  const bm25Hits = scoreNepaliBm25Query(bm25Idx, translitQ, {
     topK: 30,
     intentAnalysis: intentMeta,
   });
 
   // (c) Semantic AI hybrid brain (MiniLM-L12-v2 + Fuse, reusing precomputed BM25 hits)
   const hybridRes = await querySemanticBrainHybrid(
-    effectiveQ,
+    translitQ,
     scope.scopedRows,
     activeDafaMap,
     params.presetScope?.type === 'pdf' ? 12 : 16,
@@ -936,11 +936,58 @@ export async function runLocalPortalAiSearch(params: {
     }
   }
 
-  // Updafa-title aware bonus for rows already in cachedDafaMap + self-learning rule delta
+  // Updafa-title aware bonus + Exact Section-Title dominance + self-learning rule delta
+  const stripCaseEnd = (w: string) =>
+    w.length > 3 ? w.replace(/(?:को|का|की|मा|ले|लाई|बाट)$/u, '') : w;
+  const queryTitleTokens = normalizeSearchText(translitQ)
+    .split(/\s+/)
+    .map(stripCaseEnd)
+    .filter(
+      t =>
+        t.length >= 2 &&
+        !/^(?:को|का|की|मा|ले|लाई|बाट|र|वा|तथा|के|हो|छ|छन्|भनेको|अर्थ|कुन|कहाँ|कसरी|कति)$/u.test(t)
+    );
+  const foldedQueryTitleTokens = queryTitleTokens.map(t => foldNepaliPhonetic(t)).filter(Boolean);
   const subjectFolded = analyzedIntent.subjectTokens.map(t => foldNepaliPhonetic(t)).filter(Boolean);
   for (const [row, sc] of rowScoreMap.entries()) {
     const rec = getRec(row);
     let bonus = 0;
+
+    // Exact / compact section-title dominance so exact headings always top longer or partial matches
+    if (foldedQueryTitleTokens.length > 0) {
+      const cleanSecTitle = (
+        isAnusuchiRow(row) ? row.anusuchi_title || row.title_name || '' : row.title_name || ''
+      )
+        .replace(/^\s*(?:अनुसूची|दफा|धारा|नियम)?\s*[-–—:.]?\s*[०-९0-9]+\s*(?:\([क-ह०-९0-9]+\)|[क-ह])?\s*[-–—:.]?\s*/u, '')
+        .trim();
+      const titleTokensFolded = normalizeSearchText(cleanSecTitle)
+        .split(/\s+/)
+        .map(w => foldNepaliPhonetic(stripCaseEnd(w)))
+        .filter(Boolean);
+      const compactTitleFold = titleTokensFolded.join('');
+      const compactQueryFold = foldedQueryTitleTokens.join('');
+      if (titleTokensFolded.length > 0) {
+        const allMatchInTitle = foldedQueryTitleTokens.every(qt =>
+          titleTokensFolded.some(tt => tt === qt)
+        );
+        if (allMatchInTitle) {
+          const isExactHeading =
+            compactTitleFold === compactQueryFold ||
+            titleTokensFolded.length === foldedQueryTitleTokens.length;
+          bonus += isExactHeading
+            ? 560
+            : titleTokensFolded.length <= foldedQueryTitleTokens.length + 1
+            ? 360
+            : 200;
+        } else if (compactQueryFold.length >= 4 && compactTitleFold === compactQueryFold) {
+          // Compound exact heading match (e.g. "राज गुठी" == "राजगुठी")
+          bonus += 520;
+        } else if (compactQueryFold.length >= 5 && compactTitleFold.includes(compactQueryFold)) {
+          bonus += titleTokensFolded.length <= foldedQueryTitleTokens.length + 2 ? 260 : 140;
+        }
+      }
+    }
+
     if (rec?.updafaItems && rec.updafaItems.length > 0 && subjectFolded.length > 0) {
       const upTitles = foldNepaliPhonetic(
         rec.updafaItems.map(u => `${u.title || ''} ${u.summaryNepali || ''}`).join(' ')
