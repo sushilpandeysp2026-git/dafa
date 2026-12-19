@@ -48,7 +48,16 @@ const PDFJS_RESOURCE_OPTS = {
   standardFontDataUrl: '/pdfjs/standard_fonts/',
   wasmUrl: '/pdfjs/wasm/',
   useSystemFonts: true,
+  isEvalSupported: false,
+  enableXfa: false,
 } as const;
+
+const MAX_PAGE_TEXT_CACHE = 12;
+
+function getAdaptiveMaxImageSize(): number {
+  if (typeof window === 'undefined') return 16 * 1024 * 1024;
+  return window.innerWidth >= 768 ? 36 * 1024 * 1024 : 16 * 1024 * 1024;
+}
 
 // Global coordinator: ensures strictly 1 PDF document is loaded in browser RAM at any time
 let currentActiveOwner: symbol | null = null;
@@ -766,6 +775,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           destroyPendingTask();
           loadingTask = pdfjsLib.getDocument({
             data: new Uint8Array(buf),
+            maxImageSize: getAdaptiveMaxImageSize(),
             ...PDFJS_RESOURCE_OPTS,
           });
           const doc = await loadingTask.promise;
@@ -805,6 +815,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         rangeChunkSize: adaptiveChunkSize, // 128 KB mobile / 256 KB PC -> fast initial page render on 4G
         disableAutoFetch: true, // Stream only requested page ranges instead of downloading entire multi-MB PDFs eagerly
         disableStream: false,
+        maxImageSize: getAdaptiveMaxImageSize(),
         ...PDFJS_RESOURCE_OPTS,
       });
 
@@ -1021,7 +1032,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           const putTextCache = (pgNum: number, val: { rawItems: any[]; styles: Record<string, any> }) => {
             pageTextCacheRef.current.delete(pgNum);
             pageTextCacheRef.current.set(pgNum, val);
-            while (pageTextCacheRef.current.size > 12) {
+            while (pageTextCacheRef.current.size > MAX_PAGE_TEXT_CACHE) {
               const oldestPg = pageTextCacheRef.current.keys().next().value;
               if (oldestPg === undefined) break;
               pageTextCacheRef.current.delete(oldestPg);
@@ -1412,7 +1423,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
       pdfPage.cleanup();
 
-      // Idle adjacent-page pre-warm (page + 1, page - 1) so next/prev page turns feel instant on mobile & PC
+      // Idle adjacent-page pre-warm (page + 1, page - 1) with strict LRU cap so 200+ PDF browsing stays fast and leak-free
       if (mySeq === renderSeqRef.current && pdfDocRef.current === doc) {
         if (prewarmTimerRef.current !== null) {
           window.clearTimeout(prewarmTimerRef.current);
@@ -1420,29 +1431,46 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         prewarmTimerRef.current = window.setTimeout(() => {
           prewarmTimerRef.current = null;
           if (pdfDocRef.current !== doc) return;
-          const isNarrowViewport =
-            typeof window !== 'undefined' && window.innerWidth < 768;
-          const candidates = isNarrowViewport ? [safePage + 1] : [safePage + 1, safePage - 1];
-          const neighbors = candidates.filter(
-            p => p >= 1 && p <= (doc.numPages || 1)
-          );
-          for (const np of neighbors) {
-            if (pageTextCacheRef.current.has(np)) continue;
-            void doc
-              .getPage(np)
-              .then(async adjPage => {
-                try {
-                  if (pdfDocRef.current !== doc) return;
-                  const tc = await adjPage.getTextContent();
-                  pageTextCacheRef.current.set(np, {
-                    rawItems: tc.items as any[],
-                    styles: (tc.styles || {}) as Record<string, any>,
-                  });
-                } finally {
-                  adjPage.cleanup();
-                }
-              })
-              .catch(() => undefined);
+          const runPrewarm = () => {
+            if (pdfDocRef.current !== doc) return;
+            const isNarrowViewport =
+              typeof window !== 'undefined' && window.innerWidth < 768;
+            const candidates = isNarrowViewport ? [safePage + 1] : [safePage + 1, safePage - 1];
+            const neighbors = candidates.filter(
+              p => p >= 1 && p <= (doc.numPages || 1)
+            );
+            for (const np of neighbors) {
+              if (pageTextCacheRef.current.has(np)) continue;
+              void doc
+                .getPage(np)
+                .then(async adjPage => {
+                  try {
+                    if (pdfDocRef.current !== doc) return;
+                    const tc = await adjPage.getTextContent();
+                    pageTextCacheRef.current.delete(np);
+                    pageTextCacheRef.current.set(np, {
+                      rawItems: tc.items as any[],
+                      styles: (tc.styles || {}) as Record<string, any>,
+                    });
+                    while (pageTextCacheRef.current.size > MAX_PAGE_TEXT_CACHE) {
+                      const oldestPg = pageTextCacheRef.current.keys().next().value;
+                      if (oldestPg === undefined) break;
+                      pageTextCacheRef.current.delete(oldestPg);
+                    }
+                  } finally {
+                    adjPage.cleanup();
+                  }
+                })
+                .catch(() => undefined);
+            }
+          };
+          const win = window as typeof window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+          };
+          if (typeof win.requestIdleCallback === 'function') {
+            win.requestIdleCallback(runPrewarm, { timeout: 1200 });
+          } else {
+            runPrewarm();
           }
         }, 450);
       }

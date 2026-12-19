@@ -3531,6 +3531,7 @@ export default function App() {
         documents={documents}
         cachedDafaMap={cachedDafaMap}
         cachedPdfSummaries={cachedPdfSummaries}
+        sabdakoshEntries={sabdakoshEntries}
         onExecuteVoiceAction={handleExecuteVoiceAction}
         getActiveContext={getVoiceActiveContext}
       />

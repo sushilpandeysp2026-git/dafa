@@ -20,7 +20,7 @@ import {
   KeyRound,
   X,
 } from 'lucide-react';
-import { marked } from 'marked';
+import { renderSafeLegalMarkdown } from '../utils/safeHtml';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord } from '../types';
 import {
   buildCanonicalDafaLookupIndex,
@@ -152,11 +152,7 @@ function getRowNumericCode(row: LegalRow): string {
 }
 
 function renderSafeMarkdownHtml(markdownText: string): string {
-  const escaped = String(markdownText || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  return marked.parse(escaped, { async: false, breaks: true, gfm: true }) as string;
+  return renderSafeLegalMarkdown(markdownText, { openLinksInNewTab: true });
 }
 
 export const CompareView: React.FC<CompareViewProps> = ({

@@ -22,6 +22,7 @@ import { triggerTapHaptic } from '../utils/hapticFeedback';
 import type {
   DocumentSummary,
   LegalRow,
+  SabdakoshEntry,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
 } from '../types';
@@ -124,6 +125,7 @@ interface FloatingAiAssistantWidgetProps {
   documents?: DocumentSummary[];
   cachedDafaMap?: Map<string, StoredDafaSummaryRecord>;
   cachedPdfSummaries?: StoredPdfSummaryRecord[];
+  sabdakoshEntries?: SabdakoshEntry[];
   onExecuteVoiceAction?: (payload: VoiceActionPayload) => void;
   getActiveContext?: (transcript?: string) => Record<string, any>;
 }
@@ -191,6 +193,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   documents = [],
   cachedDafaMap,
   cachedPdfSummaries = [],
+  sabdakoshEntries = [],
   onExecuteVoiceAction,
   getActiveContext,
 }) => {
@@ -812,6 +815,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             documents: effectiveVoiceDocuments,
             cachedDafaMap: cachedDafaMap || new Map(),
             cachedPdfSummaries,
+            sabdakoshEntries,
             activeContext: ctx,
           },
         });

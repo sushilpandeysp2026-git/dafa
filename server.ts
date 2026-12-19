@@ -420,6 +420,20 @@ app.get('/api/gemini/pool-status', (_req, res) => {
 
 app.get('/api/gemini/verify-keys', async (req, res) => {
   try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+      res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
+    const caller = await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null);
+    if (!caller?.uid) {
+      res.status(401).json({ success: false, error: 'Invalid or expired authentication token' });
+      return;
+    }
+    if (!caller.isAdminOrOwner) {
+      res.status(403).json({ success: false, error: 'Admin or Owner permission required' });
+      return;
+    }
     const rawModel = String(req.query.model || '').trim();
     const model = rawModel === 'gemini-3.1-flash-lite' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
     const results = await verifyAllGeminiKeys(model);

@@ -30,7 +30,7 @@ import {
   Loader2,
   Smartphone,
 } from 'lucide-react';
-import { marked } from 'marked';
+import { isSafeExternalHttpUrl, renderSafeLegalMarkdown } from '../utils/safeHtml';
 import type {
   ChatTaskMode,
   DocumentSummary,
@@ -157,12 +157,7 @@ const SEARCH_PRESET_QUERIES = [
 ];
 
 function renderSafeMarkdownHtml(markdownText: string): string {
-  const escaped = String(markdownText || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  const html = marked.parse(escaped, { async: false, breaks: true, gfm: true }) as string;
-  return html.replace(/<a\s+href=/gi, '<a target="_blank" rel="noopener noreferrer" href=');
+  return renderSafeLegalMarkdown(markdownText, { openLinksInNewTab: true });
 }
 
 export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
@@ -1330,7 +1325,9 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                                 <span>Google Search बाट प्रमाणित स्रोतहरू:</span>
                               </div>
                               <div className="flex flex-wrap gap-1.5">
-                                {msg.groundingSources.map((src, idx) => (
+                                {msg.groundingSources
+                                  .filter(src => isSafeExternalHttpUrl(src.uri))
+                                  .map((src, idx) => (
                                   <a
                                     key={`${src.uri}_${idx}`}
                                     href={src.uri}
@@ -1691,7 +1688,9 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                       <span>प्रमाणित वेब स्रोत लिङ्कहरू ({searchResult.groundingSources.length})</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {searchResult.groundingSources.map((src, idx) => (
+                      {searchResult.groundingSources
+                        .filter(src => isSafeExternalHttpUrl(src.uri))
+                        .map((src, idx) => (
                         <a
                           key={`${src.uri}_${idx}`}
                           href={src.uri}

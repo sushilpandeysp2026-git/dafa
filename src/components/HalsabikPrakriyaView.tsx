@@ -184,13 +184,13 @@ export const HalsabikPrakriyaView: React.FC<HalsabikPrakriyaViewProps> = ({
   const [savikWard, setSavikWard] = useState<string>('३');
   const [savikSheet, setSavikSheet] = useState<string>('१०२-०९८२-०४');
   const [savikKitta, setSavikKitta] = useState<string>('१४५');
-  const [savikArea, setSavikArea] = useState<string>('०-८-२-० (२७०.३३ व.मि.)');
+  const [savikArea, setSavikArea] = useState<string>('०-८-२-० (२७०.२७ व.मि.)');
   const [savikKisim, setSavikKisim] = useState<string>('रैकर (खेत / आवाद)');
   const [halPalika, setHalPalika] = useState<string>('नागार्जुन नगरपालिका');
   const [halWard, setHalWard] = useState<string>('४');
   const [halSheet, setHalSheet] = useState<string>('१०२-०९८२-१५');
   const [halKitta, setHalKitta] = useState<string>('२३८');
-  const [halArea, setHalArea] = useState<string>('०-८-३-२ (२७६.२९ व.मि.)');
+  const [halArea, setHalArea] = useState<string>('०-८-३-२ (२८२.१९ व.मि.)');
   const [halRemark, setHalRemark] = useState<string>('रोक्का नरहेको / बाटो साँध दुरुस्त');
   const [appDate, setAppDate] = useState<string>('२०८३-०७-१५');
   const [appCopied, setAppCopied] = useState<boolean>(false);
@@ -207,8 +207,8 @@ export const HalsabikPrakriyaView: React.FC<HalsabikPrakriyaViewProps> = ({
   const [halA, setHalA] = useState('8');
   const [halP, setHalP] = useState('3');
   const [halD, setHalD] = useState('2');
-  const [savikSqmInput, setSavikSqmInput] = useState('270.33');
-  const [halSqmInput, setHalSqmInput] = useState('276.29');
+  const [savikSqmInput, setSavikSqmInput] = useState('270.27');
+  const [halSqmInput, setHalSqmInput] = useState('282.19');
 
   // Laws Filter State
   const [lawCategoryFilter, setLawCategoryFilter] = useState<

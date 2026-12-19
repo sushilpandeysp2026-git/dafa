@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { marked } from 'marked';
+import { renderSafeLegalMarkdown } from '../utils/safeHtml';
 import {
   BookOpen,
   FileText,
@@ -273,39 +273,12 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
     }
   };
 
-  // Convert markdown to HTML with interactive custom click handlers
+  // Convert markdown to XSS-safe HTML with interactive custom click handlers
   const parsedHtml = useMemo(() => {
-    marked.setOptions({
-      gfm: true,
-      breaks: true,
+    return renderSafeLegalMarkdown(currentMarkdown, {
+      allowInternalAnchors: true,
+      allowSyncLinks: true,
     });
-
-    let raw = marked.parse(currentMarkdown) as string;
-
-    // Transform sync://<page>?q=<hint> URLs into interactive click attributes (safely decoding any percent-encoded numerals)
-    raw = raw.replace(/href="sync:\/\/([^"]+)"/g, (_, targetStr: string) => {
-      const [rawPagePart, queryPart] = targetStr.split('?');
-      let decodedPage = rawPagePart || '1';
-      try {
-        decodedPage = decodeURIComponent(decodedPage);
-      } catch {
-        // fallback to raw
-      }
-      const normalizedPage = String(devaToNum(decodedPage));
-      let hint = '';
-      if (queryPart) {
-        try {
-          const params = new URLSearchParams(queryPart);
-          hint = params.get('q') || '';
-        } catch {
-          hint = '';
-        }
-      }
-      const escapedHint = hint.replace(/"/g, '&quot;');
-      return `href="#sync-page" data-sync-page="${normalizedPage}" data-sync-query="${escapedHint}" class="sync-page-btn"`;
-    });
-
-    return raw;
   }, [currentMarkdown]);
 
   // Attach click listener for dynamically rendered sync-page-btn and मुख्य प्रावधानहरू/अनुसूचीहरू links

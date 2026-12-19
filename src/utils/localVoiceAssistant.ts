@@ -1,6 +1,7 @@
 import type {
   DocumentSummary,
   LegalRow,
+  SabdakoshEntry,
   StoredDafaSummaryRecord,
   StoredPdfSummaryRecord,
 } from '../types';
@@ -91,12 +92,123 @@ import {
   type SearchScopeDecision,
 } from './nepaliPhoneticMatch';
 
+import {
+  BRIHAT_SABDAKOSH_PDF_NAME,
+  BRIHAT_SABDAKOSH_PDF_PATH,
+  cleanDictionaryQuery,
+  isDictionaryMeaningQuestion,
+  searchSabdakosh,
+} from './sabdakoshSearch';
+
 export interface LocalPortalKnowledgeBase {
   allRows: LegalRow[];
   documents: DocumentSummary[];
   cachedDafaMap: Map<string, StoredDafaSummaryRecord>;
   cachedPdfSummaries: StoredPdfSummaryRecord[];
+  sabdakoshEntries?: SabdakoshEntry[];
   activeContext?: Record<string, any>;
+}
+
+const STATUTE_GUARD_RE =
+  /(?:दफा|धारा|उपदफा|नियम|उपनियम|अनुसूची|ऐन|नियमावली|निर्देशिका|कार्यविधि|अध्यादेश|संविधान|मापदण्ड|गठन\s*आदेश|परिपत्र|फोल्डर|संहिता|मुलुकी|जग्गा\s*नापजाँच|मालपोत|भूउपयोग|गुठी|वन\s*ऐन|local\s*govt|folder|section|article|rule|schedule|clause|ordinance|constitution|act|pdf|[०-९0-9])/iu;
+
+function tryBuildSabdakoshVoiceReply(params: {
+  transcript: string;
+  kb: LocalPortalKnowledgeBase;
+  lang: 'ne' | 'en';
+  requireExplicitIntent: boolean;
+}): VoiceActionPayload | null {
+  const { transcript, kb, lang, requireExplicitIntent } = params;
+  const entries = kb.sabdakoshEntries;
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+
+  const isExplicit = isDictionaryMeaningQuestion(transcript);
+  if (requireExplicitIntent && !isExplicit) return null;
+
+  // Never hijack explicit statute/section/act/folder/number questions
+  if (STATUTE_GUARD_RE.test(transcript)) return null;
+
+  const cleanedHeadword = cleanDictionaryQuery(transcript);
+  if (!cleanedHeadword) return null;
+  const wordTokens = cleanedHeadword.split(/\s+/).filter(Boolean);
+  if (wordTokens.length === 0 || wordTokens.length > 2) return null;
+
+  const matches = searchSabdakosh(entries, cleanedHeadword);
+  if (matches.length === 0) return null;
+
+  const top = matches[0];
+  // Require strong headword/exact/romanized match so noisy meaning substrings never hijack voice commands
+  const isStrongMatch =
+    top.score >= 850 ||
+    top.matchType === 'exact' ||
+    (isExplicit && top.matchType === 'roman_english' && top.score >= 660);
+  if (!isStrongMatch) return null;
+
+  const e = top.entry;
+  const isBrihat =
+    (e.category || '').includes('बृहत्') ||
+    (e.referenceLaw || '').includes('बृहत्') ||
+    (e.referenceLaw || '').includes('प्रज्ञा');
+  const sourceLabel = isBrihat
+    ? 'नेपाली बृहत् शब्दकोश (दसौँ संस्करण २०७५)'
+    : 'भूमि शब्दकोश (तेस्रो संशोधन २०७७)';
+  const meaningClean = (e.meaningNepali || '').trim();
+  if (!meaningClean) return null;
+
+  const spokenParts: string[] = [];
+  if (lang === 'en') {
+    spokenParts.push(`According to ${isBrihat ? 'Nepali Brihat Sabdakosh' : 'Bhumi Sabdakosh'}, "${e.word}" means: ${meaningClean}`);
+  } else {
+    spokenParts.push(`${isBrihat ? 'नेपाली बृहत् शब्दकोश' : 'भूमि शब्दकोश'} अनुसार “${e.word}” को अर्थ हो: ${meaningClean}`);
+  }
+  if (e.englishTerm) {
+    spokenParts.push(lang === 'en' ? `English: ${e.englishTerm}.` : `अङ्ग्रेजीमा: ${e.englishTerm}।`);
+  }
+  if (e.referenceLaw && !e.referenceLaw.includes('शब्दकोश')) {
+    spokenParts.push(lang === 'en' ? `Reference: ${e.referenceLaw}.` : `सन्दर्भ: ${e.referenceLaw}।`);
+  }
+
+  const extraMatches = matches
+    .slice(1, 3)
+    .filter(m => m.score >= 700 && m.entry.word !== e.word)
+    .map(m => `• **${m.entry.word}**${m.entry.englishTerm ? ` (${m.entry.englishTerm})` : ''}: ${m.entry.meaningNepali}`)
+    .join('\n');
+
+  const displayLines = [
+    `📖 **${e.word}**${e.romanized ? ` *(${e.romanized})*` : ''}${e.englishTerm ? ` — ${e.englishTerm}` : ''}`,
+    `**स्रोत:** ${sourceLabel}`,
+    `**अर्थ:** ${meaningClean}`,
+  ];
+  if (e.referenceLaw) {
+    displayLines.push(`**सन्दर्भ:** ${e.referenceLaw}`);
+  }
+  if (extraMatches) {
+    displayLines.push(`\n**सम्बन्धित शब्दार्थहरू:**\n${extraMatches}`);
+  }
+
+  const matchingDoc = isBrihat
+    ? kb.documents.find(
+        d => d.path === BRIHAT_SABDAKOSH_PDF_PATH || d.filename.includes('बृहत् शब्दकोश')
+      )
+    : kb.documents.find(d => d.filename.includes('भूमि शब्दकोश'));
+
+  return {
+    action: 'ask_question',
+    params: {
+      question: transcript,
+      pdfPath: e.pdfPath || matchingDoc?.path || (isBrihat ? BRIHAT_SABDAKOSH_PDF_PATH : undefined),
+      page: e.page || undefined,
+      sectionQuery: e.word,
+      language: lang,
+    },
+    searchScopeTier: 4,
+    searchScopeLabel: `📖 शब्दार्थ · ${isBrihat ? 'नेपाली बृहत् शब्दकोश' : 'भूमि शब्दकोश'}`,
+    matchedPdfPath: e.pdfPath || matchingDoc?.path,
+    matchedPdfName: e.pdfName || matchingDoc?.filename || (isBrihat ? BRIHAT_SABDAKOSH_PDF_NAME : undefined),
+    matchedPage: e.page || undefined,
+    spokenReply: cleanSpokenNepali(spokenParts.join(' ')),
+    displayText: displayLines.join('\n'),
+  };
 }
 
 interface FolderAliasSpec {
@@ -2776,6 +2888,17 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
+  // 2.5 Single-word / explicit meaning questions ("kanlaa vaneko k ho", "kanlaa ko artha k ho", "kanlaa sabda ko artha", "कान्ला भनेको के हो")
+  const explicitDictReply = tryBuildSabdakoshVoiceReply({
+    transcript,
+    kb,
+    lang,
+    requireExplicitIntent: true,
+  });
+  if (explicitDictReply) {
+    return explicitDictReply;
+  }
+
   const explicitSection = extractExplicitSectionQuery(transcript);
   const explicitPage = extractRequestedPage(transcript);
 
@@ -4898,6 +5021,19 @@ export async function resolveLocalVoiceCommand(params: {
       spokenReply: msg,
       displayText: msg,
     };
+  }
+
+  // Single-word dictionary fallback ("कान्ला", "kanlaa") when no legal document/section matched
+  if (scopeDecision.tier === 4 || !lockedFolder) {
+    const fallbackDictReply = tryBuildSabdakoshVoiceReply({
+      transcript,
+      kb,
+      lang,
+      requireExplicitIntent: false,
+    });
+    if (fallbackDictReply) {
+      return fallbackDictReply;
+    }
   }
 
   const notFoundNe =
