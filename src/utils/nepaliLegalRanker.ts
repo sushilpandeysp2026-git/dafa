@@ -458,6 +458,7 @@ const COMPOUND_LEGAL_BIGRAMS: Array<[RegExp, string]> = [
   [/अंश\s+बण्डा/gu, 'अंश बण्डा अंशबण्डा'],
   [/भूमि\s+हीन/gu, 'भूमि हीन भूमिहीन'],
   [/राज\s+गुठी/gu, 'राज गुठी राजगुठी'],
+  [/हक\s*नामसारी/gu, 'हक नामसारी हकनामसारी'],
 ];
 
 /**
@@ -479,7 +480,8 @@ export function tokenizeAndStemNepaliText(
     rawText.includes('दाखिल') ||
     rawText.includes('अंश') ||
     rawText.includes('भूमि') ||
-    rawText.includes('राज')
+    rawText.includes('राज') ||
+    rawText.includes('हक')
   ) {
     for (const [rx, repl] of COMPOUND_LEGAL_BIGRAMS) {
       expandedCompounds = expandedCompounds.replace(rx, repl);
@@ -1013,8 +1015,9 @@ export function scoreNepaliBm25Query(
         }
       }
       // Universal full-query exact/compact cleaned section-title boost (excludes PDF filename!)
+      const wantsScheduleInQ = /अनुसूची|anusuchi|schedule/i.test(query);
       const uniqueBaseTerms = termList.filter(([, meta]) => !meta.isSynonym).map(([tok]) => tok);
-      if (uniqueBaseTerms.length > 0 && matchedDirect === uniqueBaseTerms.length) {
+      if (uniqueBaseTerms.length > 0 && matchedDirect === uniqueBaseTerms.length && (!doc.isAnusuchi || wantsScheduleInQ)) {
         const rawSecHeading = String(
           doc.isAnusuchi
             ? doc.row.anusuchi_title || doc.row.title_name || ''
@@ -1042,7 +1045,7 @@ export function scoreNepaliBm25Query(
     // Prefer primary folders (1–9, 13) over compendium duplicates (10/11/12) and Sections over Appendices
     if (!doc.isLinking) normScore += 0.04;
     if (doc.isAnusuchi && !/अनुसूची|anusuchi|schedule/i.test(query)) {
-      normScore -= 0.1;
+      normScore -= 0.22;
     }
     if (matchedDirect === 0 && synonymTerms.length > 0 && matchedDistinct >= 2) {
       normScore += 0.06;

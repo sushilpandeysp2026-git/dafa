@@ -3055,7 +3055,7 @@ export async function resolveLocalVoiceCommand(params: {
     };
   }
 
-  // 5. 4-Tier Phonetic Scope Lock (Single PDF / Single Folder / Multi-Folder Union / All 84 PDFs)
+  // 5. 4-Tier Phonetic Scope Lock (Single PDF / Single Folder / Multi-Folder Union / All Portal PDFs)
   const wantsOpenVerb = /(खोल|खोल्नु|देखाऊ|जाऊ|open|show|go to|switch)/i.test(transcript);
   const folderAlias = matchFolderFromTranscript(transcript);
   const asksPublicationDate = isPublicationDateQuestion(transcript);

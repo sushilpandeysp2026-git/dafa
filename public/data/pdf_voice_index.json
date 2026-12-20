@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-12T18:11:53.359Z",
+  "updatedAt": "2026-12-20T03:59:30.907Z",
   "totalFolders": 10,
-  "totalPdfs": 95,
+  "totalPdfs": 87,
   "folders": [
     {
       "folderId": "१.",
@@ -2273,55 +2273,6 @@
           ]
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३/संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "filename": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "cleanTitle": "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३",
-          "isPrimaryFolder": true,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७३",
-          "amendmentNote": "",
-          "coreTokens": [
-            "जग्गा",
-            "नापजाँच",
-            "नक्सा",
-            "श्रेस्ता",
-            "अद्यावधिक"
-          ],
-          "romanTokens": [
-            "jaga",
-            "jga",
-            "napajanch",
-            "napjanch",
-            "tata",
-            "ta",
-            "naksa",
-            "nksa",
-            "sresta",
-            "adyabadik",
-            "adyabdik",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "जग्गा नापजाँच नक्सा निर्देशिका",
-            "jga napjanch nksa nirdeshika",
-            "jga nirdeshika",
-            "jga nideshika",
-            "jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
-          ]
-        },
-        {
           "path": "pdfs/५. निर्देशिका/५.३.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
           "filename": "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
           "cleanTitle": "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
@@ -3201,55 +3152,6 @@
             "dbndbat bumi lgt nirdeshika",
             "dbndbat nirdeshika",
             "dbndbat nideshika"
-          ]
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३/संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "filename": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "cleanTitle": "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३",
-          "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७३",
-          "amendmentNote": "",
-          "coreTokens": [
-            "जग्गा",
-            "नापजाँच",
-            "नक्सा",
-            "श्रेस्ता",
-            "अद्यावधिक"
-          ],
-          "romanTokens": [
-            "jaga",
-            "jga",
-            "napajanch",
-            "napjanch",
-            "tata",
-            "ta",
-            "naksa",
-            "nksa",
-            "sresta",
-            "adyabadik",
-            "adyabdik",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "जग्गा नापजाँच नक्सा निर्देशिका",
-            "jga napjanch nksa nirdeshika",
-            "jga nirdeshika",
-            "jga nideshika",
-            "jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
           ]
         },
         {
@@ -4910,60 +4812,6 @@
             "dbndbat bumi lgt nirdeshika",
             "dbndbat nirdeshika",
             "dbndbat nideshika"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.२. संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "filename": "१२.१०.२. संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "cleanTitle": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७३",
-          "amendmentNote": "",
-          "coreTokens": [
-            "जग्गा",
-            "नापजाँच",
-            "नक्सा",
-            "श्रेस्ता",
-            "अद्यावधिक"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "6",
-            "jaga",
-            "jga",
-            "napajanch",
-            "napjanch",
-            "tata",
-            "ta",
-            "naksa",
-            "nksa",
-            "sresta",
-            "adyabadik",
-            "adyabdik",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "संगालो-6 - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "संगालो 6 जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "जग्गा नापजाँच नक्सा निर्देशिका",
-            "jga napjanch nksa nirdeshika",
-            "jga nirdeshika",
-            "jga nideshika",
-            "sngalo 6 jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "संगालो 6 जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
           ]
         },
         {
