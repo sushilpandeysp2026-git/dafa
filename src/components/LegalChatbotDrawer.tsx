@@ -44,12 +44,15 @@ import { safeFetchJson } from '../utils/safeFetchJson';
 import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import {
   diagnoseMicBlockReason,
+  getPreferredCleanBrowserLaunchTarget,
   hasGrantedMicPermission,
   isEmbeddedBlockedIframeSync,
   isMicBlockedOrDeniedSync,
+  isMicrophonePolicyBlockedSync,
   markMicPermissionDenied,
   markMicPermissionGranted,
   openStandaloneBrowserForMicSync,
+  shouldLaunchCleanBrowserSync,
   subscribeMicPermissionState,
   triggerInstantMicPermissionPrompt,
   type MicBlockReason,
@@ -212,6 +215,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   const [chatMicPromptReason, setChatMicPromptReason] = useState<
     Exclude<MicBlockReason, 'granted'> | null
   >(null);
+  const [chatMicPromptNoPopup, setChatMicPromptNoPopup] = useState<boolean>(false);
+  const [chatMicPromptAutoOpened, setChatMicPromptAutoOpened] = useState<boolean>(false);
   const [chatMicPromptRequesting, setChatMicPromptRequesting] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string>('');
 
@@ -719,10 +724,18 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       onError: errMsg => {
         speechSessionRef.current = null;
         setIsMicRecording(false);
-        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed/i.test(errMsg)) {
+        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed|permission-denied/i.test(errMsg)) {
           markMicPermissionDenied();
-          void diagnoseMicBlockReason().then(reason => {
-            setChatMicPromptReason(reason === 'granted' ? 'prompt' : reason);
+          setIsChatMicPermissionError(true);
+          void diagnoseMicBlockReason({ isSpeechError: true, noPopupShown: true }).then(reason => {
+            setChatMicBlockedPermanent(
+              reason === 'browser_denied' ||
+                reason === 'iframe_blocked' ||
+                reason === 'inapp_webview'
+            );
+            setChatMicPromptNoPopup(true);
+            setChatMicPromptAutoOpened(false);
+            setChatMicPromptReason(reason === 'granted' ? 'browser_denied' : reason);
           });
           return;
         }
@@ -754,15 +767,21 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       // ignore
     }
 
-    if (permState !== 'denied' && errName !== 'NotAllowedError' && errName !== 'PermissionDeniedError' && isBrowserSpeechRecognitionSupported()) {
+    if (permState !== 'denied' && errName !== 'NotAllowedError' && errName !== 'PermissionDeniedError' && errName !== 'SecurityError' && isBrowserSpeechRecognitionSupported()) {
       setIsChatMicPermissionError(false);
       setChatMicBlockedPermanent(false);
       startChatZeroKeyRecognition();
       return;
     }
 
-    const reason = await diagnoseMicBlockReason();
-    setChatMicPromptReason(reason === 'granted' ? 'prompt' : reason);
+    const reason = await diagnoseMicBlockReason({ errName, noPopupShown: true });
+    setIsChatMicPermissionError(true);
+    setChatMicBlockedPermanent(
+      reason === 'browser_denied' || reason === 'iframe_blocked' || reason === 'inapp_webview'
+    );
+    setChatMicPromptNoPopup(true);
+    setChatMicPromptAutoOpened(false);
+    setChatMicPromptReason(reason === 'granted' ? 'browser_denied' : reason);
   };
 
   const handleToggleMicInput = async () => {
@@ -784,16 +803,26 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
 
     if (isMicTranscribing || chatLoading) return;
 
-    // If an enclosing iframe blocks microphone via Permissions-Policy, open standalone browser tab synchronously
-    if (isEmbeddedBlockedIframeSync()) {
-      openStandaloneBrowserForMicSync();
+    // If an enclosing iframe, Permissions-Policy, or in-app WebView blocks the mic popup,
+    // immediately open a clean standalone browser tab synchronously inside this user tap
+    // while keeping the chat/voice command input fully usable.
+    if (shouldLaunchCleanBrowserSync()) {
+      const launched = openStandaloneBrowserForMicSync();
+      const blockedReason: Exclude<MicBlockReason, 'granted'> =
+        isEmbeddedBlockedIframeSync() || isMicrophonePolicyBlockedSync()
+          ? 'iframe_blocked'
+          : 'inapp_webview';
+      setIsChatMicPermissionError(true);
       setChatMicBlockedPermanent(true);
-      setChatMicPromptReason('iframe_blocked');
+      setChatMicPromptNoPopup(true);
+      setChatMicPromptAutoOpened(launched);
+      setChatMicPromptReason(blockedReason);
       return;
     }
 
     // Hardcoded: fire getUserMedia({ audio: true }) synchronously as the very first action
     // inside the mic button click handler (0ms delay, before any await, audio unlock, or setState).
+    const tapStartedAt = Date.now();
     const permissionPromise = triggerInstantMicPermissionPrompt();
 
     unlockVoiceAudioPlayback();
@@ -802,6 +831,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
     setIsChatMicPermissionError(false);
     setChatMicBlockedPermanent(false);
     setChatMicPromptReason(null);
+    setChatMicPromptNoPopup(false);
+    setChatMicPromptAutoOpened(false);
     setChatNotice('');
     setChatError('');
 
@@ -811,12 +842,23 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       markMicPermissionGranted();
     } catch (err: any) {
       const errName = String(err?.name || '');
-      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      const noPopupShown = Date.now() - tapStartedAt < 350;
+      if (
+        errName === 'NotAllowedError' ||
+        errName === 'PermissionDeniedError' ||
+        errName === 'SecurityError'
+      ) {
         markMicPermissionDenied();
         setIsChatMicPermissionError(true);
-        const reason = await diagnoseMicBlockReason();
-        setChatMicBlockedPermanent(reason === 'browser_denied' || reason === 'iframe_blocked');
-        setChatMicPromptReason(reason === 'granted' ? 'prompt' : reason);
+        const reason = await diagnoseMicBlockReason({ errName, noPopupShown });
+        setChatMicBlockedPermanent(
+          reason === 'browser_denied' ||
+            reason === 'iframe_blocked' ||
+            reason === 'inapp_webview'
+        );
+        setChatMicPromptNoPopup(noPopupShown);
+        setChatMicPromptAutoOpened(false);
+        setChatMicPromptReason(reason === 'granted' ? 'browser_denied' : reason);
         return;
       }
       if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
@@ -828,6 +870,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         return;
       }
       if (errName === 'NotSupportedError') {
+        setIsChatMicPermissionError(true);
         setChatMicPromptReason('unsupported');
         return;
       }
@@ -860,6 +903,19 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
   };
 
   const handleRequestChatMicFromModal = async () => {
+    if (shouldLaunchCleanBrowserSync()) {
+      const launched = openStandaloneBrowserForMicSync();
+      setChatMicPromptAutoOpened(launched);
+      setChatMicPromptNoPopup(true);
+      setChatMicPromptReason(
+        isEmbeddedBlockedIframeSync() || isMicrophonePolicyBlockedSync()
+          ? 'iframe_blocked'
+          : 'inapp_webview'
+      );
+      return;
+    }
+
+    const tapStartedAt = Date.now();
     const permissionPromise = triggerInstantMicPermissionPrompt();
     setChatMicPromptRequesting(true);
     let stream: MediaStream | null = null;
@@ -869,6 +925,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       setIsChatMicPermissionError(false);
       setChatMicBlockedPermanent(false);
       setChatMicPromptReason(null);
+      setChatMicPromptNoPopup(false);
+      setChatMicPromptAutoOpened(false);
       if (!userApiKey) {
         stream.getTracks().forEach(t => t.stop());
         if (isBrowserSpeechRecognitionSupported()) {
@@ -879,8 +937,20 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       }
     } catch (err: any) {
       const errName = String(err?.name || '');
-      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-        const reason = await diagnoseMicBlockReason();
+      const noPopupShown = Date.now() - tapStartedAt < 350;
+      if (
+        errName === 'NotAllowedError' ||
+        errName === 'PermissionDeniedError' ||
+        errName === 'SecurityError'
+      ) {
+        const reason = await diagnoseMicBlockReason({ errName, noPopupShown });
+        setChatMicBlockedPermanent(
+          reason === 'browser_denied' ||
+            reason === 'iframe_blocked' ||
+            reason === 'inapp_webview'
+        );
+        setChatMicPromptNoPopup(noPopupShown);
+        setChatMicPromptAutoOpened(false);
         setChatMicPromptReason(reason === 'granted' ? 'browser_denied' : reason);
       } else if (isBrowserSpeechRecognitionSupported()) {
         setChatMicPromptReason(null);
@@ -1468,6 +1538,40 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
               <div ref={threadEndRef} />
             </div>
 
+            {(isChatMicPermissionError || chatMicBlockedPermanent) && (() => {
+              const launch = getPreferredCleanBrowserLaunchTarget();
+              return (
+                <div className="mx-3 sm:mx-4 mb-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-950">
+                  <span className="font-medium leading-snug">
+                    माइक अनुमति रोकिएको छ — तल टाइप/फोन किबोर्ड 🎙️ बाट सोध्न वा नयाँ ब्राउजरमा खोल्न सकिन्छ।
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <a
+                      href={launch.href}
+                      target={launch.target}
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition-colors"
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span>
+                        {launch.isAndroidIntent
+                          ? 'Chrome मा खोल्नुहोस्'
+                          : 'नयाँ ब्राउजरमा खोल्नुहोस्'}
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleMicInput()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-[11px] cursor-pointer"
+                    >
+                      <Mic className="w-3 h-3 shrink-0" />
+                      <span>फेरि प्रयास</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Chat Input Bar */}
             <form
               onSubmit={e => {
@@ -1715,6 +1819,8 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         open={Boolean(chatMicPromptReason)}
         reason={chatMicPromptReason || 'prompt'}
         isRequesting={chatMicPromptRequesting}
+        noPopupDetected={chatMicPromptNoPopup}
+        autoOpenedBrowser={chatMicPromptAutoOpened}
         onRequestNow={() => void handleRequestChatMicFromModal()}
         onUseTyping={() => {
           setChatMicPromptReason(null);

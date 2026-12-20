@@ -29,11 +29,14 @@ import type {
 import { safeFetchJson } from '../utils/safeFetchJson';
 import {
   diagnoseMicBlockReason,
+  getPreferredCleanBrowserLaunchTarget,
   hasGrantedMicPermission,
   isEmbeddedBlockedIframeSync,
+  isMicrophonePolicyBlockedSync,
   markMicPermissionDenied,
   markMicPermissionGranted,
   openStandaloneBrowserForMicSync,
+  shouldLaunchCleanBrowserSync,
   subscribeMicPermissionState,
   triggerInstantMicPermissionPrompt,
   type MicBlockReason,
@@ -288,11 +291,13 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
   const [voiceNotice, setVoiceNotice] = useState<string>('');
   const [voiceError, setVoiceError] = useState<string>('');
-  const [, setIsMicPermissionError] = useState<boolean>(false);
-  const [, setMicPermissionBlockedPermanent] = useState<boolean>(false);
+  const [isMicPermissionError, setIsMicPermissionError] = useState<boolean>(false);
+  const [micPermissionBlockedPermanent, setMicPermissionBlockedPermanent] = useState<boolean>(false);
   const [micPromptModalReason, setMicPromptModalReason] = useState<
     Exclude<MicBlockReason, 'granted'> | null
   >(null);
+  const [micPromptNoPopup, setMicPromptNoPopup] = useState<boolean>(false);
+  const [micPromptAutoOpened, setMicPromptAutoOpened] = useState<boolean>(false);
   const [micPromptRequesting, setMicPromptRequesting] = useState<boolean>(false);
   const [, setMicGrantedPersistent] = useState<boolean>(() =>
     hasGrantedMicPermission()
@@ -916,10 +921,19 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     }
   }, []);
 
-  const openMicPermissionPopup = useCallback(async () => {
-    const reason = await diagnoseMicBlockReason();
-    setMicPromptModalReason(reason === 'granted' ? 'prompt' : reason);
-  }, []);
+  const openMicPermissionPopup = useCallback(
+    async (options?: { errName?: string; noPopupShown?: boolean; isSpeechError?: boolean }) => {
+      const reason = await diagnoseMicBlockReason(options);
+      setIsMicPermissionError(true);
+      setMicPermissionBlockedPermanent(
+        reason === 'browser_denied' || reason === 'iframe_blocked' || reason === 'inapp_webview'
+      );
+      setMicPromptNoPopup(Boolean(options?.noPopupShown));
+      setMicPromptAutoOpened(false);
+      setMicPromptModalReason(reason === 'granted' ? 'prompt' : reason);
+    },
+    []
+  );
 
   const startZeroKeySpeechRecognition = useCallback(() => {
     if (!isBrowserSpeechRecognitionSupported()) {
@@ -959,9 +973,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         setIsListening(false);
         setInterimTranscript('');
         setVoiceStage('');
-        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed/i.test(errMsg)) {
+        if (/Microphone Permission|माइक्रोफोन अनुमति|not-allowed|service-not-allowed|permission-denied/i.test(errMsg)) {
           markMicPermissionDenied();
-          void openMicPermissionPopup();
+          void openMicPermissionPopup({ isSpeechError: true, noPopupShown: true });
           return;
         }
         if (/audio-capture|उपलब्ध छैन|माइक्रोफोन भेटिएन/i.test(errMsg)) {
@@ -992,17 +1006,27 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
 
     if (isProcessing) return;
 
-    // If an enclosing iframe blocks microphone via Permissions-Policy, open standalone browser tab synchronously
-    if (isEmbeddedBlockedIframeSync()) {
-      openStandaloneBrowserForMicSync();
+    // If an enclosing iframe, Permissions-Policy, or in-app WebView blocks the mic popup,
+    // immediately open a clean standalone browser tab synchronously inside this user tap
+    // while keeping the voice command HUD & input fully usable.
+    if (shouldLaunchCleanBrowserSync()) {
+      const launched = openStandaloneBrowserForMicSync();
+      const blockedReason: Exclude<MicBlockReason, 'granted'> =
+        isEmbeddedBlockedIframeSync() || isMicrophonePolicyBlockedSync()
+          ? 'iframe_blocked'
+          : 'inapp_webview';
       setHudVisible(true);
+      setIsMicPermissionError(true);
       setMicPermissionBlockedPermanent(true);
-      setMicPromptModalReason('iframe_blocked');
+      setMicPromptNoPopup(true);
+      setMicPromptAutoOpened(launched);
+      setMicPromptModalReason(blockedReason);
       return;
     }
 
     // Fire getUserMedia({ audio: true }) synchronously as the VERY FIRST action inside the tap handler
     // so mobile browsers pop up the native Allow Microphone prompt immediately with 0ms delay.
+    const tapStartedAt = Date.now();
     const permissionPromise = triggerInstantMicPermissionPrompt();
 
     stopAudioPlayback();
@@ -1014,6 +1038,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
     setIsMicPermissionError(false);
     setMicPermissionBlockedPermanent(false);
     setMicPromptModalReason(null);
+    setMicPromptNoPopup(false);
+    setMicPromptAutoOpened(false);
     setVoiceNotice('');
     setInterimTranscript('');
     setAutoplayBlocked(false);
@@ -1024,12 +1050,23 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       markMicPermissionGranted();
     } catch (err: any) {
       const errName = String(err?.name || '');
-      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      const noPopupShown = Date.now() - tapStartedAt < 350;
+      if (
+        errName === 'NotAllowedError' ||
+        errName === 'PermissionDeniedError' ||
+        errName === 'SecurityError'
+      ) {
         markMicPermissionDenied();
         setIsMicPermissionError(true);
-        const reason = await diagnoseMicBlockReason();
-        setMicPermissionBlockedPermanent(reason === 'browser_denied' || reason === 'iframe_blocked');
-        setMicPromptModalReason(reason === 'granted' ? 'prompt' : reason);
+        const reason = await diagnoseMicBlockReason({ errName, noPopupShown });
+        setMicPermissionBlockedPermanent(
+          reason === 'browser_denied' ||
+            reason === 'iframe_blocked' ||
+            reason === 'inapp_webview'
+        );
+        setMicPromptNoPopup(noPopupShown);
+        setMicPromptAutoOpened(false);
+        setMicPromptModalReason(reason === 'granted' ? 'browser_denied' : reason);
         return;
       }
       if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
@@ -1042,6 +1079,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         return;
       }
       if (errName === 'NotSupportedError') {
+        setIsMicPermissionError(true);
         setMicPromptModalReason('unsupported');
         return;
       }
@@ -1067,6 +1105,19 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   ]);
 
   const handleRequestMicFromModal = useCallback(async () => {
+    if (shouldLaunchCleanBrowserSync()) {
+      const launched = openStandaloneBrowserForMicSync();
+      setMicPromptAutoOpened(launched);
+      setMicPromptNoPopup(true);
+      setMicPromptModalReason(
+        isEmbeddedBlockedIframeSync() || isMicrophonePolicyBlockedSync()
+          ? 'iframe_blocked'
+          : 'inapp_webview'
+      );
+      return;
+    }
+
+    const tapStartedAt = Date.now();
     const permissionPromise = triggerInstantMicPermissionPrompt();
     setMicPromptRequesting(true);
     let stream: MediaStream | null = null;
@@ -1076,13 +1127,27 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       setIsMicPermissionError(false);
       setMicPermissionBlockedPermanent(false);
       setMicPromptModalReason(null);
+      setMicPromptNoPopup(false);
+      setMicPromptAutoOpened(false);
       if (isBrowserSpeechRecognitionSupported()) {
         startZeroKeySpeechRecognition();
       }
     } catch (err: any) {
       const errName = String(err?.name || '');
-      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-        const reason = await diagnoseMicBlockReason();
+      const noPopupShown = Date.now() - tapStartedAt < 350;
+      if (
+        errName === 'NotAllowedError' ||
+        errName === 'PermissionDeniedError' ||
+        errName === 'SecurityError'
+      ) {
+        const reason = await diagnoseMicBlockReason({ errName, noPopupShown });
+        setMicPermissionBlockedPermanent(
+          reason === 'browser_denied' ||
+            reason === 'iframe_blocked' ||
+            reason === 'inapp_webview'
+        );
+        setMicPromptNoPopup(noPopupShown);
+        setMicPromptAutoOpened(false);
         setMicPromptModalReason(reason === 'granted' ? 'browser_denied' : reason);
       } else if (isBrowserSpeechRecognitionSupported()) {
         setMicPromptModalReason(null);
@@ -1117,6 +1182,9 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         new URLSearchParams(window.location.search).get('voice') === '1')
     ) {
       setHudVisible(true);
+      if (!hasGrantedMicPermission() && !shouldLaunchCleanBrowserSync()) {
+        setVoiceNotice('नयाँ ब्राउजर खुल्यो — अब तलको माइक बटन थिचेर बोल्नुहोस्।');
+      }
     }
     return () => {
       window.removeEventListener('hashchange', checkHashOrEvent);
@@ -1607,6 +1675,40 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             </div>
           )}
 
+          {(isMicPermissionError || micPermissionBlockedPermanent) && (() => {
+            const launch = getPreferredCleanBrowserLaunchTarget();
+            return (
+              <div className="bg-amber-950/65 border border-amber-500/45 rounded-lg px-2.5 py-2 space-y-1.5 text-[10.5px] text-amber-100">
+                <div className="leading-snug font-medium">
+                  माइक अनुमति रोकिएको छ। आवाज निर्देशन तल टाइप/फोन किबोर्ड 🎙️ बाट चल्छ, वा सिधै नयाँ ब्राउजरमा खोल्नुहोस्:
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={launch.href}
+                    target={launch.target}
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span>
+                      {launch.isAndroidIntent
+                        ? 'Chrome मा खोल्नुहोस्'
+                        : 'नयाँ ब्राउजरमा खोल्नुहोस्'}
+                    </span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={e => void startVoiceRecording(e)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold text-[10px] cursor-pointer"
+                  >
+                    <Mic className="w-3 h-3 shrink-0" />
+                    <span>माइक फेरि प्रयास</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Quick type-and-hear input inside HUD (also instant fallback on mic tap without permission) */}
           <form onSubmit={e => void handleQuickTextSubmit(e)} className="flex items-center gap-1.5 pt-1">
             <input
@@ -1754,6 +1856,8 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
         open={Boolean(micPromptModalReason)}
         reason={micPromptModalReason || 'prompt'}
         isRequesting={micPromptRequesting}
+        noPopupDetected={micPromptNoPopup}
+        autoOpenedBrowser={micPromptAutoOpened}
         onRequestNow={() => void handleRequestMicFromModal()}
         onUseTyping={() => {
           setMicPromptModalReason(null);
