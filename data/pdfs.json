@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T14:52:09.033Z",
+  "updatedAt": "2026-12-21T14:57:51.404Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2612,11 +2612,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "औद्योगिक व्यवसाय ऐन २०७६, २०७६_१०_२८.pdf",
-      "size": 1416054,
+      "size": 0,
       "category": "२. ऐन",
       "totalSections": 71,
-      "totalSchedules": 11,
-      "totalRows": 82,
+      "totalSchedules": 10,
+      "totalRows": 81,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2627,7 +2627,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T14:57:34.731Z",
       "repoSynced": true
     },
     {
