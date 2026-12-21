@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:01:54.205Z",
+  "updatedAt": "2026-12-21T15:04:25.770Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2687,11 +2687,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "कसूरजन्य सम्पत्ति तथा साधन (रोक्का, नियन्त्रण र जफत) ऐन २०७०, २०७०-०२-२३.pdf",
-      "size": 907907,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 41,
+      "totalSections": 42,
       "totalSchedules": 0,
-      "totalRows": 41,
+      "totalRows": 42,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2702,7 +2702,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:04:10.651Z",
       "repoSynced": true
     },
     {
