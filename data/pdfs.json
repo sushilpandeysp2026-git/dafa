@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2026-12-21T10:38:34.467Z",
+  "updatedAt": "2026-12-21T11:16:45.482Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
-  "totalPdfs": 92,
+  "totalPdfs": 93,
   "pdfs": [
     {
       "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
@@ -2303,6 +2303,31 @@
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T10:38:20.108Z",
       "updatedAt": "2026-12-21T10:38:20.108Z",
+      "repoSynced": true
+    },
+    {
+      "path": "pdfs/२. ऐन/अचल सम्पत्ति अधिग्रहण ऐन २०१३, २०१३-०५-२२.pdf",
+      "folderId": "२.",
+      "folderName": "२. ऐन",
+      "subfolderId": "",
+      "subfolderName": "",
+      "filename": "अचल सम्पत्ति अधिग्रहण ऐन २०१३, २०१३-०५-२२.pdf",
+      "size": 0,
+      "category": "२. ऐन",
+      "totalSections": 11,
+      "totalSchedules": 0,
+      "totalRows": 11,
+      "description": "",
+      "amendmentLabel": "",
+      "issueDateBs": "",
+      "sourceUrl": "",
+      "submissionId": "",
+      "submissionType": "new_pdf",
+      "approvedAtIso": "",
+      "githubSha": "",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-21T11:16:31.791Z",
+      "updatedAt": "2026-12-21T11:16:31.791Z",
       "repoSynced": true
     }
   ]
