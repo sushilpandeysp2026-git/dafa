@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:07:41.925Z",
+  "updatedAt": "2026-12-21T16:13:48.549Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3137,11 +3137,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नेपाल प्रज्ञा प्रतिष्ठान ऐन २०६४, २०६४-०५-३१.pdf",
-      "size": 664889,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 32,
+      "totalSections": 36,
       "totalSchedules": 1,
-      "totalRows": 33,
+      "totalRows": 37,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3152,7 +3152,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:13:34.640Z",
       "repoSynced": true
     },
     {
