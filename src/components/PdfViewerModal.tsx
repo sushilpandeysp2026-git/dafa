@@ -28,6 +28,7 @@ import {
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { findApplicableOrdinances, findSectionAmendmentsForPdf } from '../utils/ordinanceMatcher';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
+import { getFirebaseAuthHeaders } from '../utils/userGeminiKeySession';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { findHighlightedDafaSummary } from '../utils/highlightedDafaLookup';
 import {
@@ -308,17 +309,17 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-0 sm:p-3"
+      className="fixed inset-0 z-50 w-full max-w-[100vw] overflow-hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-0 sm:p-3"
       onClick={onClose}
     >
       <FontSizeScope
         windowId="pdf-viewer-modal"
-        className="relative bg-slate-900 rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-slate-700 w-full max-w-full sm:max-w-[95vw] xl:max-w-[1440px] h-[100dvh] sm:h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-slate-900 rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-slate-700 w-full max-w-[100vw] min-w-0 sm:max-w-[95vw] xl:max-w-[1440px] h-[100dvh] sm:h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
       >
         {/* Compact Header */}
-        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-slate-800 text-white flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-slate-700 shrink-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-visible">
+        <div className="px-2 sm:px-4 py-1.5 sm:py-2 bg-slate-800 text-white flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 border-b border-slate-700 shrink-0 w-full min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
             {overrideDoc ? (
               <button
                 type="button"
@@ -334,9 +335,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                 <FileText className="w-3.5 h-3.5" />
               </div>
             )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-bold text-xs sm:text-sm text-white truncate max-w-[180px] sm:max-w-[360px]">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1 min-w-0">
+                <h3 className="font-bold text-xs sm:text-sm text-white truncate min-w-0">
                   {activePdfName}
                 </h3>
                 <OrdinanceHoverBadge
@@ -360,10 +361,10 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto max-w-full">
             {/* Physical PDF Page Jumper */}
             <div
-              className={`flex items-center gap-1 sm:gap-1.5 bg-slate-900/80 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-700 text-xs text-slate-300 ${
+              className={`flex items-center gap-0.5 sm:gap-1.5 bg-slate-900/80 px-1.5 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-700 text-xs text-slate-300 ${
                 boundaryNudge === 'left'
                   ? 'pdf-boundary-bounce-left'
                   : boundaryNudge === 'right'
@@ -400,11 +401,11 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                   const next = Math.max(1, parseInt(e.target.value, 10) || 1);
                   setCurrentPage(totalPages > 0 ? Math.min(totalPages, next) : next);
                 }}
-                className="w-10 sm:w-12 bg-slate-800 text-center font-bold text-amber-300 rounded px-1 py-0.5 border border-slate-600 text-xs"
+                className="w-9 sm:w-12 bg-slate-800 text-center font-bold text-amber-300 rounded px-0.5 sm:px-1 py-0.5 border border-slate-600 text-[11px] sm:text-xs"
               />
               {totalPages > 0 && (
-                <span className="text-slate-400 font-mono tabular-nums text-[11px]">
-                  / {toDeva(totalPages)}
+                <span className="text-slate-400 font-mono tabular-nums text-[10px] sm:text-[11px] whitespace-nowrap">
+                  /{toDeva(totalPages)}
                 </span>
               )}
               <button
@@ -451,7 +452,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
               ) : (
                 <Volume2 className="w-3.5 h-3.5" />
               )}
-              <span className="hidden xs:inline sm:inline">
+              <span className="hidden sm:inline">
                 {readStatus === 'loading'
                   ? 'तयार हुँदै...'
                   : readStatus === 'speaking'
@@ -538,8 +539,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
         </div>
 
         {/* Footer info & Live Offset Tuner */}
-        <div className="px-2.5 sm:px-5 py-1.5 sm:py-2 bg-slate-800/90 text-slate-300 text-[11px] sm:text-xs border-t border-slate-700 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0">
-          <div className="flex items-center gap-2 truncate">
+        <div className="px-2 sm:px-5 py-1.5 sm:py-2 bg-slate-800/90 text-slate-300 text-[11px] sm:text-xs border-t border-slate-700 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 w-full min-w-0">
+          <div className="flex items-center gap-2 truncate min-w-0">
             <span>
               {calibration.effectivePhysicalOffset !== 0
                 ? `डेटा पृ. ${toDeva(rawDataPage)} → PDF पृ. ${toDeva(currentPage)} (अफसेट ${calibration.effectivePhysicalOffset > 0 ? `+${toDeva(calibration.effectivePhysicalOffset)}` : toDeva(calibration.effectivePhysicalOffset)})`
@@ -584,14 +585,40 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             </div>
 
             {isAdminOrOwner && (
-              <a
-                href={activePdfPath.startsWith('blob:') ? activePdfPath : `${proxyUrl}&download=1`}
-                download={activePdfName}
-                className="text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1"
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    if (activePdfPath.startsWith('blob:')) {
+                      const a = document.createElement('a');
+                      a.href = activePdfPath;
+                      a.download = activePdfName;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      return;
+                    }
+                    const headers = await getFirebaseAuthHeaders();
+                    const resp = await fetch(`${proxyUrl}&download=1`, { headers });
+                    if (!resp.ok) return;
+                    const blob = await resp.blob();
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = activePdfName;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+                  } catch {
+                    // ignore download error
+                  }
+                }}
+                className="text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <Download className="w-3 h-3" />
-                <span>डाउनलोड</span>
-              </a>
+                <span>मूल PDF डाउनलोड</span>
+              </button>
             )}
           </div>
         </div>

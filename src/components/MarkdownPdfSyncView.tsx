@@ -1314,14 +1314,32 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
                       <span className="hidden sm:inline">नयाँ ट्याब</span>
                     </a>
 
-                    <a
-                      href={`${localProxyUrl}&download=1`}
-                      download={activeDoc?.filename}
-                      className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-                      title="PDF डाउनलोड गर्नुहोस्"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const headers = await getFirebaseAuthHeaders();
+                          const dlUrl = `/api/pdf-proxy?path=${encodeURIComponent(pdfRelativePath)}&download=1`;
+                          const resp = await fetch(dlUrl, { headers });
+                          if (!resp.ok) return;
+                          const blob = await resp.blob();
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = activeDoc?.filename || 'document.pdf';
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+                        } catch {
+                          // ignore download error
+                        }
+                      }}
+                      className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                      title="मूल PDF डाउनलोड गर्नुहोस्"
                     >
                       <Download className="w-3.5 h-3.5" />
-                    </a>
+                    </button>
                   </>
                 )}
                 <FontSizeControls variant="dark" className="hidden sm:inline-flex" />

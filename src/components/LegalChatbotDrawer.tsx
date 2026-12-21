@@ -850,6 +850,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
       ) {
         markMicPermissionDenied();
         setIsChatMicPermissionError(true);
+        const launched = openStandaloneBrowserForMicSync();
         const reason = await diagnoseMicBlockReason({ errName, noPopupShown });
         setChatMicBlockedPermanent(
           reason === 'browser_denied' ||
@@ -857,7 +858,7 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
             reason === 'inapp_webview'
         );
         setChatMicPromptNoPopup(noPopupShown);
-        setChatMicPromptAutoOpened(false);
+        setChatMicPromptAutoOpened(launched);
         setChatMicPromptReason(reason === 'granted' ? 'browser_denied' : reason);
         return;
       }
@@ -1541,33 +1542,28 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
             {(isChatMicPermissionError || chatMicBlockedPermanent) && (() => {
               const launch = getPreferredCleanBrowserLaunchTarget();
               return (
-                <div className="mx-3 sm:mx-4 mb-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-950">
-                  <span className="font-medium leading-snug">
-                    माइक अनुमति रोकिएको छ — तल टाइप/फोन किबोर्ड 🎙️ बाट सोध्न वा नयाँ ब्राउजरमा खोल्न सकिन्छ।
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <a
-                      href={launch.href}
-                      target={launch.target}
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition-colors"
-                    >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                      <span>
-                        {launch.isAndroidIntent
-                          ? 'Chrome मा खोल्नुहोस्'
-                          : 'नयाँ ब्राउजरमा खोल्नुहोस्'}
-                      </span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleMicInput()}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold text-[11px] cursor-pointer"
-                    >
-                      <Mic className="w-3 h-3 shrink-0" />
-                      <span>फेरि प्रयास</span>
-                    </button>
-                  </div>
+                <div className="mx-3 sm:mx-4 mb-2 flex items-center gap-1.5">
+                  <a
+                    href={launch.href}
+                    target={launch.target}
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {launch.isAndroidIntent
+                        ? 'Chrome मा खोल्नुहोस्'
+                        : 'नयाँ ब्राउजरमा खोल्नुहोस्'}
+                    </span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleMicInput()}
+                    className="inline-flex items-center justify-center p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 cursor-pointer"
+                    aria-label="माइक फेरि प्रयास"
+                  >
+                    <Mic className="w-4 h-4 shrink-0" />
+                  </button>
                 </div>
               );
             })()}

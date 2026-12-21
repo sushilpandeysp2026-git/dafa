@@ -7,6 +7,17 @@ import {
   getDisplaySectionTitle,
   getDisplaySectionPage,
 } from './urlUtils';
+import { isCurrentUserAdminOrOwner } from '../services/tursoSummaryStore';
+
+function assertAdminOrOwnerExport(formatLabel: string): boolean {
+  if (!isCurrentUserAdminOrOwner()) {
+    if (typeof console !== 'undefined') {
+      console.warn(`[exportUtils] Blocked ${formatLabel} export: Owner/Admin permission required.`);
+    }
+    return false;
+  }
+  return true;
+}
 
 export const MASTER_TABLE_HEADERS = [
   '१. Folder ID',
@@ -33,8 +44,9 @@ export const MASTER_TABLE_HEADERS = [
  * Consecutive rows sharing the same Folder ID, Subfolder, and PDF Name are merged into single cells,
  * and duplicate repeated values in subsequent rows are hidden from users.
  */
-export function exportToExcel(rows: LegalRow[], filename = 'Nepal_Legal_Master_Table_Data.xlsx') {
-  if (!rows || rows.length === 0) return;
+export function exportToExcel(rows: LegalRow[], filename = 'Nepal_Legal_Master_Table_Data.xlsx'): boolean {
+  if (!assertAdminOrOwnerExport('Excel')) return false;
+  if (!rows || rows.length === 0) return false;
 
   const merges: XLSX.Range[] = [];
   const formattedData: Record<string, string>[] = [];
@@ -171,6 +183,7 @@ export function exportToExcel(rows: LegalRow[], filename = 'Nepal_Legal_Master_T
   ];
 
   XLSX.writeFile(workbook, filename);
+  return true;
 }
 
 /**
@@ -178,7 +191,8 @@ export function exportToExcel(rows: LegalRow[], filename = 'Nepal_Legal_Master_T
  * Consecutive rows sharing identical Folder ID, Subfolder ID, Folder Name, Subfolder Name,
  * and PDF Name have repeated values hidden from users (rendered blank in subsequent rows).
  */
-export function exportToCsv(rows: LegalRow[], filename = 'Nepal_Legal_Master_Table_Data.csv') {
+export function exportToCsv(rows: LegalRow[], filename = 'Nepal_Legal_Master_Table_Data.csv'): boolean {
+  if (!assertAdminOrOwnerExport('CSV')) return false;
   const headers = [
     '१. Folder ID',
     '२. Subfolder ID',
@@ -254,6 +268,7 @@ export function exportToCsv(rows: LegalRow[], filename = 'Nepal_Legal_Master_Tab
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+  return true;
 }
 
 /**
@@ -261,7 +276,8 @@ export function exportToCsv(rows: LegalRow[], filename = 'Nepal_Legal_Master_Tab
  * Groups records by folder_id, subfolder_id, and pdf_name into consolidated merged objects,
  * hiding repeated values and organizing sections and schedules cleanly.
  */
-export function exportToJson(rows: LegalRow[], filename = 'Nepal_Legal_10_Columns_Merged_Data.json') {
+export function exportToJson(rows: LegalRow[], filename = 'Nepal_Legal_10_Columns_Merged_Data.json'): boolean {
+  if (!assertAdminOrOwnerExport('JSON')) return false;
   // 1. Group rows by identical parent values (folder_id, subfolder_id, pdf_name)
   const mergedMap = new Map<string, {
     folder_id: string;
@@ -375,4 +391,5 @@ export function exportToJson(rows: LegalRow[], filename = 'Nepal_Legal_10_Column
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+  return true;
 }

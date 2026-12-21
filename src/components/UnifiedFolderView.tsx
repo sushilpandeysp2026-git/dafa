@@ -1216,28 +1216,34 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-slate-500 flex-wrap">
-            <button
-              onClick={async () => {
-                const { exportToCsv } = await import('../utils/exportUtils');
-                exportToCsv(filteredRows, `${exportBaseName}_१०-स्तम्भ.csv`);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
-              title="१०-स्तम्भ तालिका CSV डाउनलोड"
-            >
-              <Download className="w-3.5 h-3.5 text-blue-600" />
-              <span>CSV</span>
-            </button>
-            <button
-              onClick={async () => {
-                const { exportToExcel } = await import('../utils/exportUtils');
-                exportToExcel(filteredRows, `${exportBaseName}_१०-स्तम्भ.xlsx`);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
-              title="१०-स्तम्भ तालिका Excel डाउनलोड"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Excel</span>
-            </button>
+            {isAdminOrOwner && (
+              <>
+                <button
+                  onClick={async () => {
+                    if (!isAdminOrOwner) return;
+                    const { exportToCsv } = await import('../utils/exportUtils');
+                    exportToCsv(filteredRows, `${exportBaseName}_१०-स्तम्भ.csv`);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
+                  title="१०-स्तम्भ तालिका CSV डाउनलोड"
+                >
+                  <Download className="w-3.5 h-3.5 text-blue-600" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!isAdminOrOwner) return;
+                    const { exportToExcel } = await import('../utils/exportUtils');
+                    exportToExcel(filteredRows, `${exportBaseName}_१०-स्तम्भ.xlsx`);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 transition-colors cursor-pointer"
+                  title="१०-स्तम्भ तालिका Excel डाउनलोड"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Excel</span>
+                </button>
+              </>
+            )}
             {(selectedDoc !== 'all' || selectedSubfolder !== 'all' || searchTerm || submittedSearchTerm || typeFilter !== 'all') && (
               <button
                 onClick={handleClearFilters}

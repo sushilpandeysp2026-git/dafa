@@ -5,6 +5,7 @@ import {
   findSangaloByPdfPathOrName,
   MASTER_SANGALO_CANDIDATE_PATHS,
 } from '../src/data/sangaloCatalog.js';
+import { verifyFirebaseTokenAndResolveRole } from '../src/services/tursoGitHubStore.js';
 
 function encodeStaticSegments(relPath: string): string {
   const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -91,6 +92,22 @@ export default async function handler(req: any, res: any) {
     return res.status(400).send('Invalid path');
   }
 
+  const isDownload = String(req.query?.download || '') === '1';
+  if (isDownload) {
+    const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim();
+    if (!authHeader) {
+      return res
+        .status(403)
+        .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
+    }
+    const caller = await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null);
+    if (!caller?.isAdminOrOwner) {
+      return res
+        .status(403)
+        .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
+    }
+  }
+
   const sangaloSpec = findSangaloByPdfPathOrName(clean);
   if (sangaloSpec) {
     try {
@@ -112,7 +129,6 @@ export default async function handler(req: any, res: any) {
       copied.forEach(page => dstDoc.addPage(page));
       const outBytes = Buffer.from(await dstDoc.save({ useObjectStreams: true }));
 
-      const isDownload = String(req.query?.download || '') === '1';
       const downloadName = path.basename(clean).replace(/["\r\n]/g, '');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
@@ -189,7 +205,6 @@ export default async function handler(req: any, res: any) {
       if (!ghResp.ok) continue;
       const buf = Buffer.from(await ghResp.arrayBuffer());
       if (buf.byteLength < 64) continue;
-      const isDownload = String(req.query?.download || '') === '1';
       const downloadName = path.basename(resolvedAlias).replace(/["\r\n]/g, '');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(

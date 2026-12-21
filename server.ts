@@ -833,9 +833,23 @@ app.get('/api/pdf-proxy', async (req, res) => {
       return res.status(400).send('Missing PDF path parameter');
     }
 
-    const { filePath, source } = await resolvePdfForProxy(pdfPath);
-
     const isDownload = req.query.download === '1';
+    if (isDownload) {
+      const authHeader = req.headers.authorization;
+      if (!authHeader) {
+        return res
+          .status(403)
+          .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
+      }
+      const caller = await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null);
+      if (!caller?.isAdminOrOwner) {
+        return res
+          .status(403)
+          .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
+      }
+    }
+
+    const { filePath, source } = await resolvePdfForProxy(pdfPath);
     const downloadName = path.basename(pdfPath).replace(/["\r\n]/g, '');
 
     const stat = fs.statSync(filePath);

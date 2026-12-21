@@ -59,6 +59,7 @@ interface HalsabikPrakriyaViewProps {
   onOpenMdSync?: (filename: string, page?: string) => void;
   onOpenModal: (row: LegalRow, contextList?: LegalRow[]) => void;
   onJumpToFolder?: (folderId: string) => void;
+  isAdminOrOwner?: boolean;
 }
 
 type SubViewTab = 'steps' | 'applications' | 'guardrails' | 'tools' | 'laws';
@@ -122,6 +123,7 @@ export const HalsabikPrakriyaView: React.FC<HalsabikPrakriyaViewProps> = ({
   onOpenMdSync,
   onOpenModal,
   onJumpToFolder,
+  isAdminOrOwner = false,
 }) => {
   const [subView, setSubView] = useState<SubViewTab>('steps');
   const [selectedTrackId, setSelectedTrackId] = useState<HalsabikTrackId>('samanya-halsabik');
@@ -617,6 +619,7 @@ export const HalsabikPrakriyaView: React.FC<HalsabikPrakriyaViewProps> = ({
   }, [lawCategoryFilter, lawSearch]);
 
   const handleExportChecklistCsv = () => {
+    if (!isAdminOrOwner) return;
     const header = ['क्र.सं.', 'श्रेणी', 'अमिन हालसाविक परीक्षण बुँदा', 'स्थिति'];
     const lines = [header.join(',')];
     for (const item of AMIN_HALSABIK_CHECKLIST) {
@@ -1785,14 +1788,16 @@ export const HalsabikPrakriyaView: React.FC<HalsabikPrakriyaViewProps> = ({
                 <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 tabular-nums">
                   {toDeva(completedChecklistCount)} / {toDeva(AMIN_HALSABIK_CHECKLIST.length)} पूरा
                 </span>
-                <button
-                  type="button"
-                  onClick={handleExportChecklistCsv}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>CSV</span>
-                </button>
+                {isAdminOrOwner && (
+                  <button
+                    type="button"
+                    onClick={handleExportChecklistCsv}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>CSV</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCheckedMap({})}

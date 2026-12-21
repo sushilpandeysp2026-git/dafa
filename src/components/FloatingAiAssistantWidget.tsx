@@ -1058,6 +1058,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
       ) {
         markMicPermissionDenied();
         setIsMicPermissionError(true);
+        const launched = openStandaloneBrowserForMicSync();
         const reason = await diagnoseMicBlockReason({ errName, noPopupShown });
         setMicPermissionBlockedPermanent(
           reason === 'browser_denied' ||
@@ -1065,7 +1066,7 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
             reason === 'inapp_webview'
         );
         setMicPromptNoPopup(noPopupShown);
-        setMicPromptAutoOpened(false);
+        setMicPromptAutoOpened(launched);
         setMicPromptModalReason(reason === 'granted' ? 'browser_denied' : reason);
         return;
       }
@@ -1678,33 +1679,28 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
           {(isMicPermissionError || micPermissionBlockedPermanent) && (() => {
             const launch = getPreferredCleanBrowserLaunchTarget();
             return (
-              <div className="bg-amber-950/65 border border-amber-500/45 rounded-lg px-2.5 py-2 space-y-1.5 text-[10.5px] text-amber-100">
-                <div className="leading-snug font-medium">
-                  माइक अनुमति रोकिएको छ। आवाज निर्देशन तल टाइप/फोन किबोर्ड 🎙️ बाट चल्छ, वा सिधै नयाँ ब्राउजरमा खोल्नुहोस्:
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <a
-                    href={launch.href}
-                    target={launch.target}
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] transition-colors"
-                  >
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                    <span>
-                      {launch.isAndroidIntent
-                        ? 'Chrome मा खोल्नुहोस्'
-                        : 'नयाँ ब्राउजरमा खोल्नुहोस्'}
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={e => void startVoiceRecording(e)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-semibold text-[10px] cursor-pointer"
-                  >
-                    <Mic className="w-3 h-3 shrink-0" />
-                    <span>माइक फेरि प्रयास</span>
-                  </button>
-                </div>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={launch.href}
+                  target={launch.target}
+                  rel="noopener noreferrer"
+                  className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10.5px] transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                  <span>
+                    {launch.isAndroidIntent
+                      ? 'Chrome मा खोल्नुहोस्'
+                      : 'नयाँ ब्राउजरमा खोल्नुहोस्'}
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  onClick={e => void startVoiceRecording(e)}
+                  className="inline-flex items-center justify-center p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 cursor-pointer"
+                  aria-label="माइक फेरि प्रयास"
+                >
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                </button>
               </div>
             );
           })()}

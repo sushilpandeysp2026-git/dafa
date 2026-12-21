@@ -73,6 +73,7 @@ interface ExternalAiPromptModalProps {
   ) => void;
   onDafasSaved?: (records: StoredDafaSummaryRecord[]) => void;
   onPdfSaved?: (records: StoredPdfSummaryRecord[]) => void;
+  isAdminOrOwner?: boolean;
 }
 
 function stripJsonCodeFences(raw: string): string {
@@ -96,6 +97,7 @@ export const ExternalAiPromptModal: React.FC<ExternalAiPromptModalProps> = ({
   onRowsSaved,
   onDafasSaved,
   onPdfSaved,
+  isAdminOrOwner = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'prompt' | 'import_json'>('prompt');
   const [preset, setPreset] = useState<PromptPreset>(() =>
@@ -1316,11 +1318,12 @@ ${sourceLine}
                     तयार Prompt (कपी गरी बाह्य AI मा PDF सहित पेस्ट गर्नुहोस्):
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    {(target.pdfPath || docRows[0]?.pdf_path) && activeChunkPageRange.minPage !== null && (
+                    {isAdminOrOwner && (target.pdfPath || docRows[0]?.pdf_path) && activeChunkPageRange.minPage !== null && (
                       <button
                         type="button"
                         disabled={slicingPdf}
                         onClick={async () => {
+                          if (!isAdminOrOwner) return;
                           const pPath = target.pdfPath || docRows[0]?.pdf_path || '';
                           if (!pPath) return;
                           setSlicingPdf(true);

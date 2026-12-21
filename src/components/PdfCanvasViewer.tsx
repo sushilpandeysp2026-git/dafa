@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Printer,
+  Download,
   ShieldAlert,
   X,
 } from 'lucide-react';
@@ -437,6 +438,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [activePdfUrl, setActivePdfUrl] = useState<string>('');
   const [printingPage, setPrintingPage] = useState<boolean>(false);
+  const [downloadingRenderedPdf, setDownloadingRenderedPdf] = useState<boolean>(false);
   const [pageAmendmentOverlays, setPageAmendmentOverlays] = useState<PageAmendmentOverlay[]>([]);
   const [inspectedAmendment, setInspectedAmendment] = useState<OrdinanceSectionAmendment | null>(null);
   const [showActWideNotice, setShowActWideNotice] = useState<boolean>(false);
@@ -876,7 +878,15 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       }
 
       const containerElForSize = containerRef.current;
-      const rawContainerWidth = containerSize.width || containerElForSize?.clientWidth || 340;
+      const measuredWidth = containerSize.width || containerElForSize?.clientWidth || 340;
+      const viewportWidthCap =
+        typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768
+          ? window.innerWidth
+          : 0;
+      const rawContainerWidth =
+        viewportWidthCap > 0 && zoomScale <= 1.02
+          ? Math.min(measuredWidth, viewportWidthCap)
+          : measuredWidth;
       const rawContainerHeight = containerSize.height || containerElForSize?.clientHeight || 0;
       const computedStyle =
         containerElForSize && typeof window !== 'undefined'
@@ -1581,6 +1591,92 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     }
   }, [printingPage, totalPages, page, title]);
 
+  const handleDownloadRenderedPdf = useCallback(async () => {
+    if (downloadingRenderedPdf || typeof document === 'undefined') return;
+    setDownloadingRenderedPdf(true);
+    try {
+      const doc = pdfDocRef.current;
+      const safePage = Math.max(1, Math.min(doc?.numPages || totalPages || 1, page || 1));
+      let imageDataUrl = '';
+      let pageWidthPt = 595.28;
+      let pageHeightPt = 841.89;
+
+      if (doc) {
+        const pdfPage = await doc.getPage(safePage);
+        try {
+          const baseViewport = pdfPage.getViewport({ scale: 1.0 });
+          pageWidthPt = baseViewport.width || pageWidthPt;
+          pageHeightPt = baseViewport.height || pageHeightPt;
+
+          const renderScale = 1.8;
+          const renderViewport = pdfPage.getViewport({ scale: renderScale });
+          const offscreen = document.createElement('canvas');
+          offscreen.width = Math.max(1, Math.floor(renderViewport.width));
+          offscreen.height = Math.max(1, Math.floor(renderViewport.height));
+          const ctx = offscreen.getContext('2d', { alpha: false });
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+            await pdfPage.render({
+              canvas: offscreen,
+              viewport: renderViewport,
+            }).promise;
+            imageDataUrl = offscreen.toDataURL('image/jpeg', 0.9);
+          }
+          offscreen.width = 0;
+          offscreen.height = 0;
+        } finally {
+          pdfPage.cleanup();
+        }
+      } else if (canvasRef.current && canvasRef.current.width > 0) {
+        pageWidthPt = canvasRef.current.width;
+        pageHeightPt = canvasRef.current.height;
+        imageDataUrl = canvasRef.current.toDataURL('image/jpeg', 0.9);
+      }
+
+      if (!imageDataUrl) return;
+
+      const { PDFDocument } = await import('pdf-lib');
+      const outDoc = await PDFDocument.create();
+      const base64 = imageDataUrl.split(',')[1] || '';
+      const binary = atob(base64);
+      const imgBytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        imgBytes[i] = binary.charCodeAt(i);
+      }
+      const embeddedImg = await outDoc.embedJpg(imgBytes);
+      const outPage = outDoc.addPage([pageWidthPt, pageHeightPt]);
+      outPage.drawImage(embeddedImg, {
+        x: 0,
+        y: 0,
+        width: pageWidthPt,
+        height: pageHeightPt,
+      });
+
+      const pdfBytes = await outDoc.save({ useObjectStreams: true });
+      const cleanBase = String(title || 'document')
+        .replace(/\.pdf$/i, '')
+        .replace(/[/\\?%*:|"<>]/g, '_')
+        .trim()
+        .slice(0, 72);
+      const filename = `${cleanBase || 'document'}_page_${safePage}_rendered.pdf`;
+
+      const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch {
+      // Non-fatal rendered PDF download failure
+    } finally {
+      setDownloadingRenderedPdf(false);
+    }
+  }, [downloadingRenderedPdf, totalPages, page, title]);
+
   if (suspended) {
     return (
       <div className="w-full h-full flex flex-col items-center justify-center bg-slate-950 text-slate-400 p-6 text-center text-xs gap-2">
@@ -1591,20 +1687,20 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-slate-950 overflow-hidden">
+    <div className="w-full max-w-full min-w-0 h-full flex flex-col bg-slate-950 overflow-hidden">
       {/* Compact Viewer Sub-bar (Zoom + Mode Switch + Proxy Link) */}
       <div
         className={`${
-          compact ? 'px-2 py-1' : 'px-3 py-1.5'
-        } bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-1.5 text-[11px] text-slate-300 shrink-0`}
+          compact ? 'px-1.5 py-1' : 'px-2 sm:px-3 py-1 sm:py-1.5'
+        } bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-x-1 gap-y-1 text-[10.5px] sm:text-[11px] text-slate-300 shrink-0 w-full max-w-full min-w-0`}
       >
-        <div className="flex items-center gap-1 min-w-0">
+        <div className="flex items-center gap-1 min-w-0 max-w-full">
           {viewerMode === 'canvas' && (
             <>
               <button
                 type="button"
                 onClick={() => applyZoomAnchoredAtClientPoint(zoomScale - 0.25)}
-                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
+                className="p-1 sm:p-1.5 min-w-[26px] min-h-[26px] sm:min-w-[28px] sm:min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
                 title="जुम घटाउनुहोस्"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
@@ -1612,7 +1708,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               <button
                 type="button"
                 onClick={() => applyZoomAnchoredAtClientPoint(1)}
-                className="px-2 py-1 min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono tabular-nums cursor-pointer shrink-0"
+                className="px-1.5 sm:px-2 py-0.5 sm:py-1 min-h-[26px] sm:min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono tabular-nums cursor-pointer shrink-0 text-[10px] sm:text-[11px]"
                 title="स्क्रिन फिट रिसेट"
               >
                 {Math.round(zoomScale * 100)}%
@@ -1620,7 +1716,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               <button
                 type="button"
                 onClick={() => applyZoomAnchoredAtClientPoint(zoomScale + 0.25)}
-                className="p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
+                className="p-1 sm:p-1.5 min-w-[26px] min-h-[26px] sm:min-w-[28px] sm:min-h-[28px] inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer shrink-0"
                 title="जुम बढाउनुहोस्"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -1647,35 +1743,51 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                       ? 'पूर्ण पृष्ठ'
                       : isPcScreen
                       ? 'ल्यान्डस्केप फिट'
-                      : 'पोर्ट्रेट फिट'}
+                      : 'फिट'}
                   </button>
                 );
               })()}
             </>
           )}
           {totalPages > 0 && (
-            <span className="ml-1 text-slate-300 font-medium tabular-nums truncate max-w-[140px] sm:max-w-[230px]">
+            <span className="hidden sm:inline ml-1 text-slate-300 font-medium tabular-nums truncate max-w-[230px]">
               {formatDualPageLabel(pdfPath, Math.max(1, Math.min(totalPages, page)), totalPages)}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 max-w-full ml-auto">
           {viewerMode === 'canvas' && totalPages > 0 && !errorMsg && (
-            <button
-              type="button"
-              disabled={printingPage || loadingDoc}
-              onClick={() => void handlePrintCurrentPage()}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
-              title="हालको पृष्ठ मात्र प्रिन्ट गर्नुहोस्"
-            >
-              {printingPage ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Printer className="w-3 h-3" />
-              )}
-              <span className={compact ? 'hidden sm:inline' : ''}>प्रिन्ट</span>
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={downloadingRenderedPdf || loadingDoc}
+                onClick={() => void handleDownloadRenderedPdf()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
+                title="हालको रेन्डर भएको पृष्ठ मात्र PDF को रूपमा डाउनलोड गर्नुहोस्"
+              >
+                {downloadingRenderedPdf ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Download className="w-3 h-3" />
+                )}
+                <span className={compact ? 'hidden sm:inline' : ''}>PDF</span>
+              </button>
+              <button
+                type="button"
+                disabled={printingPage || loadingDoc}
+                onClick={() => void handlePrintCurrentPage()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
+                title="हालको पृष्ठ मात्र प्रिन्ट गर्नुहोस्"
+              >
+                {printingPage ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Printer className="w-3 h-3" />
+                )}
+                <span className={compact ? 'hidden sm:inline' : ''}>प्रिन्ट</span>
+              </button>
+            </>
           )}
 
           {allowDownload && (
@@ -1800,7 +1912,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                 userTouchedScrollRef.current = true;
               }
             }}
-            className={`flex-1 overflow-auto overscroll-contain ${
+            className={`flex-1 w-full max-w-full min-w-0 ${
+              zoomScale <= 1.02 ? 'overflow-x-hidden overflow-y-auto' : 'overflow-auto'
+            } overscroll-contain ${
               compact ? 'p-0.5 sm:p-2' : 'p-0.5 sm:p-3'
             } flex flex-col relative`}
           >
@@ -1875,7 +1989,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
               </div>
             ) : (
               <div
-                className={`relative w-fit max-w-none mx-auto mb-auto ${
+                className={`relative ${
+                  zoomScale <= 1.02 ? 'w-full max-w-full' : 'w-fit max-w-none'
+                } mx-auto mb-auto flex flex-col items-center ${
                   boundaryBounce === 'left'
                     ? 'pdf-boundary-bounce-left'
                     : boundaryBounce === 'right'
@@ -1883,7 +1999,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                     : ''
                 }`}
               >
-                <div className="relative w-fit mx-auto">
+                <div className={`relative ${zoomScale <= 1.02 ? 'max-w-full' : 'w-fit'} mx-auto`}>
                   {/* Persistent Canvas (supports 2-finger pinch zoom + double-tap touch-point zoom + native pan) */}
                   <canvas
                     ref={canvasRef}
@@ -1892,7 +2008,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                       applyZoomAnchoredAtClientPoint(nextZoom, e.clientX, e.clientY);
                     }}
                     onContextMenu={allowDownload ? undefined : e => e.preventDefault()}
-                    className="shadow-2xl rounded bg-white block"
+                    className={`shadow-2xl rounded bg-white block ${
+                      zoomScale <= 1.02 ? 'max-w-full !h-auto' : ''
+                    }`}
                   />
 
                   {/* Non-destructive Ordinance Amendment Overlay Cards fitted at struck/inserted sections */}

@@ -2,6 +2,7 @@ import { PDFDocument } from 'pdf-lib';
 import type { LegalRow } from '../types';
 import { toDevaDigits } from './summaryCoverage';
 import { getPdfCandidateUrls } from './urlUtils';
+import { isCurrentUserAdminOrOwner } from '../services/tursoSummaryStore';
 
 const DEVA_TO_ASCII: Record<string, string> = {
   '०': '0',
@@ -121,6 +122,9 @@ export async function downloadPdfPageRangeSlice(params: {
   paddingAfter?: number;
   partLabel?: string;
 }): Promise<DownloadPdfPageSliceResult> {
+  if (!isCurrentUserAdminOrOwner()) {
+    throw new Error('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
+  }
   const {
     pdfPath,
     pdfName,

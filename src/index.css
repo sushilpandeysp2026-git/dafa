@@ -7,6 +7,8 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   /* Keep table column headers on a single clean line and body text readable */

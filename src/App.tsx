@@ -3093,6 +3093,7 @@ export default function App() {
               onOpenMdSync={handleOpenInMdSync}
               onOpenModal={handleOpenModal}
               onJumpToFolder={folderId => switchTab(folderId)}
+              isAdminOrOwner={isAdminOrOwner}
             />
           </Suspense>
         )}
@@ -3108,6 +3109,7 @@ export default function App() {
               onOpenMdSync={handleOpenInMdSync}
               onOpenModal={handleOpenModal}
               onJumpToFolder={folderId => switchTab(folderId)}
+              isAdminOrOwner={isAdminOrOwner}
             />
           </Suspense>
         )}
@@ -3463,6 +3465,7 @@ export default function App() {
             onRowsSaved={handleExternalAiRowsSaved}
             onDafasSaved={handleDafasSaved}
             onPdfSaved={handlePdfsSaved}
+            isAdminOrOwner={isAdminOrOwner}
           />
         </Suspense>
       )}
