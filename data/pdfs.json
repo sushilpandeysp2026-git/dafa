@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:31:50.990Z",
+  "updatedAt": "2026-12-21T16:47:31.982Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3237,7 +3237,7 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "न्याय परिषद ऐन २०७३, २०७३-०५-२७.pdf",
-      "size": 926121,
+      "size": 0,
       "category": "२. ऐन",
       "totalSections": 42,
       "totalSchedules": 1,
@@ -3252,7 +3252,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:47:18.092Z",
       "repoSynced": true
     },
     {
