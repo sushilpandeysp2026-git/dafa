@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:00:56.107Z",
+  "updatedAt": "2026-12-21T16:04:03.795Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3087,11 +3087,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नेपाल नागरिकता (दोस्रो संशोधन २०८२) ऐन २०६३, २०८२-०६-०५.pdf",
-      "size": 1080727,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 25,
+      "totalSections": 26,
       "totalSchedules": 1,
-      "totalRows": 26,
+      "totalRows": 27,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3102,7 +3102,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:03:47.029Z",
       "repoSynced": true
     },
     {
