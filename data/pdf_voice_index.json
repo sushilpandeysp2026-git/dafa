@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-21T11:22:27.044Z",
+  "updatedAt": "2026-12-21T12:40:35.501Z",
   "totalFolders": 13,
   "totalPdfs": 252,
   "folders": [
@@ -16,7 +16,7 @@
         "फोल्डर १",
         "संविधान फोल्डर"
       ],
-      "pdfCount": 6,
+      "pdfCount": 2,
       "pdfs": [
         {
           "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
@@ -93,246 +93,6 @@
           "uniqueHints": [
             "मुलुकी देवानी संहिता ऐन 2074"
           ]
-        },
-        {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
-          "filename": "१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
-          "cleanTitle": "मुलुकी अपराध संहिता २०७४",
-          "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "code",
-          "enactmentYears": [
-            "2074"
-          ],
-          "issueDateBs": "२०७५-०५-०१",
-          "amendmentNote": "",
-          "coreTokens": [
-            "मुलुकी",
-            "अपराध"
-          ],
-          "romanTokens": [
-            "muluki",
-            "aparad",
-            "aprad",
-            "sanhita",
-            "snhita",
-            "2074",
-            "code"
-          ],
-          "aliases": [
-            "मुलुकी अपराध संहिता २०७४",
-            "मुलुकी अपराध संहिता 2074",
-            "संहिता 2074",
-            "संहिता २०७४",
-            "sanhita 2074",
-            "samhita 2074",
-            "code 2074",
-            "मुलुकी संहिता 2074",
-            "muluki sanhita 2074",
-            "मुलुकी अपराध संहिता",
-            "muluki aprad sanhita",
-            "muluki sanhita",
-            "muluki samhita",
-            "muluki aprad snhita 2074"
-          ],
-          "uniqueHints": [
-            "मुलुकी अपराध संहिता 2074",
-            "मुलुकी अपराध संहिता",
-            "muluki aprad sanhita"
-          ]
-        },
-        {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
-          "filename": "१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
-          "cleanTitle": "मुलुकी फौजदारी कार्यविधि संहिता २०७४",
-          "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "code",
-          "enactmentYears": [
-            "2074"
-          ],
-          "issueDateBs": "२०७५-०५-०१",
-          "amendmentNote": "",
-          "coreTokens": [
-            "मुलुकी",
-            "फौजदारी"
-          ],
-          "romanTokens": [
-            "muluki",
-            "faujadari",
-            "faujdari",
-            "karyabidi",
-            "karybidi",
-            "sanhita",
-            "snhita",
-            "2074",
-            "code"
-          ],
-          "aliases": [
-            "मुलुकी फौजदारी कार्यविधि संहिता २०७४",
-            "मुलुकी फौजदारी कार्यविधि संहिता 2074",
-            "संहिता 2074",
-            "संहिता २०७४",
-            "sanhita 2074",
-            "samhita 2074",
-            "code 2074",
-            "मुलुकी संहिता 2074",
-            "muluki sanhita 2074",
-            "मुलुकी फौजदारी संहिता",
-            "muluki faujdari sanhita",
-            "muluki sanhita",
-            "muluki samhita",
-            "muluki faujdari karybidi snhita 2074"
-          ],
-          "uniqueHints": [
-            "मुलुकी फौजदारी कार्यविधि संहिता 2074",
-            "मुलुकी फौजदारी संहिता",
-            "muluki faujdari sanhita"
-          ]
-        },
-        {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
-          "filename": "१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
-          "cleanTitle": "मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनुसूची-१",
-          "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "code",
-          "enactmentYears": [
-            "2074"
-          ],
-          "issueDateBs": "",
-          "amendmentNote": "",
-          "coreTokens": [
-            "मुलुकी",
-            "फौजदारी",
-            "अनुसूची"
-          ],
-          "romanTokens": [
-            "muluki",
-            "faujadari",
-            "faujdari",
-            "karyabidi",
-            "karybidi",
-            "sanhita",
-            "snhita",
-            "2074",
-            "ko",
-            "anusuchi",
-            "1",
-            "code"
-          ],
-          "aliases": [
-            "मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनुसूची-१",
-            "मुलुकी फौजदारी कार्यविधि संहिता 2074,को अनुसूची-1",
-            "मुलुकी फौजदारी कार्यविधि संहिता 2074 को अनुसूची 1",
-            "संहिता 2074",
-            "संहिता २०७४",
-            "sanhita 2074",
-            "samhita 2074",
-            "code 2074",
-            "मुलुकी संहिता 2074",
-            "muluki sanhita 2074",
-            "मुलुकी फौजदारी अनुसूची संहिता",
-            "muluki faujdari anusuchi sanhita",
-            "muluki sanhita",
-            "muluki samhita",
-            "muluki faujdari karybidi snhita 2074 ko anusuchi 1"
-          ],
-          "uniqueHints": [
-            "मुलुकी फौजदारी कार्यविधि संहिता 2074 को अनुसूची 1",
-            "मुलुकी फौजदारी अनुसूची संहिता",
-            "muluki faujdari anusuchi sanhita"
-          ]
-        },
-        {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
-          "filename": "१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
-          "cleanTitle": "मुलुकी फौजदारी कार्यविधि नियमावली २०७५",
-          "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "rules",
-          "enactmentYears": [
-            "2075"
-          ],
-          "issueDateBs": "२०७५-०५-०१",
-          "amendmentNote": "",
-          "coreTokens": [
-            "मुलुकी",
-            "फौजदारी"
-          ],
-          "romanTokens": [
-            "muluki",
-            "faujadari",
-            "faujdari",
-            "karyabidi",
-            "karybidi",
-            "niyamabali",
-            "niymabli",
-            "2075",
-            "niyam",
-            "niyanharu",
-            "rules",
-            "rule"
-          ],
-          "aliases": [
-            "मुलुकी फौजदारी कार्यविधि नियमावली २०७५",
-            "मुलुकी फौजदारी कार्यविधि नियमावली 2075",
-            "नियमावली 2075",
-            "नियमावली २०७५",
-            "नियमहरू 2075",
-            "नियमहरू २०७५",
-            "नियमहरु 2075",
-            "नियमहरु २०७५",
-            "नियम 2075",
-            "नियम २०७५",
-            "niyam 2075",
-            "niyamharu 2075",
-            "niyamawali 2075",
-            "niyamabali 2075",
-            "rules 2075",
-            "rule 2075",
-            "मुलुकी नियमावली 2075",
-            "मुलुकी नियमहरू 2075",
-            "मुलुकी नियमहरु 2075",
-            "मुलुकी नियम 2075",
-            "muluki niyam 2075",
-            "मुलुकी फौजदारी नियमावली",
-            "मुलुकी फौजदारी नियमहरू",
-            "मुलुकी फौजदारी नियमहरु",
-            "मुलुकी फौजदारी नियम",
-            "muluki faujdari niyam",
-            "muluki niyam",
-            "muluki niyamharu",
-            "muluki faujdari karybidi niymabli 2075"
-          ],
-          "uniqueHints": [
-            "मुलुकी फौजदारी कार्यविधि नियमावली 2075",
-            "मुलुकी नियमावली 2075",
-            "मुलुकी नियमहरू 2075",
-            "मुलुकी नियमहरु 2075",
-            "मुलुकी नियम 2075",
-            "muluki niyam 2075",
-            "मुलुकी 2075",
-            "मुलुकी फौजदारी नियमावली",
-            "मुलुकी नियमावली",
-            "मुलुकी फौजदारी नियमहरू",
-            "मुलुकी नियमहरू",
-            "मुलुकी फौजदारी नियमहरु",
-            "मुलुकी नियमहरु",
-            "मुलुकी फौजदारी नियम",
-            "मुलुकी नियम",
-            "muluki faujdari niyam",
-            "muluki niyam",
-            "muluki niyamharu"
-          ]
         }
       ]
     },
@@ -348,7 +108,7 @@
         "फोल्डर १",
         "संविधान फोल्डर"
       ],
-      "pdfCount": 2,
+      "pdfCount": 6,
       "pdfs": [
         {
           "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf",
@@ -442,6 +202,246 @@
           ],
           "uniqueHints": [
             "मुलुकी देवानी संहिता 2074"
+          ]
+        },
+        {
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
+          "filename": "१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
+          "cleanTitle": "मुलुकी अपराध संहिता २०७४",
+          "folderId": "१.",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "instrumentType": "code",
+          "enactmentYears": [
+            "2074"
+          ],
+          "issueDateBs": "२०७५-०५-०१",
+          "amendmentNote": "",
+          "coreTokens": [
+            "मुलुकी",
+            "अपराध"
+          ],
+          "romanTokens": [
+            "muluki",
+            "aparad",
+            "aprad",
+            "sanhita",
+            "snhita",
+            "2074",
+            "code"
+          ],
+          "aliases": [
+            "मुलुकी अपराध संहिता २०७४",
+            "मुलुकी अपराध संहिता 2074",
+            "संहिता 2074",
+            "संहिता २०७४",
+            "sanhita 2074",
+            "samhita 2074",
+            "code 2074",
+            "मुलुकी संहिता 2074",
+            "muluki sanhita 2074",
+            "मुलुकी अपराध संहिता",
+            "muluki aprad sanhita",
+            "muluki sanhita",
+            "muluki samhita",
+            "muluki aprad snhita 2074"
+          ],
+          "uniqueHints": [
+            "मुलुकी अपराध संहिता 2074",
+            "मुलुकी अपराध संहिता",
+            "muluki aprad sanhita"
+          ]
+        },
+        {
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
+          "filename": "१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
+          "cleanTitle": "मुलुकी फौजदारी कार्यविधि संहिता २०७४",
+          "folderId": "१.",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "instrumentType": "code",
+          "enactmentYears": [
+            "2074"
+          ],
+          "issueDateBs": "२०७५-०५-०१",
+          "amendmentNote": "",
+          "coreTokens": [
+            "मुलुकी",
+            "फौजदारी"
+          ],
+          "romanTokens": [
+            "muluki",
+            "faujadari",
+            "faujdari",
+            "karyabidi",
+            "karybidi",
+            "sanhita",
+            "snhita",
+            "2074",
+            "code"
+          ],
+          "aliases": [
+            "मुलुकी फौजदारी कार्यविधि संहिता २०७४",
+            "मुलुकी फौजदारी कार्यविधि संहिता 2074",
+            "संहिता 2074",
+            "संहिता २०७४",
+            "sanhita 2074",
+            "samhita 2074",
+            "code 2074",
+            "मुलुकी संहिता 2074",
+            "muluki sanhita 2074",
+            "मुलुकी फौजदारी संहिता",
+            "muluki faujdari sanhita",
+            "muluki sanhita",
+            "muluki samhita",
+            "muluki faujdari karybidi snhita 2074"
+          ],
+          "uniqueHints": [
+            "मुलुकी फौजदारी कार्यविधि संहिता 2074",
+            "मुलुकी फौजदारी संहिता",
+            "muluki faujdari sanhita"
+          ]
+        },
+        {
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
+          "filename": "१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
+          "cleanTitle": "मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनुसूची-१",
+          "folderId": "१.",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "instrumentType": "code",
+          "enactmentYears": [
+            "2074"
+          ],
+          "issueDateBs": "",
+          "amendmentNote": "",
+          "coreTokens": [
+            "मुलुकी",
+            "फौजदारी",
+            "अनुसूची"
+          ],
+          "romanTokens": [
+            "muluki",
+            "faujadari",
+            "faujdari",
+            "karyabidi",
+            "karybidi",
+            "sanhita",
+            "snhita",
+            "2074",
+            "ko",
+            "anusuchi",
+            "1",
+            "code"
+          ],
+          "aliases": [
+            "मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनुसूची-१",
+            "मुलुकी फौजदारी कार्यविधि संहिता 2074,को अनुसूची-1",
+            "मुलुकी फौजदारी कार्यविधि संहिता 2074 को अनुसूची 1",
+            "संहिता 2074",
+            "संहिता २०७४",
+            "sanhita 2074",
+            "samhita 2074",
+            "code 2074",
+            "मुलुकी संहिता 2074",
+            "muluki sanhita 2074",
+            "मुलुकी फौजदारी अनुसूची संहिता",
+            "muluki faujdari anusuchi sanhita",
+            "muluki sanhita",
+            "muluki samhita",
+            "muluki faujdari karybidi snhita 2074 ko anusuchi 1"
+          ],
+          "uniqueHints": [
+            "मुलुकी फौजदारी कार्यविधि संहिता 2074 को अनुसूची 1",
+            "मुलुकी फौजदारी अनुसूची संहिता",
+            "muluki faujdari anusuchi sanhita"
+          ]
+        },
+        {
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
+          "filename": "१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
+          "cleanTitle": "मुलुकी फौजदारी कार्यविधि नियमावली २०७५",
+          "folderId": "१.",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "instrumentType": "rules",
+          "enactmentYears": [
+            "2075"
+          ],
+          "issueDateBs": "२०७५-०५-०१",
+          "amendmentNote": "",
+          "coreTokens": [
+            "मुलुकी",
+            "फौजदारी"
+          ],
+          "romanTokens": [
+            "muluki",
+            "faujadari",
+            "faujdari",
+            "karyabidi",
+            "karybidi",
+            "niyamabali",
+            "niymabli",
+            "2075",
+            "niyam",
+            "niyanharu",
+            "rules",
+            "rule"
+          ],
+          "aliases": [
+            "मुलुकी फौजदारी कार्यविधि नियमावली २०७५",
+            "मुलुकी फौजदारी कार्यविधि नियमावली 2075",
+            "नियमावली 2075",
+            "नियमावली २०७५",
+            "नियमहरू 2075",
+            "नियमहरू २०७५",
+            "नियमहरु 2075",
+            "नियमहरु २०७५",
+            "नियम 2075",
+            "नियम २०७५",
+            "niyam 2075",
+            "niyamharu 2075",
+            "niyamawali 2075",
+            "niyamabali 2075",
+            "rules 2075",
+            "rule 2075",
+            "मुलुकी नियमावली 2075",
+            "मुलुकी नियमहरू 2075",
+            "मुलुकी नियमहरु 2075",
+            "मुलुकी नियम 2075",
+            "muluki niyam 2075",
+            "मुलुकी फौजदारी नियमावली",
+            "मुलुकी फौजदारी नियमहरू",
+            "मुलुकी फौजदारी नियमहरु",
+            "मुलुकी फौजदारी नियम",
+            "muluki faujdari niyam",
+            "muluki niyam",
+            "muluki niyamharu",
+            "muluki faujdari karybidi niymabli 2075"
+          ],
+          "uniqueHints": [
+            "मुलुकी फौजदारी कार्यविधि नियमावली 2075",
+            "मुलुकी नियमावली 2075",
+            "मुलुकी नियमहरू 2075",
+            "मुलुकी नियमहरु 2075",
+            "मुलुकी नियम 2075",
+            "muluki niyam 2075",
+            "मुलुकी 2075",
+            "मुलुकी फौजदारी नियमावली",
+            "मुलुकी नियमावली",
+            "मुलुकी फौजदारी नियमहरू",
+            "मुलुकी नियमहरू",
+            "मुलुकी फौजदारी नियमहरु",
+            "मुलुकी नियमहरु",
+            "मुलुकी फौजदारी नियम",
+            "मुलुकी नियम",
+            "muluki faujdari niyam",
+            "muluki niyam",
+            "muluki niyamharu"
           ]
         }
       ]
@@ -11357,7 +11357,7 @@
           "cleanTitle": "अख्तियार दुरूपयोग अनुसन्धान आयोग नियमावली २०५९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11453,7 +11453,7 @@
           "cleanTitle": "आदिवासि जनजाति आयोग नियमावली २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11537,7 +11537,7 @@
           "cleanTitle": "आदिवासी जनजाति आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -11594,7 +11594,7 @@
           "cleanTitle": "जाँचबुझ आयोग (सदस्यहरूको सेवाको शर्त) नियमावली २०५१",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11705,7 +11705,7 @@
           "cleanTitle": "जाँचबुझ आयोग ऐन २०२६",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -11766,7 +11766,7 @@
           "cleanTitle": "थारु आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -11820,7 +11820,7 @@
           "cleanTitle": "थारु आयोग नियमावली २०७८",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11901,7 +11901,7 @@
           "cleanTitle": "निर्वाचन आयोग नियमावली २०७३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11992,7 +11992,7 @@
           "cleanTitle": "निर्वाचन आयोग ऐन २०७३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12048,7 +12048,7 @@
           "cleanTitle": "नेपाल कानून आयोग ऐन २०६३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12100,7 +12100,7 @@
           "cleanTitle": "न्याय सेवा आयोग ऐन २०७३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12150,7 +12150,7 @@
           "cleanTitle": "न्याय सेवा आयोग नियमावली २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12221,7 +12221,7 @@
           "cleanTitle": "भाषा आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12275,7 +12275,7 @@
           "cleanTitle": "मधेशी आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12332,7 +12332,7 @@
           "cleanTitle": "मुस्लिम आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12386,7 +12386,7 @@
           "cleanTitle": "मुस्लिम आयोग नियमावली २०८२",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12467,7 +12467,7 @@
           "cleanTitle": "राष्ट्रिय दलित आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12518,7 +12518,7 @@
           "cleanTitle": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग ऐन २०७४, २०७४-०६-२७",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12577,7 +12577,7 @@
           "cleanTitle": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग नियमावली २०७६",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12659,7 +12659,7 @@
           "cleanTitle": "राष्ट्रिय मष्ट्रिला आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12710,7 +12710,7 @@
           "cleanTitle": "राष्ट्रिय महिला आयोग नियमावली २०७८",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12788,7 +12788,7 @@
           "cleanTitle": "राष्ट्रिय मानव अधिकार आयोग ऐन २०६८, २०६८-१०-६-६",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12851,7 +12851,7 @@
           "cleanTitle": "राष्ट्रिय समावेशी आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12902,7 +12902,7 @@
           "cleanTitle": "राष्ट्रिय समावेशी आयोग नियमावली २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12980,7 +12980,7 @@
           "cleanTitle": "लोक सेवा आयोग नियमावली २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -13070,7 +13070,7 @@
           "cleanTitle": "लोक सेवा आयोग ऐन २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -13125,7 +13125,7 @@
           "cleanTitle": "शिक्षक सेवा आयोग नियमावली २०५७",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली",
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
