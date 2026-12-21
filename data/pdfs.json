@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:31:12.834Z",
+  "updatedAt": "2026-12-21T15:35:53.796Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2937,11 +2937,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "ट्रेड यूनियन (पहिलो संशोधन २०५५) ऐन २०४९, २०४९-८-११-५.pdf",
-      "size": 819966,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 36,
+      "totalSections": 37,
       "totalSchedules": 0,
-      "totalRows": 36,
+      "totalRows": 37,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2952,7 +2952,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:35:36.914Z",
       "repoSynced": true
     },
     {
