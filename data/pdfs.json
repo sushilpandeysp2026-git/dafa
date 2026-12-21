@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:22:25.793Z",
+  "updatedAt": "2026-12-21T15:25:37.960Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2887,11 +2887,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "जनस्वास्थ्य सेवा ऐन २०७५, २०७५-०६-०२.pdf",
-      "size": 680965,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 62,
+      "totalSections": 64,
       "totalSchedules": 0,
-      "totalRows": 62,
+      "totalRows": 64,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2902,7 +2902,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:25:19.112Z",
       "repoSynced": true
     },
     {
