@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T14:57:51.404Z",
+  "updatedAt": "2026-12-21T15:01:54.205Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2662,11 +2662,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "कर्मचारी सञ्चय कोष (आठौँ संशोधन २०५३) ऐन २०१९, २०५३-०९-१७.pdf",
-      "size": 1069536,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 40,
+      "totalSections": 48,
       "totalSchedules": 0,
-      "totalRows": 40,
+      "totalRows": 48,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2677,7 +2677,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:01:40.027Z",
       "repoSynced": true
     },
     {
