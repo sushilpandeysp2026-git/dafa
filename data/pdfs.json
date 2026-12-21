@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:04:03.795Z",
+  "updatedAt": "2026-12-21T16:07:41.925Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3112,11 +3112,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नेपाल पर्यटन बोर्ड ऐन २०५३, २०५३-१०-२३.pdf",
-      "size": 740915,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 23,
+      "totalSections": 25,
       "totalSchedules": 0,
-      "totalRows": 23,
+      "totalRows": 25,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3127,7 +3127,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:07:29.115Z",
       "repoSynced": true
     },
     {
