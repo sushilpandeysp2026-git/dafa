@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T12:52:12.165Z",
+  "updatedAt": "2026-12-21T14:23:46.242Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2637,11 +2637,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "औषधि (तेस्रो संशोधन २०७९) ऐन २०३५, २०७९-०३-३१.pdf",
-      "size": 550693,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 42,
+      "totalSections": 44,
       "totalSchedules": 0,
-      "totalRows": 42,
+      "totalRows": 44,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2652,7 +2652,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T14:23:31.689Z",
       "repoSynced": true
     },
     {
