@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:53:33.452Z",
+  "updatedAt": "2026-12-21T16:59:04.169Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3312,11 +3312,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "प्रतिलिपि अधिकार ऐन २०५९, २०५९-०४-३०.pdf",
-      "size": 812341,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 41,
+      "totalSections": 43,
       "totalSchedules": 0,
-      "totalRows": 41,
+      "totalRows": 43,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3327,7 +3327,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:58:49.392Z",
       "repoSynced": true
     },
     {
