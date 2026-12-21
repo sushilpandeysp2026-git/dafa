@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:18:23.002Z",
+  "updatedAt": "2026-12-21T16:21:45.773Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3187,11 +3187,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नेपाल विद्युत प्राधिकरण (पहिलो संसोधन २०४९) ऐन २०४१, २०४९-०७-०६.pdf",
-      "size": 698820,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 44,
+      "totalSections": 43,
       "totalSchedules": 1,
-      "totalRows": 45,
+      "totalRows": 44,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3202,7 +3202,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:21:30.246Z",
       "repoSynced": true
     },
     {
