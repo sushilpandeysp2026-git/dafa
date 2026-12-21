@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:50:34.351Z",
+  "updatedAt": "2026-12-21T16:53:33.452Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3287,11 +3287,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "पर्यटन (दोस्रो संशोधन २०५३) ऐन २०३५,२०५३-१०-२३.pdf",
-      "size": 799987,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 75,
+      "totalSections": 81,
       "totalSchedules": 0,
-      "totalRows": 75,
+      "totalRows": 81,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3302,7 +3302,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:53:17.825Z",
       "repoSynced": true
     },
     {
