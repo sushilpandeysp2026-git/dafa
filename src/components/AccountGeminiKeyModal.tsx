@@ -27,6 +27,7 @@ export const AccountGeminiKeyModal: React.FC = () => {
     currentUser,
     isSignedIn,
     hasAccountKey,
+    hasGuestKey,
     keyHint,
     keyStatus,
     signInWithGoogle,
@@ -90,8 +91,13 @@ export const AccountGeminiKeyModal: React.FC = () => {
   const handleDelete = async () => {
     setStatusError('');
     setStatusSuccess('');
-    await clearAccountApiKey();
-    setStatusSuccess('खाताबाट Gemini Key हटाइयो।');
+    const res = await clearAccountApiKey();
+    if (res.ok) {
+      setInputKey('');
+      setStatusSuccess(res.message || 'खाताबाट Gemini Key हटाइयो। अब नयाँ Key राख्न सक्नुहुन्छ।');
+    } else {
+      setStatusError(res.message || 'Gemini Key हटाउन सकिएन।');
+    }
   };
 
   return (
@@ -150,11 +156,22 @@ export const AccountGeminiKeyModal: React.FC = () => {
                   <div className="text-[11px] text-slate-500">लग-इन खाता</div>
                   <div className="font-bold text-slate-900 truncate">{currentUser?.email}</div>
                 </div>
-                {hasAccountKey ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-bold shrink-0">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{keyHint || 'लिङ्क छ'}</span>
-                  </span>
+                {hasAccountKey || hasGuestKey ? (
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-bold">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{keyHint || 'लिङ्क छ'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer"
+                      title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Del</span>
+                    </button>
+                  </div>
                 ) : (
                   <span className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 font-bold shrink-0">
                     लिङ्क गर्न बाँकी
@@ -206,7 +223,7 @@ export const AccountGeminiKeyModal: React.FC = () => {
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-1">
-                  {hasAccountKey ? (
+                  {hasAccountKey || hasGuestKey ? (
                     <button
                       type="button"
                       onClick={() => void handleDelete()}

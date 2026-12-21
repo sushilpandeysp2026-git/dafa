@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  X, Copy, Check, ExternalLink, ShieldCheck, ChevronLeft, ChevronRight,
-  FileText, Folder, BookOpen, Sparkles, Database, RefreshCw, ArrowRight, KeyRound, LogIn, MessageSquareText,
-  GitCompare, Trash2
+  X, Copy, Check, ExternalLink, ChevronLeft, ChevronRight,
+  FileText, BookOpen, Sparkles, Database, RefreshCw, ArrowRight, KeyRound, LogIn, MessageSquareText,
+  GitCompare, Trash2, Volume2, VolumeX
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { LegalRow, DafaSummaryItem, StoredDafaSummaryRecord } from '../types';
@@ -41,6 +41,7 @@ import {
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
 import { LegalDisclaimerNotice } from './LegalDisclaimerNotice';
+import { speakLocalNepaliText, stopLocalNepaliSpeech } from '../utils/portalSmartSearch';
 
 interface TenColumnModalProps {
   row: LegalRow | null;
@@ -107,6 +108,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   const [updafaPromptCopied, setUpdafaPromptCopied] = useState(false);
   const [updafaDraftInput, setUpdafaDraftInput] = useState('');
   const [savingUpdafaDraft, setSavingUpdafaDraft] = useState(false);
+  const [isSpeakingSummary, setIsSpeakingSummary] = useState(false);
 
   const dafaDocId = row ? buildDafaSummaryDocId(row) : '';
 
@@ -164,13 +166,22 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
   useEffect(() => {
     setShowUpdafaPromptBox(false);
     setUpdafaDraftInput('');
+    stopLocalNepaliSpeech();
+    setIsSpeakingSummary(false);
   }, [dafaDocId, isOpen]);
+
+  useEffect(() => {
+    return () => {
+      stopLocalNepaliSpeech();
+    };
+  }, []);
 
   if (!isOpen || !row) return null;
 
   const canWriteMasterStore = Boolean(
     currentUser && (isAdminOrOwner || isCurrentUserAdminOrOwner(currentUser.uid))
   );
+  const showAdminSummaryTools = Boolean(isAdminOrOwner || canWriteMasterStore);
 
   const canUseGeminiAi = Boolean(canWriteMasterStore || hasPersonalKey);
 
@@ -417,317 +428,210 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
 
   const rawPdfUrl = isAdminOrOwner ? toGitHubRawUrl(row.pdf_path) : '';
 
+  const headlineBadge = displaySectionId
+    ? `${row.type || 'दफा'} ${displaySectionId}`
+    : displayAnusuchiId || row.type || 'विवरण';
+  const headlineTitle = displayTitleName || displayAnusuchiTitle || row.pdf_name;
+  const activePageStr = displayTitlePage || row.anusuchi_print_page || '';
+  const activePageRawNum = activePageStr ? devaToNum(activePageStr) : 0;
+  const activePagePhysNum = activePageRawNum ? toPhysicalPdfPage(row.pdf_path, activePageRawNum) : 0;
+  const pageBadgeLabel = activePageStr
+    ? activePagePhysNum && activePagePhysNum !== activePageRawNum
+      ? `पृष्ठ ${activePageStr} (PDF ${toDeva(activePagePhysNum)})`
+      : `पृष्ठ ${activePageStr}`
+    : '';
+  const pdfHighlightQuery =
+    [displaySectionId, displayTitleName].filter(Boolean).join(' ') ||
+    [displayAnusuchiId, displayAnusuchiTitle].filter(Boolean).join(' ');
+
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-5"
+      onClick={onClose}
+    >
       <FontSizeScope
         windowId="ten-column-modal"
-        className="relative bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full overflow-hidden transition-all animate-in fade-in zoom-in-95 duration-150"
+        className="relative bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full overflow-hidden transition-all animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-4 text-white flex items-center justify-between border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
-              <BookOpen className="w-5 h-5" />
+        {/* Clean Reader Header */}
+        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-4 sm:px-5 py-3.5 text-white flex items-start justify-between gap-3 border-b border-slate-800">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center text-indigo-200 shrink-0 mt-0.5">
+              <BookOpen className="w-4 h-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-base sm:text-lg text-white">
-                  मास्टर मोडल विवरण (Master Modal Data)
-                </h3>
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  <ShieldCheck className="w-3 h-3 mr-1" /> प्रमाणित
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                  {headlineBadge}
                 </span>
+                {pageBadgeLabel && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white/10 text-slate-200 border border-white/15">
+                    {pageBadgeLabel}
+                  </span>
+                )}
+                {row.type === 'संशोधन' && (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/25 text-cyan-200 border border-cyan-400/30">
+                    संशोधन
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-400 truncate max-w-md">
-                {row.pdf_name}
+              <h3 className="font-bold text-sm sm:text-base text-white leading-snug break-words">
+                {headlineTitle}
+              </h3>
+              <p className="text-[11px] text-slate-300 truncate">
+                {row.folder_name}
+                {row.subfolder_name ? ` › ${row.subfolder_name}` : ''} › {row.pdf_name}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <FontSizeControls variant="dark" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenPdfViewer && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPdfViewer(
+                    row.pdf_path,
+                    activePageStr || '1',
+                    pdfHighlightQuery
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                title="मूल PDF पृष्ठ खोल्नुहोस्"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">मूल PDF</span>
+              </button>
+            )}
+            <FontSizeControls variant="dark" className="hidden sm:inline-flex" />
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+              aria-label="बन्द गर्नुहोस्"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Modal Body: Master Table Columns */}
-        <div className="p-6 max-h-[75vh] overflow-y-auto space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {/* Column 1: Folder ID */}
-            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 hover:border-slate-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-bold">१</span>
-                Folder ID
+        {/* Clean Summary Body — No Duplicate 11-Box Form Clutter */}
+        <div className="p-4 sm:p-5 max-h-[75vh] overflow-y-auto space-y-3.5">
+          {/* Show compact secondary reference pill only when both Dafa & Anusuchi exist on the same row */}
+          {displaySectionId && displayAnusuchiId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200/70 text-xs text-indigo-950">
+              <div className="min-w-0">
+                <span className="font-bold">{displayAnusuchiId}</span>
+                {displayAnusuchiTitle && <span className="text-indigo-800"> · {displayAnusuchiTitle}</span>}
               </div>
-              <div className="font-semibold text-slate-900 text-sm font-mono bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                {row.folder_id || <span className="text-slate-400 italic">खाली</span>}
-              </div>
+              {row.anusuchi_print_page && onOpenPdfViewer && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenPdfViewer(
+                      row.pdf_path,
+                      row.anusuchi_print_page,
+                      [displayAnusuchiId, displayAnusuchiTitle].filter(Boolean).join(' ') || row.anusuchi_id
+                    )
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 hover:underline shrink-0 cursor-pointer"
+                >
+                  <span>अनुसूची पृष्ठ {row.anusuchi_print_page}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
             </div>
+          )}
 
-            {/* Column 2: Subfolder ID */}
-            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 hover:border-slate-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-bold">२</span>
-                Subfolder ID
-              </div>
-              <div className="font-semibold text-slate-900 text-sm font-mono bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                {row.subfolder_id ? (
-                  row.subfolder_id
-                ) : (
-                  <span className="text-slate-400 italic font-normal">खाली (वास्तविक Folder मा Subfolder छैन)</span>
-                )}
-              </div>
-            </div>
-
-            {/* Column 3: Folder Name */}
-            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 hover:border-slate-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-bold">३</span>
-                Folder Name
-              </div>
-              <div className="font-semibold text-slate-900 text-sm bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 flex items-center gap-1.5">
-                <Folder className="w-4 h-4 text-amber-500 shrink-0" />
-                <span>{row.folder_name}</span>
-              </div>
-            </div>
-
-            {/* Column 4: Subfolder Name */}
-            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 hover:border-slate-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-bold">४</span>
-                Subfolder Name
-              </div>
-              <div className="font-semibold text-slate-900 text-sm bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                {row.subfolder_name ? (
-                  <span className="flex items-center gap-1.5">
-                    <Folder className="w-4 h-4 text-blue-500 shrink-0" />
-                    {row.subfolder_name}
-                  </span>
-                ) : (
-                  <span className="text-slate-400 italic font-normal">खाली (Subfolder छैन)</span>
-                )}
-              </div>
-            </div>
-
-            {/* Column 5: PDF Name (User requested: "4. Paxi 5. pdf name rakhnus") */}
-            <div className="md:col-span-2 bg-rose-50/50 rounded-xl p-3.5 border border-rose-200 hover:border-rose-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-800 mb-1 flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-4 h-4 rounded bg-rose-200 text-rose-900 flex items-center justify-center text-[10px] font-bold">५</span>
-                  ५. PDF Name (फाइलको नाम)
-                </div>
-                {onOpenPdfViewer && (
-                  <button
-                    onClick={() =>
-                      onOpenPdfViewer(
-                        row.pdf_path,
-                        row.title_page || row.anusuchi_print_page || '1',
-                        [displaySectionId, displayTitleName].filter(Boolean).join(' ') ||
-                          [displayAnusuchiId, displayAnusuchiTitle].filter(Boolean).join(' ')
-                      )
-                    }
-                    className="text-xs text-rose-700 hover:text-rose-900 hover:underline flex items-center gap-1 font-semibold cursor-pointer"
-                  >
-                    <span>मूल PDF खोल्नुहोस्</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-              <div className="font-bold text-slate-900 text-sm bg-white px-3 py-2 rounded-lg border border-rose-200 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-red-600 shrink-0" />
-                <span className="truncate">{row.pdf_name}</span>
-              </div>
-            </div>
-
-            {/* Column 6: धारा/दफा/नियम/निर्देशन/बुँदा ID (Shifted to 6) */}
-            <div className="bg-amber-50/50 rounded-xl p-3.5 border border-amber-200/70 hover:border-amber-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-amber-200 text-amber-900 flex items-center justify-center text-[10px] font-bold">६</span>
-                धारा/दफा/नियम/निर्देशन/बुँदा ID
-              </div>
-              <div className="font-bold text-amber-950 text-base bg-white px-2.5 py-1.5 rounded-lg border border-amber-200">
-                {displaySectionId || <span className="text-slate-400 italic font-normal">खाली (अनुसूची रेकर्ड)</span>}
-              </div>
-            </div>
-
-            {/* Column 8: Title Page (Shifted to 8) */}
-            <div className="bg-amber-50/50 rounded-xl p-3.5 border border-amber-200/70 hover:border-amber-300 transition-colors">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-amber-200 text-amber-900 flex items-center justify-center text-[10px] font-bold">८</span>
-                Title Page
-              </div>
-              <div className="font-bold text-amber-900 text-base bg-white px-2.5 py-1.5 rounded-lg border border-amber-200 flex items-center justify-between gap-2">
-                <span>
-                  {displayTitlePage ? (() => {
-                    const rawN = devaToNum(displayTitlePage);
-                    const physN = toPhysicalPdfPage(row.pdf_path, rawN);
-                    return physN !== rawN
-                      ? `पृष्ठ नं. ${displayTitlePage} (PDF ${toDeva(physN)})`
-                      : `पृष्ठ नं. ${displayTitlePage}`;
-                  })() : <span className="text-slate-400 italic font-normal">खाली</span>}
-                </span>
-                {displayTitlePage && onOpenPdfViewer && (
-                  <button
-                    onClick={() =>
-                      onOpenPdfViewer(
-                        row.pdf_path,
-                        displayTitlePage,
-                        [displaySectionId, displayTitleName].filter(Boolean).join(' ') || displayTitleName
-                      )
-                    }
-                    className="text-xs text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
-                  >
-                    <span>PDF मा हेर्नुहोस्</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Column 7: धारा/दफा/नियम/निर्देशन/बुँदा Title Name (Shifted to 7, Span 2) */}
-            <div className="md:col-span-2 bg-slate-50 rounded-xl p-3.5 border border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                  <span className="w-4 h-4 rounded bg-indigo-100 text-indigo-700 flex items-center justify-center text-[10px] font-bold">७</span>
-                  धारा/दफा/नियम/निर्देशन/बुँदा Title Name
-                </div>
-                
-                {/* Sub-columns & type indicator */}
-                <div className="flex flex-wrap items-center gap-1 text-[10px] font-semibold">
-                  <span className={`px-2 py-0.5 rounded border transition-colors ${
-                    row.type === 'धारा' ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold shadow-xs' : 'bg-slate-100 text-slate-400 border-slate-200'
-                  }`}>
-                    धारा {row.type === 'धारा' && '✓'}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded border transition-colors ${
-                    row.type === 'दफा' ? 'bg-blue-100 text-blue-900 border-blue-300 font-bold shadow-xs' : 'bg-slate-100 text-slate-400 border-slate-200'
-                  }`}>
-                    दफा {row.type === 'दफा' && '✓'}
-                  </span>
-                  {row.type === 'संशोधन' && (
-                    <span className="px-2 py-0.5 rounded border bg-cyan-100 text-cyan-900 border-cyan-300 font-bold shadow-xs">
-                      संशोधन ✓
-                    </span>
-                  )}
-                  <span className={`px-2 py-0.5 rounded border transition-colors ${
-                    row.type === 'नियम' ? 'bg-emerald-100 text-emerald-900 border-emerald-300 font-bold shadow-xs' : 'bg-slate-100 text-slate-400 border-slate-200'
-                  }`}>
-                    नियम {row.type === 'नियम' && '✓'}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded border transition-colors ${
-                    row.type === 'निर्देशन' ? 'bg-purple-100 text-purple-900 border-purple-300 font-bold shadow-xs' : 'bg-slate-100 text-slate-400 border-slate-200'
-                  }`}>
-                    निर्देशन {row.type === 'निर्देशन' && '✓'}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded border transition-colors ${
-                    (row.type === 'बुँदा' || row.type === 'महल') ? 'bg-rose-100 text-rose-900 border-rose-300 font-bold shadow-xs' : 'bg-slate-100 text-slate-400 border-slate-200'
-                  }`}>
-                    बुँदा {(row.type === 'बुँदा' || row.type === 'महल') && '✓'}
-                  </span>
-                </div>
-              </div>
-              <div className="font-semibold text-slate-900 text-sm sm:text-base bg-white px-3 py-2.5 rounded-lg border border-slate-200 leading-relaxed shadow-2xs">
-                {displayTitleName || <span className="text-slate-400 italic font-normal">खाली (अनुसूची मात्र)</span>}
-              </div>
-            </div>
-
-            {/* Column 9: अनुसूची ID (Shifted to 9) */}
-            <div className="bg-indigo-50/50 rounded-xl p-3.5 border border-indigo-200/70">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-200 text-indigo-900 flex items-center justify-center text-[10px] font-bold">९</span>
-                अनुसूची ID
-              </div>
-              <div className="font-bold text-indigo-950 text-sm bg-white px-2.5 py-1.5 rounded-lg border border-indigo-200">
-                {displayAnusuchiId ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold">
-                    {displayAnusuchiId}
-                  </span>
-                ) : (
-                  <span className="text-slate-400 italic font-normal">खाली</span>
-                )}
-              </div>
-            </div>
-
-            {/* Column 11: अनुसूची Print Page (Shifted to 11) */}
-            <div className="bg-indigo-50/50 rounded-xl p-3.5 border border-indigo-200/70">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-200 text-indigo-900 flex items-center justify-center text-[10px] font-bold">११</span>
-                अनुसूची Print Page
-              </div>
-              <div className="font-bold text-indigo-900 text-sm bg-white px-2.5 py-1.5 rounded-lg border border-indigo-200 flex items-center justify-between gap-2">
-                <span>
-                  {row.anusuchi_print_page ? (() => {
-                    const rawN = devaToNum(row.anusuchi_print_page);
-                    const physN = toPhysicalPdfPage(row.pdf_path, rawN);
-                    return physN !== rawN
-                      ? `पृष्ठ नं. ${row.anusuchi_print_page} (PDF ${toDeva(physN)})`
-                      : `पृष्ठ नं. ${row.anusuchi_print_page}`;
-                  })() : <span className="text-slate-400 italic font-normal">खाली</span>}
-                </span>
-                {row.anusuchi_print_page && onOpenPdfViewer && (
-                  <button
-                    onClick={() =>
-                      onOpenPdfViewer(
-                        row.pdf_path,
-                        row.anusuchi_print_page,
-                        [displayAnusuchiId, displayAnusuchiTitle].filter(Boolean).join(' ') || row.anusuchi_id
-                      )
-                    }
-                    className="text-xs text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 font-medium cursor-pointer shrink-0"
-                  >
-                    <span>अनुसूची पृष्ठ हेर्नुहोस्</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Column 10: अनुसूची Title (Shifted to 10, Span 2) */}
-            <div className="md:col-span-2 bg-indigo-50/40 rounded-xl p-3.5 border border-indigo-200/60">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-800 mb-1 flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded bg-indigo-200 text-indigo-900 flex items-center justify-center text-[10px] font-bold">१०</span>
-                अनुसूची Title
-              </div>
-              <div className="font-medium text-slate-800 text-sm bg-white px-3 py-2 rounded-lg border border-indigo-100 leading-relaxed">
-                {displayAnusuchiTitle || <span className="text-slate-400 italic font-normal">खाली</span>}
-              </div>
-            </div>
-          </div>
-
-          {/* AI दफा सारांश (Turso मास्टर स्टोर + Gemini) */}
-          <div className="mt-4 rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/80 via-white to-emerald-50/50 p-4 shadow-xs">
+          {/* AI दफा र उपदफा सारांश (Direct Hero View) */}
+          <div className="rounded-xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-emerald-50/40 p-3.5 sm:p-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Sparkles className="w-4 h-4" />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <span>AI दफा सारांश</span>
-                    {dafaSummary && (
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                    <span>दफा र उपदफा सारांश</span>
+                    {showAdminSummaryTools && dafaSummary && (
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
                           dafaSaved
                             ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                             : 'bg-amber-100 text-amber-800 border-amber-300'
                         }`}
                       >
                         <Database className="w-3 h-3" />
-                        {dafaSaved ? 'मास्टर स्टोरमा सुरक्षित' : 'अस्थायी सारांश (सेभ बाँकी)'}
+                        {dafaSaved ? 'सुरक्षित' : 'सेभ बाँकी'}
                       </span>
                     )}
                   </h4>
-                  <p className="text-[11px] text-slate-500">
-                    पहिले Turso मास्टर स्टोरबाट खोजिन्छ; नयाँ दफा भए Gemini बाट तयार भई स्टोर अद्यावधिक हुन्छ।
-                  </p>
                 </div>
               </div>
 
+              <div className="flex items-center gap-2 flex-wrap">
+                {!dafaLoading && dafaSummary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSpeakingSummary) {
+                        stopLocalNepaliSpeech();
+                        setIsSpeakingSummary(false);
+                        return;
+                      }
+                      const speechParts: string[] = [];
+                      const heading = [
+                        getDisplaySectionId(row)
+                          ? `${row.type || 'दफा'} ${getDisplaySectionId(row)}`
+                          : row.anusuchi_id
+                            ? `अनुसूची ${row.anusuchi_id}`
+                            : '',
+                        getDisplaySectionTitle(row) || formatAnusuchiTitleClean(row.anusuchi_title) || '',
+                      ]
+                        .filter(Boolean)
+                        .join('। ');
+                      if (heading) speechParts.push(heading);
+                      if (dafaSummary.summaryNepali) {
+                        speechParts.push(dafaSummary.summaryNepali);
+                      }
+                      if (dafaSummary.keyObligations?.length) {
+                        speechParts.push(`मुख्य बुँदाहरू: ${dafaSummary.keyObligations.join('। ')}`);
+                      }
+                      if (dafaSummary.updafaSummary) {
+                        speechParts.push(`उपदफा सारांश: ${dafaSummary.updafaSummary}`);
+                      }
+                      if (dafaSummary.updafaItems?.length) {
+                        for (const item of dafaSummary.updafaItems) {
+                          const label = [item.label, item.title].filter(Boolean).join(' ');
+                          const line = [label, item.summaryNepali].filter(Boolean).join('। ');
+                          if (line) speechParts.push(line);
+                        }
+                      }
+                      const textToRead = speechParts.join('। ').trim();
+                      if (!textToRead) return;
+                      setIsSpeakingSummary(true);
+                      speakLocalNepaliText(textToRead, () => setIsSpeakingSummary(false));
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs ${
+                      isSpeakingSummary
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    }`}
+                  >
+                    {isSpeakingSummary ? (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5" />
+                        <span>रोक्नुहोस्</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>सुन्नुहोस्</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+              {showAdminSummaryTools && (
               <div className="flex items-center gap-2 flex-wrap">
                 {dafaSummary && !dafaSaved && onSignIn && (
                   <button
@@ -839,6 +743,8 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                   </span>
                 </button>
               </div>
+              )}
+              </div>
             </div>
 
             {dafaLoading && (
@@ -854,7 +760,7 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
               </div>
             )}
 
-            {!canUseGeminiAi && (!dafaSummary || !updafaReady) && (
+            {showAdminSummaryTools && !canUseGeminiAi && (!dafaSummary || !updafaReady) && (
               <div className="mb-2.5 rounded-lg bg-white border border-indigo-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-slate-700 text-[11px]">
                   <KeyRound className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -900,23 +806,27 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-purple-950">
                       <span>उपदफा सारांश (Updafa Breakdown)</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          updafaReady
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : 'bg-amber-100 text-amber-800 border-amber-300'
-                        }`}
-                      >
-                        {updafaReady ? 'Turso मा सेभ छ ✓' : 'उपदफा सारांश बाँकी'}
-                      </span>
+                      {showAdminSummaryTools && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            updafaReady
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-amber-100 text-amber-800 border-amber-300'
+                          }`}
+                        >
+                          {updafaReady ? 'Turso मा सेभ छ ✓' : 'उपदफा सारांश बाँकी'}
+                        </span>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowUpdafaPromptBox(v => !v)}
-                      className="text-[11px] font-bold text-purple-800 hover:underline cursor-pointer"
-                    >
-                      {showUpdafaPromptBox ? 'Prompt र सेभ बक्स लुकाउनुहोस्' : 'Auto Prompt / म्यानुअल सेभ'}
-                    </button>
+                    {showAdminSummaryTools && (
+                      <button
+                        type="button"
+                        onClick={() => setShowUpdafaPromptBox(v => !v)}
+                        className="text-[11px] font-bold text-purple-800 hover:underline cursor-pointer"
+                      >
+                        {showUpdafaPromptBox ? 'Prompt र सेभ बक्स लुकाउनुहोस्' : 'Auto Prompt / म्यानुअल सेभ'}
+                      </button>
+                    )}
                   </div>
 
                   {dafaSummary.updafaSummary && (
@@ -958,7 +868,13 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
 
                   {!updafaReady && !dafaSummary.updafaSummary && (
                     <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
-                      अझै उपदफा सारांश सेभ भएको छैन। माथिको <strong>“उपदफा सारांश Generate गर्नुहोस्”</strong> थिच्नुहोस् वा Auto Prompt कपी गरी पेस्ट गर्नुहोस्।
+                      {showAdminSummaryTools ? (
+                        <>
+                          अझै उपदफा सारांश सेभ भएको छैन। माथिको <strong>“उपदफा सारांश Generate गर्नुहोस्”</strong> थिच्नुहोस् वा Auto Prompt कपी गरी पेस्ट गर्नुहोस्।
+                        </>
+                      ) : (
+                        'यस दफामा छुट्टै उपदफा सारांश हाल उपलब्ध छैन।'
+                      )}
                     </div>
                   )}
                 </div>
@@ -968,19 +884,25 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
             {!dafaLoading && !dafaSummary && !dafaError && (
               <div className="space-y-2">
                 <div className="text-xs text-slate-500 bg-white/70 rounded-lg border border-dashed border-slate-300 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <span>यस दफा/अनुसूची र उपदफाको सारांश मास्टर स्टोरमा अझै सुरक्षित छैन।</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowUpdafaPromptBox(v => !v)}
-                    className="text-[11px] font-bold text-purple-700 hover:underline cursor-pointer"
-                  >
-                    {showUpdafaPromptBox ? 'Prompt लुकाउनुहोस्' : 'Auto Updafa Prompt हेर्नुहोस्'}
-                  </button>
+                  <span>
+                    {showAdminSummaryTools
+                      ? 'यस दफा/अनुसूची र उपदफाको सारांश मास्टर स्टोरमा अझै सुरक्षित छैन।'
+                      : 'यस दफा/अनुसूचीको सारांश हाल उपलब्ध छैन।'}
+                  </span>
+                  {showAdminSummaryTools && (
+                    <button
+                      type="button"
+                      onClick={() => setShowUpdafaPromptBox(v => !v)}
+                      className="text-[11px] font-bold text-purple-700 hover:underline cursor-pointer"
+                    >
+                      {showUpdafaPromptBox ? 'Prompt लुकाउनुहोस्' : 'Auto Updafa Prompt हेर्नुहोस्'}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
 
-            {showUpdafaPromptBox && (
+            {showAdminSummaryTools && showUpdafaPromptBox && (
               <div className="mt-3 rounded-xl border border-purple-200 bg-white p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-purple-950">
@@ -1063,36 +985,36 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
         </div>
 
         {/* Modal Footer with Controls */}
-        <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="bg-slate-50 px-4 sm:px-5 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={onPrev}
               disabled={!hasPrev}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
-              <span>अघिल्लो (Prev)</span>
+              <span>अघिल्लो</span>
             </button>
             <button
               onClick={onNext}
               disabled={!hasNext}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
-              <span>पछिल्लो (Next)</span>
+              <span>पछिल्लो</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {onCompareRow && (
               <button
                 type="button"
                 onClick={() => onCompareRow(row)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition-colors cursor-pointer"
                 title="यस दफालाई अर्को ऐन वा संशोधनसँग साइड-बाइ-साइड तुलना गर्नुहोस्"
               >
                 <GitCompare className="w-3.5 h-3.5" />
-                <span>तुलना गर्नुहोस्</span>
+                <span>तुलना</span>
               </button>
             )}
             {onAskInChat && (
@@ -1106,33 +1028,34 @@ export const TenColumnModal: React.FC<TenColumnModalProps> = ({
                     summarySnippet: dafaSummary?.summaryNepali,
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 transition-colors cursor-pointer"
               >
                 <MessageSquareText className="w-3.5 h-3.5" />
-                <span>AI च्याटमा सोध्नुहोस्</span>
+                <span>AI च्याट</span>
               </button>
             )}
             <button
               onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 transition-colors cursor-pointer"
+              title="दफा विवरण कपी गर्नुहोस्"
             >
               {copied ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">कपि भयो!</span>
+                  <span className="text-emerald-700">कपी भयो</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5" />
-                  <span>१० स्तम्भ डेटा कपि</span>
+                  <span>कपी</span>
                 </>
               )}
             </button>
             <button
               onClick={onClose}
-              className="px-4 py-1.5 rounded-lg text-xs font-medium text-white bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer"
             >
-              बन्द गर्नुहोस्
+              बन्द
             </button>
           </div>
         </div>

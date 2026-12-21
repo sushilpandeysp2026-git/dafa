@@ -896,10 +896,11 @@ export function useUserGeminiKeySession() {
     [saveAccountApiKey]
   );
 
-  const clearAccountApiKey = useCallback(async (): Promise<void> => {
+  const clearAccountApiKey = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
     clearStoredGuestKey();
     const user = getActiveAuthUser();
     if (!user) {
+      lastLoadedUid = '';
       emitSnapshot({
         currentUser: null,
         isSignedIn: false,
@@ -912,17 +913,35 @@ export function useUserGeminiKeySession() {
         keyMessage: '',
         verifiedMeta: {},
       });
-      return;
+      return { ok: true, message: 'व्यक्तिगत Gemini Key हटाइयो। अब नयाँ Key राख्न सक्नुहुन्छ।' };
     }
     try {
       const token = await user.getIdToken();
-      await safeFetchJson('/api/user-gemini-key', {
+      const { ok, data } = await safeFetchJson('/api/user-gemini-key', {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-    } catch {
-      // ignore error
+      if (!ok) {
+        const errMsg = data?.error || data?.messageNe || 'खाताबाट Gemini Key हटाउन सकिएन। कृपया पुनः प्रयास गर्नुहोस्।';
+        emitSnapshot({
+          ...sharedSnapshot,
+          hasGuestKey: false,
+          guestApiKey: '',
+          keyMessage: errMsg,
+        });
+        return { ok: false, message: errMsg };
+      }
+    } catch (err: any) {
+      const errMsg = err?.message || 'नेटवर्क त्रुटि: Gemini Key हटाउन सकिएन।';
+      emitSnapshot({
+        ...sharedSnapshot,
+        hasGuestKey: false,
+        guestApiKey: '',
+        keyMessage: errMsg,
+      });
+      return { ok: false, message: errMsg };
     }
+    lastLoadedUid = '';
     emitSnapshot({
       currentUser: user,
       isSignedIn: true,
@@ -935,6 +954,7 @@ export function useUserGeminiKeySession() {
       keyMessage: '',
       verifiedMeta: {},
     });
+    return { ok: true, message: 'Gemini Key हटाइयो। अब नयाँ Key राख्न सक्नुहुन्छ।' };
   }, []);
 
   const hasPersonalKey = Boolean(state.hasAccountKey || state.hasGuestKey);

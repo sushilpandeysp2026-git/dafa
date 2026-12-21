@@ -51,6 +51,7 @@ import {
   type LocalPortalAiSearchResult,
 } from '../utils/portalSmartSearch';
 import { SearchFeedbackControls } from './SearchFeedbackControls';
+import { ScopedSearchMicButton } from './ScopedSearchMicButton';
 
 interface DocumentCardQuickSearchProps {
   isAdminOrOwner?: boolean;
@@ -277,10 +278,8 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     }
   };
 
-  const handleSearchSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const activeQuery = query.trim();
+  const runScopedDocSearch = async (rawQuery: string) => {
+    const activeQuery = rawQuery.trim();
     setSubmittedQuery(activeQuery);
     setLimit(5);
     if (!activeQuery) {
@@ -388,6 +387,12 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
     }
   };
 
+  const handleSearchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    await runScopedDocSearch(query);
+  };
+
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     stopLocalNepaliSpeech();
@@ -459,6 +464,20 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
             </button>
           )}
         </div>
+
+        <ScopedSearchMicButton
+          size="xs"
+          title={`${shortTitle || pdfName} भित्र आवाजबाट खोज्नुहोस्`}
+          onInterim={text => {
+            setQuery(text);
+          }}
+          onFinal={transcript => {
+            setQuery(transcript);
+            setAiError('');
+            void runScopedDocSearch(transcript);
+          }}
+          onError={msg => setAiError(msg)}
+        />
 
         <button
           type="submit"

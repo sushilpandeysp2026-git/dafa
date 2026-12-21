@@ -618,17 +618,40 @@ export const LegalReportAndAnalyzerModal: React.FC<LegalReportAndAnalyzerModalPr
 
           <div className="flex items-center gap-2 shrink-0">
             {!isAdminOrOwner && (
-              <button
-                type="button"
-                onClick={() => {
-                  setKeyMsg(null);
-                  setShowKeyBox(v => !v);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{hasPersonalKey ? 'मेरो Key' : 'Gemini Key राख्नुहोस्'}</span>
-              </button>
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKeyMsg(null);
+                    setShowKeyBox(v => !v);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>{hasPersonalKey ? 'मेरो Key' : 'Gemini Key राख्नुहोस्'}</span>
+                </button>
+                {hasPersonalKey && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setKeyMsg(null);
+                      const res = await clearPersonalApiKey();
+                      setKeyInput('');
+                      setShowKeyBox(true);
+                      setKeyMsg(
+                        res.ok
+                          ? { type: 'ok', text: res.message || 'व्यक्तिगत Key हटाइयो। अब नयाँ Key राख्नुहोस्।' }
+                          : { type: 'err', text: res.message || 'Key हटाउन सकिएन।' }
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer"
+                    title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Del</span>
+                  </button>
+                )}
+              </div>
             )}
             <VoiceSpeedLockControls variant="dark" compact />
             <FontSizeControls variant="dark" className="hidden sm:inline-flex" />
@@ -704,13 +727,19 @@ export const LegalReportAndAnalyzerModal: React.FC<LegalReportAndAnalyzerModalPr
                   <button
                     type="button"
                     onClick={async () => {
-                      await clearPersonalApiKey();
-                      setKeyMsg({ type: 'ok', text: 'व्यक्तिगत Key हटाइयो।' });
+                      const res = await clearPersonalApiKey();
+                      setKeyInput('');
+                      setKeyMsg(
+                        res.ok
+                          ? { type: 'ok', text: res.message || 'व्यक्तिगत Key हटाइयो।' }
+                          : { type: 'err', text: res.message || 'Key हटाउन सकिएन।' }
+                      );
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold text-xs cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs cursor-pointer shrink-0"
+                    title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>हटाऊ</span>
+                    <span>Del</span>
                   </button>
                 )}
               </div>

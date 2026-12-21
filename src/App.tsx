@@ -175,7 +175,6 @@ import {
   BookOpen,
   Database,
   FilePlus2,
-  Columns,
   CheckCircle2,
   GitCompare,
   ShieldCheck,
@@ -536,6 +535,7 @@ export default function App() {
   // MD + PDF Sync navigation context
   const [mdSyncDoc, setMdSyncDoc] = useState<string>('१.१. नेपालको संबिधान (२०७२-०६-०३).pdf');
   const [mdSyncPage, setMdSyncPage] = useState<string>('३');
+  const [mdSyncReturnTab, setMdSyncReturnTab] = useState<string>('folder-1');
 
   // Modal inspection state
   const [activeModalRow, setActiveModalRow] = useState<LegalRow | null>(null);
@@ -2192,6 +2192,9 @@ export default function App() {
 
   // Switch to MD + PDF Sync Dual View with a specific document
   const handleOpenInMdSync = (filename: string, page: string = '1') => {
+    if (activeTab !== 'md-sync') {
+      setMdSyncReturnTab(activeTab);
+    }
     setMdSyncDoc(filename);
     setMdSyncPage(page);
     switchTab('md-sync');
@@ -2835,23 +2838,6 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => switchTab('md-sync')}
-            className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
-              visualTab === 'md-sync'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            {isTabTransitioning && visualTab === 'md-sync' ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Columns className="w-4 h-4" />
-            )}
-            <span>MD + PDF सिंक</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => switchTab('compare')}
             className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg font-semibold text-xs sm:text-sm transition-colors cursor-pointer ${
               visualTab === 'compare'
@@ -3136,20 +3122,40 @@ export default function App() {
           </Suspense>
         )}
 
-        {/* Markdown Reader & Synchronized PDF Dual View */}
+        {/* Markdown Reader & Synchronized PDF Dual View (launched inline from folder/table/row) */}
         {activeTab === 'md-sync' && (
-          <Suspense fallback={<LazyViewFallback />}>
-            <MarkdownPdfSyncView
-              documents={documents}
-              allRows={allRows}
-              initialDocFilename={mdSyncDoc}
-              initialPage={mdSyncPage}
-              suspended={pdfViewerOpen}
-              isAdminOrOwner={isAdminOrOwner}
-              cachedDafaMap={cachedDafaMap}
-              onOpen10ColumnTable={handleSelectDocFromDirectory}
-            />
-          </Suspense>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => switchTab(mdSyncReturnTab || 'folder-1')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold shadow-2xs cursor-pointer"
+              >
+                <span>
+                  {mdSyncReturnTab === 'all' ? '← मास्टर तालिकामा फर्कनुहोस्' : '← फोल्डरमा फर्कनुहोस्'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchTab('all')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                <span>मास्टर तालिका</span>
+              </button>
+            </div>
+            <Suspense fallback={<LazyViewFallback />}>
+              <MarkdownPdfSyncView
+                documents={documents}
+                allRows={allRows}
+                initialDocFilename={mdSyncDoc}
+                initialPage={mdSyncPage}
+                suspended={pdfViewerOpen}
+                isAdminOrOwner={isAdminOrOwner}
+                cachedDafaMap={cachedDafaMap}
+                onOpen10ColumnTable={handleSelectDocFromDirectory}
+              />
+            </Suspense>
+          </div>
         )}
 
         {/* Side-by-Side Compare View */}

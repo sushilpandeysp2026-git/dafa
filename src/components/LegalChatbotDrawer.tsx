@@ -1127,15 +1127,37 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
         <div className="px-4 sm:px-5 py-2 bg-slate-50 border-b border-slate-200 space-y-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {canUseGeminiAi ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold truncate">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {currentUser?.email ? `${currentUser.email} · ` : ''}
-                  {isAdminOrOwner
-                    ? 'Admin/Owner Gemini AI मोड सक्रिय'
-                    : `तपाईंको व्यक्तिगत Gemini Key सक्रिय (${keyHint || 'सक्रिय'})`}
+              <div className="inline-flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold truncate min-w-0">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {currentUser?.email ? `${currentUser.email} · ` : ''}
+                    {isAdminOrOwner
+                      ? 'Admin/Owner Gemini AI मोड सक्रिय'
+                      : `तपाईंको व्यक्तिगत Gemini Key सक्रिय (${keyHint || 'सक्रिय'})`}
+                  </span>
                 </span>
-              </span>
+                {!isAdminOrOwner && hasPersonalKey && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await clearPersonalApiKey();
+                      setApiKeyInput('');
+                      setShowKeyPanel(true);
+                      setApiKeyFeedback(
+                        res.ok
+                          ? { type: 'ok', text: res.message || 'व्यक्तिगत Gemini Key हटाइयो। अब नयाँ Key राख्नुहोस्।' }
+                          : { type: 'err', text: res.message || 'Gemini Key हटाउन सकिएन।' }
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer shrink-0"
+                    title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Del</span>
+                  </button>
+                )}
+              </div>
             ) : (
               <span className="inline-flex items-center gap-1.5 text-emerald-800 font-bold truncate">
                 <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -1230,17 +1252,25 @@ export const LegalChatbotDrawer: React.FC<LegalChatbotDrawerProps> = ({
                     <button
                       type="button"
                       onClick={async () => {
-                        await clearPersonalApiKey();
+                        const res = await clearPersonalApiKey();
                         setApiKeyInput('');
-                        setApiKeyFeedback({
-                          type: 'ok',
-                          text: 'व्यक्तिगत Gemini Key हटाइयो। अब निःशुल्क मोबाइल आवाज मोड सक्रिय छ।',
-                        });
+                        setApiKeyFeedback(
+                          res.ok
+                            ? {
+                                type: 'ok',
+                                text: res.message || 'व्यक्तिगत Gemini Key हटाइयो। अब नयाँ Key राख्नुहोस्।',
+                              }
+                            : {
+                                type: 'err',
+                                text: res.message || 'Gemini Key हटाउन सकिएन।',
+                              }
+                        );
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold text-xs cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs cursor-pointer shrink-0"
+                      title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>हटाउनुहोस्</span>
+                      <span>Del</span>
                     </button>
                   )}
                 </div>

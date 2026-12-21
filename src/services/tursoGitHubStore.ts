@@ -3088,16 +3088,30 @@ export async function deleteUserGeminiKey(
 
   if (isTursoConfigured()) {
     const client = await ensureTursoSchema();
-    await client.execute({
-      sql: `DELETE FROM user_gemini_keys WHERE uid = ? OR LOWER(email) = ?`,
-      args: [cleanUid, cleanEmail],
-    });
+    const conditions: string[] = [];
+    const args: string[] = [];
+    if (cleanUid) {
+      conditions.push('uid = ?');
+      args.push(cleanUid);
+    }
+    if (cleanEmail) {
+      conditions.push('LOWER(email) = ?');
+      args.push(cleanEmail);
+    }
+    if (conditions.length > 0) {
+      await client.execute({
+        sql: `DELETE FROM user_gemini_keys WHERE ${conditions.join(' OR ')}`,
+        args,
+      });
+    }
   } else {
     const localMap = readLocalUserKeysMap();
-    delete localMap[cleanUid];
-    for (const [k, v] of Object.entries(localMap)) {
-      if (normalizeEmail(v.email) === cleanEmail) {
-        delete localMap[k];
+    if (cleanUid) delete localMap[cleanUid];
+    if (cleanEmail) {
+      for (const [k, v] of Object.entries(localMap)) {
+        if (normalizeEmail(v.email) === cleanEmail) {
+          delete localMap[k];
+        }
       }
     }
     writeLocalUserKeysMap(localMap);

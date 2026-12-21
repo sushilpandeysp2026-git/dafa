@@ -82,6 +82,7 @@ import {
   speakLocalNepaliText,
   stopLocalNepaliSpeech,
   type LocalPortalAiSearchResult,
+  type PortalSearchPresetScope,
 } from '../utils/portalSmartSearch';
 import { hydrateSharedLearningRules } from '../services/searchQaSyncService';
 import { SearchFeedbackControls } from './SearchFeedbackControls';
@@ -170,6 +171,68 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   const [speakingSabdakoshId, setSpeakingSabdakoshId] = useState<string | null>(null);
   const [limit, setLimit] = useState(12);
 
+  // Smart Scope Selector: Portal (All) | Folder | Single PDF
+  const [scopeMode, setScopeMode] = useState<'portal' | 'folder' | 'pdf'>('portal');
+  const [selectedScopeFolderId, setSelectedScopeFolderId] = useState<string>('');
+  const [selectedScopePdfPath, setSelectedScopePdfPath] = useState<string>('');
+
+  const availableScopeFolders = useMemo(() => {
+    const map = new Map<string, { folderId: string; folderName: string }>();
+    for (const row of allRows) {
+      if (row.folder_id && !map.has(row.folder_id)) {
+        map.set(row.folder_id, {
+          folderId: row.folder_id,
+          folderName: row.folder_name || row.folder_id,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.folderId.localeCompare(b.folderId, 'ne', { numeric: true })
+    );
+  }, [allRows]);
+
+  const availableScopePdfs = useMemo(() => {
+    const docs = documents && documents.length > 0
+      ? documents
+      : Array.from(
+          new Map(
+            allRows.map(r => [
+              r.pdf_path || r.pdf_name,
+              {
+                filename: r.pdf_name,
+                path: r.pdf_path,
+                folderId: r.folder_id,
+                folderName: r.folder_name,
+              } as DocumentSummary,
+            ])
+          ).values()
+        );
+    const filtered = selectedScopeFolderId
+      ? docs.filter(d => d.folderId === selectedScopeFolderId)
+      : docs;
+    return [...filtered].sort((a, b) => (a.filename || '').localeCompare(b.filename || '', 'ne'));
+  }, [documents, allRows, selectedScopeFolderId]);
+
+  const activePresetScope: PortalSearchPresetScope = useMemo(() => {
+    if (scopeMode === 'pdf' && selectedScopePdfPath) {
+      const doc = availableScopePdfs.find(d => d.path === selectedScopePdfPath);
+      return {
+        type: 'pdf',
+        pdfPath: selectedScopePdfPath,
+        pdfName: doc?.filename || selectedScopePdfPath.split('/').pop() || '',
+      };
+    }
+    if ((scopeMode === 'folder' || scopeMode === 'pdf') && selectedScopeFolderId) {
+      const folder = availableScopeFolders.find(f => f.folderId === selectedScopeFolderId);
+      return {
+        type: 'folder',
+        folderId: selectedScopeFolderId,
+        folderName: folder?.folderName || selectedScopeFolderId,
+      };
+    }
+    return { type: 'portal' };
+  }, [scopeMode, selectedScopeFolderId, selectedScopePdfPath, availableScopeFolders, availableScopePdfs]);
+
   React.useEffect(() => {
     return () => {
       stopSabdakoshSpeech();
@@ -243,8 +306,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
   );
 
   const runLocalAiEngine = React.useCallback(
-    async (rawText: string, filterOverride?: 'all' | 'dafa' | 'anusuchi' | 'sabdartha') => {
+    async (
+      rawText: string,
+      filterOverride?: 'all' | 'dafa' | 'anusuchi' | 'sabdartha',
+      scopeOverride?: PortalSearchPresetScope
+    ) => {
       const activeKind = filterOverride ?? kindFilter;
+      const activeScope = scopeOverride ?? activePresetScope;
       const trimmed = rawText.trim();
       if (!trimmed || activeKind === 'sabdartha') {
         setLocalAiResult(null);
@@ -260,9 +328,9 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
           allRows,
           cachedDafaMap,
           cachedPdfSummaries,
-          presetScope: { type: 'portal' },
+          presetScope: activeScope,
           kindFilter: activeKind === 'dafa' || activeKind === 'anusuchi' ? activeKind : 'all',
-          maxDistinctPdfs: 3,
+          maxDistinctPdfs: activeScope.type === 'pdf' ? 1 : 3,
         });
         if (seq !== localAiSeqRef.current) return;
         setLocalAiResult(res);
@@ -276,7 +344,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
         }
       }
     },
-    [allRows, cachedDafaMap, cachedPdfSummaries, documents, kindFilter]
+    [allRows, cachedDafaMap, cachedPdfSummaries, documents, kindFilter, activePresetScope]
   );
 
   React.useEffect(() => {
@@ -310,7 +378,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       documents: documents || [],
       allRows,
       cachedPdfSummaries,
-      presetScope: { type: 'portal' },
+      presetScope: activePresetScope,
     });
     const scopedQ = portalScope.effectiveQuery || trimmed;
     const effectiveLexQ = transliterateRomanQuestionTokens(scopedQ) || scopedQ;
@@ -373,7 +441,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       effectiveQuery: scopedQ,
       scopedRows: portalScope.scopedRows,
     };
-  }, [allRows, rowDafaMap, pdfSummaryLookup, cachedPdfSummaries, documents, submittedQuery, kindFilter]);
+  }, [allRows, rowDafaMap, pdfSummaryLookup, cachedPdfSummaries, documents, submittedQuery, kindFilter, activePresetScope]);
 
   const mergedMatches = useMemo(() => {
     const base = searchResult.matches;
@@ -416,7 +484,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       return;
     }
 
-    const requestSignature = `${activeQuery}::${activeGoogle ? 'G' : 'PDF'}`;
+    const scopeSig =
+      activePresetScope.type === 'pdf'
+        ? `PDF:${activePresetScope.pdfPath}`
+        : activePresetScope.type === 'folder'
+        ? `F:${activePresetScope.folderId}`
+        : 'ALL';
+    const requestSignature = `${activeQuery}::${activeGoogle ? 'G' : 'PDF'}::${scopeSig}`;
     if (requestSignature === lastAiQueryKey && aiResult && !aiError) {
       return;
     }
@@ -431,7 +505,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
         documents: documents || [],
         allRows,
         cachedPdfSummaries,
-        presetScope: { type: 'portal' },
+        presetScope: activePresetScope,
       });
       const canReuseComputed = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
       const topRows = canReuseComputed
@@ -575,15 +649,52 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
         <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
           {canUseGeminiAi ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>
-                {currentUser?.email ? `${currentUser.email} · ` : ''}
-                {isAdminOrOwner
-                  ? 'Owner AI खोज सक्रिय'
-                  : `व्यक्तिगत Gemini Key सक्रिय (${keyHint || 'सक्रिय'})`}
+            <div className="inline-flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold min-w-0">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate">
+                  {currentUser?.email ? `${currentUser.email} · ` : ''}
+                  {isAdminOrOwner
+                    ? 'Owner AI खोज सक्रिय'
+                    : `व्यक्तिगत Gemini Key सक्रिय (${keyHint || 'सक्रिय'})`}
+                </span>
               </span>
-            </span>
+              {!isAdminOrOwner && hasPersonalKey && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKeyMsg(null);
+                      setShowKeyBox(v => !v);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-bold cursor-pointer shrink-0"
+                    title="Gemini Key बदल्नुहोस्"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>बदल्नुहोस्</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setKeyMsg(null);
+                      const res = await clearPersonalApiKey();
+                      setKeyInput('');
+                      setShowKeyBox(true);
+                      setKeyMsg(
+                        res.ok
+                          ? { type: 'ok', text: res.message || 'व्यक्तिगत Key हटाइयो। अब नयाँ Key राख्नुहोस्।' }
+                          : { type: 'err', text: res.message || 'Key हटाउन सकिएन।' }
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer shrink-0"
+                    title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Del</span>
+                  </button>
+                </>
+              )}
+            </div>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
               <Search className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -600,6 +711,121 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
           </span>
           <FontSizeControls variant="light" />
         </div>
+      </div>
+
+      {/* Smart Scope Selector Row: Portal (All) | Folder | Single PDF */}
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="font-bold text-slate-600 shrink-0">खोज क्षेत्र:</span>
+        <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 shrink-0">
+          {(
+            [
+              { id: 'portal', label: 'सबै' },
+              { id: 'folder', label: 'फोल्डर' },
+              { id: 'pdf', label: 'एउटा PDF' },
+            ] as const
+          ).map(opt => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setScopeMode(opt.id);
+                setLastAiQueryKey('');
+                let nextScope: PortalSearchPresetScope = { type: 'portal' };
+                if (opt.id === 'portal') {
+                  setSelectedScopeFolderId('');
+                  setSelectedScopePdfPath('');
+                } else if (opt.id === 'folder') {
+                  const fid = selectedScopeFolderId || availableScopeFolders[0]?.folderId || '';
+                  setSelectedScopeFolderId(fid);
+                  setSelectedScopePdfPath('');
+                  const fname = availableScopeFolders.find(f => f.folderId === fid)?.folderName || fid;
+                  if (fid) nextScope = { type: 'folder', folderId: fid, folderName: fname };
+                } else if (opt.id === 'pdf') {
+                  const doc =
+                    availableScopePdfs.find(d => d.path === selectedScopePdfPath) ||
+                    availableScopePdfs[0];
+                  if (doc) {
+                    setSelectedScopePdfPath(doc.path);
+                    nextScope = { type: 'pdf', pdfPath: doc.path, pdfName: doc.filename };
+                  }
+                }
+                if (submittedQuery.trim() && kindFilter !== 'sabdartha') {
+                  void runLocalAiEngine(submittedQuery.trim(), kindFilter, nextScope);
+                }
+              }}
+              className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                scopeMode === opt.id
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {(scopeMode === 'folder' || scopeMode === 'pdf') && (
+          <select
+            value={selectedScopeFolderId}
+            onChange={e => {
+              const fid = e.target.value;
+              setSelectedScopeFolderId(fid);
+              setSelectedScopePdfPath('');
+              setLastAiQueryKey('');
+              const fname = availableScopeFolders.find(f => f.folderId === fid)?.folderName || fid;
+              const nextScope: PortalSearchPresetScope = fid
+                ? { type: 'folder', folderId: fid, folderName: fname }
+                : { type: 'portal' };
+              if (submittedQuery.trim() && kindFilter !== 'sabdartha') {
+                void runLocalAiEngine(submittedQuery.trim(), kindFilter, nextScope);
+              }
+            }}
+            className="max-w-full sm:max-w-[210px] px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50/50 text-slate-800 font-semibold text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            aria-label="फोल्डर छान्नुहोस्"
+          >
+            {scopeMode === 'pdf' && <option value="">सबै फोल्डरका PDF</option>}
+            {availableScopeFolders.map(f => (
+              <option key={f.folderId} value={f.folderId}>
+                {f.folderName}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {scopeMode === 'pdf' && (
+          <select
+            value={selectedScopePdfPath}
+            onChange={e => {
+              const pPath = e.target.value;
+              setSelectedScopePdfPath(pPath);
+              setLastAiQueryKey('');
+              const doc = availableScopePdfs.find(d => d.path === pPath);
+              const nextScope: PortalSearchPresetScope = pPath
+                ? { type: 'pdf', pdfPath: pPath, pdfName: doc?.filename || '' }
+                : selectedScopeFolderId
+                ? {
+                    type: 'folder',
+                    folderId: selectedScopeFolderId,
+                    folderName:
+                      availableScopeFolders.find(f => f.folderId === selectedScopeFolderId)?.folderName ||
+                      selectedScopeFolderId,
+                  }
+                : { type: 'portal' };
+              if (submittedQuery.trim() && kindFilter !== 'sabdartha') {
+                void runLocalAiEngine(submittedQuery.trim(), kindFilter, nextScope);
+              }
+            }}
+            className="max-w-full sm:max-w-[260px] px-2 py-1 rounded-lg border border-rose-200 bg-rose-50/50 text-slate-800 font-semibold text-[11px] focus:outline-none focus:ring-1 focus:ring-rose-500"
+            aria-label="PDF छान्नुहोस्"
+          >
+            <option value="">PDF छान्नुहोस् ({toDevaDigits(availableScopePdfs.length)})</option>
+            {availableScopePdfs.map(d => (
+              <option key={d.path} value={d.path}>
+                {d.filename.replace(/\.pdf$/i, '')}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Row 2: Search Box ("कुनै पनि विवरण खोज्नुहोस्") + Side Google Checkbox + Search Button */}
@@ -807,13 +1033,19 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    await clearPersonalApiKey();
-                    setKeyMsg({ type: 'ok', text: 'व्यक्तिगत Key हटाइयो।' });
+                    const res = await clearPersonalApiKey();
+                    setKeyInput('');
+                    setKeyMsg(
+                      res.ok
+                        ? { type: 'ok', text: res.message || 'व्यक्तिगत Key हटाइयो।' }
+                        : { type: 'err', text: res.message || 'Key हटाउन सकिएन।' }
+                    );
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold text-xs cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs cursor-pointer shrink-0"
+                  title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>हटाउनुहोस्</span>
+                  <span>Del</span>
                 </button>
               )}
             </div>

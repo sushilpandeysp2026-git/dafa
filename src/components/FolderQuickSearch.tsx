@@ -76,6 +76,7 @@ import {
   type LocalPortalAiSearchResult,
 } from '../utils/portalSmartSearch';
 import { SearchFeedbackControls } from './SearchFeedbackControls';
+import { ScopedSearchMicButton } from './ScopedSearchMicButton';
 
 interface FolderQuickSearchProps {
   isAdminOrOwner?: boolean;
@@ -255,6 +256,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
   const {
     hasPersonalKey,
     userApiKey,
+    keyHint,
     keyStatus,
     verifiedMeta,
     savePersonalApiKey,
@@ -728,6 +730,28 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
           )}
         </div>
 
+        <ScopedSearchMicButton
+          size="sm"
+          title={`${folderName} भित्र आवाजबाट खोज्नुहोस्`}
+          onInterim={text => {
+            setQuery(text);
+          }}
+          onFinal={transcript => {
+            setQuery(transcript);
+            setSubmittedQuery(transcript);
+            setAiError('');
+            setLimit(8);
+            if (kindFilter === 'sabdartha') {
+              setAiResult(null);
+              setLocalAiResult(null);
+              return;
+            }
+            void runLocalFolderAiEngine(transcript);
+            void runFolderAiSearch(transcript);
+          }}
+          onError={msg => setAiError(msg)}
+        />
+
         {/* Folder-scope & External Internet Toggle + Search Button */}
         <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
           <label
@@ -758,6 +782,42 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             <Globe className={`w-3 h-3 ${useExternalInternet ? 'text-emerald-600' : 'text-slate-500'}`} />
             <span>बाह्य इन्टरनेट</span>
           </label>
+
+          {!isAdminOrOwner && hasPersonalKey && (
+            <div className="inline-flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setKeyMsg(null);
+                  setShowKeyBox(v => !v);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold cursor-pointer"
+                title={`व्यक्तिगत Gemini Key (${keyHint || 'सक्रिय'}) बदल्नुहोस्`}
+              >
+                <KeyRound className="w-3 h-3" />
+                <span className="hidden sm:inline">{keyHint || 'Key'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setKeyMsg(null);
+                  const res = await clearPersonalApiKey();
+                  setKeyInput('');
+                  setShowKeyBox(true);
+                  setKeyMsg(
+                    res.ok
+                      ? { type: 'ok', text: res.message || 'Key हटाइयो। अब नयाँ Key राख्नुहोस्।' }
+                      : { type: 'err', text: res.message || 'Key हटाउन सकिएन।' }
+                  );
+                }}
+                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-bold cursor-pointer"
+                title="Gemini Key हटाउनुहोस् र नयाँ राख्नुहोस्"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Del</span>
+              </button>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -883,13 +943,19 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    await clearPersonalApiKey();
-                    setKeyMsg({ type: 'ok', text: 'Key हटाइयो।' });
+                    const res = await clearPersonalApiKey();
+                    setKeyInput('');
+                    setKeyMsg(
+                      res.ok
+                        ? { type: 'ok', text: res.message || 'Key हटाइयो।' }
+                        : { type: 'err', text: res.message || 'Key हटाउन सकिएन।' }
+                    );
                   }}
-                  className="p-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer shrink-0"
-                  title="व्यक्तिगत Key हटाउनुहोस्"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] cursor-pointer shrink-0"
+                  title="व्यक्तिगत Key हटाउनुहोस् र नयाँ राख्नुहोस्"
                 >
                   <Trash2 className="w-3 h-3" />
+                  <span>Del</span>
                 </button>
               )}
             </div>

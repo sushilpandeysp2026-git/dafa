@@ -401,6 +401,128 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
     const rowCanonKey = getCanonicalLegalRowKey(r);
     const isVoiceHighlighted = Boolean(highlightedRowKey && rowCanonKey === highlightedRowKey);
 
+    if (!isAdminOrOwner) {
+      const targetPage = isSchedule
+        ? r.anusuchi_print_page || displayTitlePage
+        : displayTitlePage || r.anusuchi_print_page;
+      const targetTitle = isSchedule
+        ? displayAnusuchiTitle || displayTitleName
+        : displayTitleName || displayAnusuchiTitle;
+      const targetHighlight = isSchedule
+        ? [displayAnusuchiId, r.anusuchi_title].filter(Boolean).join(' ')
+        : [displaySectionId, displayTitleName].filter(Boolean).join(' ');
+      const trimmedSearch = submittedSearchTerm.trim();
+      const dafaRec = trimmedSearch ? rowDafaMap.get(r) : undefined;
+      const sumText = dafaRec ? buildRowSummarySearchText(dafaRec) : '';
+      const matchedInSum = Boolean(trimmedSearch && sumText && hasSummaryMatch(trimmedSearch, sumText));
+      const sumSnippet = matchedInSum
+        ? extractMatchedSummarySnippet(
+            getMatchedSummaryDisplayText(dafaRec, trimmedSearch, 140) || sumText,
+            trimmedSearch,
+            140
+          )
+        : '';
+      const rawNum = targetPage ? devaToNum(targetPage) : 0;
+      const physNum = rawNum ? toPhysicalPdfPage(r.pdf_path, rawNum) : 0;
+
+      return (
+        <tr
+          key={rowKey}
+          data-voice-row-key={rowCanonKey}
+          onClick={() => onOpenModal(r)}
+          className={`transition-colors text-xs cursor-pointer ${
+            isVoiceHighlighted
+              ? 'bg-amber-100/95 ring-2 ring-inset ring-amber-500 shadow-sm'
+              : isSchedule
+              ? 'bg-indigo-50/25 hover:bg-indigo-50/60'
+              : 'bg-white hover:bg-indigo-50/50'
+          } cv-auto-row`}
+        >
+          <td className="p-2.5 border-r border-slate-100 whitespace-nowrap align-top">
+            {isSchedule ? (
+              <span className="inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 font-bold text-[11px]">
+                {displayAnusuchiId || 'अनुसूची'}
+              </span>
+            ) : (
+              <span className="font-bold text-amber-800">{displaySectionId || '-'}</span>
+            )}
+          </td>
+          <td className="p-2.5 border-r border-slate-100 min-w-[200px] whitespace-normal break-words font-semibold text-slate-900 leading-relaxed">
+            <span>{targetTitle || '-'}</span>
+            {displaySectionId && displayAnusuchiId && (
+              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 text-[10px] font-bold">
+                {displayAnusuchiId}
+              </span>
+            )}
+            {sumSnippet && (
+              <div className="mt-1 rounded bg-emerald-50/90 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-sans font-normal text-slate-700 leading-snug">
+                <span className="font-bold text-emerald-800 mr-1">सारांश:</span>
+                {splitTextForHighlight(sumSnippet, trimmedSearch).map((part, pIdx) =>
+                  part.match ? (
+                    <mark key={pIdx} className="bg-amber-200/90 text-slate-950 rounded px-0.5 font-semibold">
+                      {part.text}
+                    </mark>
+                  ) : (
+                    <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                  )
+                )}
+              </div>
+            )}
+          </td>
+          <td className="p-2.5 text-center border-r border-slate-100 whitespace-nowrap align-top" onClick={e => e.stopPropagation()}>
+            {targetPage ? (
+              <button
+                type="button"
+                onClick={() => onOpenPdf(r.pdf_path, targetPage, targetHighlight)}
+                className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[11px] cursor-pointer"
+                title="मूल PDF पृष्ठ खोल्नुहोस्"
+              >
+                {targetPage}
+                {physNum && physNum !== rawNum && (
+                  <span className="block text-[9px] text-amber-700 font-normal">(PDF {toDeva(physNum)})</span>
+                )}
+              </button>
+            ) : (
+              <span className="text-slate-300">-</span>
+            )}
+          </td>
+          <td className="p-2.5 border-r border-slate-100 text-slate-700 text-[11px] max-w-[200px] truncate align-top" title={r.pdf_name}>
+            {r.pdf_name.replace(/\.pdf$/i, '')}
+          </td>
+          <td className="p-2 text-center whitespace-nowrap align-top" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-center gap-1">
+              <button
+                type="button"
+                onClick={() => onOpenModal(r)}
+                className="p-1 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-700 transition-colors cursor-pointer"
+                title="दफा सारांश हेर्नुहोस्"
+              >
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+              {onOpenMdSync && (
+                <button
+                  type="button"
+                  onClick={() => onOpenMdSync(r.pdf_name, targetPage || '1')}
+                  className="p-1 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-600 transition-colors cursor-pointer"
+                  title="स्प्लिट (MD + PDF) खोल्नुहोस्"
+                >
+                  <Columns className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenPdf(r.pdf_path, targetPage || '1', targetHighlight)}
+                className="p-1 rounded bg-slate-100 hover:bg-red-100 text-red-700 transition-colors cursor-pointer"
+                title="PDF खोल्नुहोस्"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </td>
+        </tr>
+      );
+    }
+
     return (
       <tr
         key={rowKey}
@@ -759,7 +881,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
     );
   };
 
-  const totalTableColumns = showSubColumns ? 16 : 12;
+  const totalTableColumns = !isAdminOrOwner ? 5 : showSubColumns ? 16 : 12;
 
   return (
     <div className="space-y-4">
@@ -865,19 +987,21 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
           {/* View Toggles & Exports */}
           <div className="flex items-center gap-2 flex-wrap self-end lg:self-auto shrink-0">
 
-            {/* Sub-columns toggle */}
-            <button
-              onClick={() => setShowSubColumns(!showSubColumns)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-all cursor-pointer ${
-                showSubColumns 
-                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold' 
-                  : 'bg-slate-100 text-slate-600 border-slate-200'
-              }`}
-              title="७. Title मा ५ वटा Sub-columns (धारा/दफा/नियम/निर्देशन/बुँदा) देखाउने वा लुकाउने"
-            >
-              <Columns3 className="w-3.5 h-3.5" />
-              <span>{showSubColumns ? '७. उप-स्तम्भहरू: अन (५ Sub-columns)' : '७. एकल स्तम्भ'}</span>
-            </button>
+            {/* Sub-columns toggle (Admin/Owner full 10-column view only) */}
+            {isAdminOrOwner && (
+              <button
+                onClick={() => setShowSubColumns(!showSubColumns)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-all cursor-pointer ${
+                  showSubColumns 
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 font-bold' 
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+                title="७. Title मा ५ वटा Sub-columns (धारा/दफा/नियम/निर्देशन/बुँदा) देखाउने वा लुकाउने"
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                <span>{showSubColumns ? '७. उप-स्तम्भहरू: अन (५ Sub-columns)' : '७. एकल स्तम्भ'}</span>
+              </button>
+            )}
 
             {/* Folder-wise vs Flat toggle */}
             <div className="bg-slate-100 p-0.5 rounded-lg flex items-center border border-slate-200 text-xs">
@@ -1114,74 +1238,86 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
           <table className="min-w-full text-xs text-left border-collapse">
             {/* Multi-level Table Header */}
             <thead className="bg-slate-900 text-white font-semibold sticky top-0 z-20 text-[11px] shadow-sm">
-              {/* Row 1: Main Column Headers (५. PDF Name inserted, ६-११ shifted) */}
-              <tr className="h-[38px]">
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center w-14 border-r border-slate-800 bg-slate-900 align-middle whitespace-nowrap">
-                  १. Folder ID
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center w-16 border-r border-slate-800 bg-slate-900 align-middle whitespace-nowrap">
-                  २. Subfolder ID
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[130px] bg-slate-900 align-middle whitespace-nowrap">
-                  ३. Folder Name
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[120px] bg-slate-900 align-middle whitespace-nowrap">
-                  ४. Subfolder Name
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[180px] bg-rose-950 text-rose-200 align-middle font-bold whitespace-nowrap">
-                  ५. PDF Name
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center border-r border-slate-800 w-20 bg-slate-900 align-middle whitespace-nowrap">
-                  ६. ID
-                </th>
-
-                {/* Column 7 Header: Span 5 if sub-columns are enabled! */}
-                {showSubColumns ? (
-                  <th colSpan={5} className="px-2 py-1.5 text-center border-r border-slate-800 bg-indigo-950 text-indigo-200 font-bold h-[38px] whitespace-nowrap">
-                    ७. धारा/दफा/नियम/निर्देशन/बुँदा Title Name (५ वटा उप-स्तम्भहरू)
-                  </th>
-                ) : (
-                  <th className="p-2 border-r border-slate-800 min-w-[220px] bg-slate-900 align-middle whitespace-nowrap">
-                    ७. Title Name
-                  </th>
-                )}
-
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center border-r border-slate-800 w-16 bg-slate-900 align-middle whitespace-nowrap">
-                  ८. Title Page
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 w-24 bg-slate-900 align-middle whitespace-nowrap">
-                  ९. अनुसूची ID
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[200px] bg-slate-900 align-middle whitespace-nowrap">
-                  १०. अनुसूची Title
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center border-r border-slate-800 w-20 bg-slate-900 align-middle whitespace-nowrap">
-                  ११. अनुसूची Page
-                </th>
-                <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center w-28 bg-slate-900 align-middle whitespace-nowrap">
-                  कार्यहरू
-                </th>
-              </tr>
-
-              {/* Row 2: The 5 Sub-columns for Column 7 */}
-              {showSubColumns && (
-                <tr className="bg-slate-800 text-[10px] uppercase font-bold text-slate-200 border-t border-slate-700 h-[34px]">
-                  <th className="p-1.5 text-center border-r border-slate-700 bg-amber-950/80 text-amber-300 min-w-[160px] whitespace-nowrap">
-                    ७.१ धारा (Dhara)
-                  </th>
-                  <th className="p-1.5 text-center border-r border-slate-700 bg-blue-950/80 text-blue-300 min-w-[160px] whitespace-nowrap">
-                    ७.२ दफा / संशोधन
-                  </th>
-                  <th className="p-1.5 text-center border-r border-slate-700 bg-emerald-950/80 text-emerald-300 min-w-[160px] whitespace-nowrap">
-                    ७.३ नियम (Niyam)
-                  </th>
-                  <th className="p-1.5 text-center border-r border-slate-700 bg-purple-950/80 text-purple-300 min-w-[160px] whitespace-nowrap">
-                    ७.४ निर्देशन (Nirdeshan)
-                  </th>
-                  <th className="p-1.5 text-center border-r border-slate-700 bg-rose-950/80 text-rose-300 min-w-[160px] whitespace-nowrap">
-                    ७.५ बुँदा (Bunda)
-                  </th>
+              {!isAdminOrOwner ? (
+                <tr className="h-[38px]">
+                  <th className="p-2.5 border-r border-slate-800 bg-slate-900 whitespace-nowrap">दफा / अनुसूची</th>
+                  <th className="p-2.5 border-r border-slate-800 min-w-[200px] bg-slate-900 whitespace-nowrap">शीर्षक</th>
+                  <th className="p-2.5 text-center border-r border-slate-800 w-20 bg-slate-900 whitespace-nowrap">पृष्ठ</th>
+                  <th className="p-2.5 border-r border-slate-800 min-w-[160px] bg-slate-900 whitespace-nowrap">कागजात</th>
+                  <th className="p-2.5 text-center w-24 bg-slate-900 whitespace-nowrap">कार्य</th>
                 </tr>
+              ) : (
+                <>
+                  {/* Row 1: Main Column Headers (५. PDF Name inserted, ६-११ shifted) */}
+                  <tr className="h-[38px]">
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center w-14 border-r border-slate-800 bg-slate-900 align-middle whitespace-nowrap">
+                      १. Folder ID
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center w-16 border-r border-slate-800 bg-slate-900 align-middle whitespace-nowrap">
+                      २. Subfolder ID
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[130px] bg-slate-900 align-middle whitespace-nowrap">
+                      ३. Folder Name
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[120px] bg-slate-900 align-middle whitespace-nowrap">
+                      ४. Subfolder Name
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[180px] bg-rose-950 text-rose-200 align-middle font-bold whitespace-nowrap">
+                      ५. PDF Name
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center border-r border-slate-800 w-20 bg-slate-900 align-middle whitespace-nowrap">
+                      ६. ID
+                    </th>
+
+                    {/* Column 7 Header: Span 5 if sub-columns are enabled! */}
+                    {showSubColumns ? (
+                      <th colSpan={5} className="px-2 py-1.5 text-center border-r border-slate-800 bg-indigo-950 text-indigo-200 font-bold h-[38px] whitespace-nowrap">
+                        ७. धारा/दफा/नियम/निर्देशन/बुँदा Title Name (५ वटा उप-स्तम्भहरू)
+                      </th>
+                    ) : (
+                      <th className="p-2 border-r border-slate-800 min-w-[220px] bg-slate-900 align-middle whitespace-nowrap">
+                        ७. Title Name
+                      </th>
+                    )}
+
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center border-r border-slate-800 w-16 bg-slate-900 align-middle whitespace-nowrap">
+                      ८. Title Page
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 w-24 bg-slate-900 align-middle whitespace-nowrap">
+                      ९. अनुसूची ID
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 border-r border-slate-800 min-w-[200px] bg-slate-900 align-middle whitespace-nowrap">
+                      १०. अनुसूची Title
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center border-r border-slate-800 w-20 bg-slate-900 align-middle whitespace-nowrap">
+                      ११. अनुसूची Page
+                    </th>
+                    <th rowSpan={showSubColumns ? 2 : 1} className="p-2 text-center w-28 bg-slate-900 align-middle whitespace-nowrap">
+                      कार्यहरू
+                    </th>
+                  </tr>
+
+                  {/* Row 2: The 5 Sub-columns for Column 7 */}
+                  {showSubColumns && (
+                    <tr className="bg-slate-800 text-[10px] uppercase font-bold text-slate-200 border-t border-slate-700 h-[34px]">
+                      <th className="p-1.5 text-center border-r border-slate-700 bg-amber-950/80 text-amber-300 min-w-[160px] whitespace-nowrap">
+                        ७.१ धारा (Dhara)
+                      </th>
+                      <th className="p-1.5 text-center border-r border-slate-700 bg-blue-950/80 text-blue-300 min-w-[160px] whitespace-nowrap">
+                        ७.२ दफा / संशोधन
+                      </th>
+                      <th className="p-1.5 text-center border-r border-slate-700 bg-emerald-950/80 text-emerald-300 min-w-[160px] whitespace-nowrap">
+                        ७.३ नियम (Niyam)
+                      </th>
+                      <th className="p-1.5 text-center border-r border-slate-700 bg-purple-950/80 text-purple-300 min-w-[160px] whitespace-nowrap">
+                        ७.४ निर्देशन (Nirdeshan)
+                      </th>
+                      <th className="p-1.5 text-center border-r border-slate-700 bg-rose-950/80 text-rose-300 min-w-[160px] whitespace-nowrap">
+                        ७.५ बुँदा (Bunda)
+                      </th>
+                    </tr>
+                  )}
+                </>
               )}
             </thead>
 
@@ -1223,7 +1359,7 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
                   return (
                     <React.Fragment key={`folder-group-${fName}`}>
                       {/* Folder Group Header Row */}
-                      <tr className={`bg-gradient-to-r from-slate-800 via-indigo-950 to-slate-800 text-white font-bold sticky z-10 border-y-2 border-indigo-500/50 ${showSubColumns ? 'top-[72px]' : 'top-[38px]'}`}>
+                      <tr className={`bg-gradient-to-r from-slate-800 via-indigo-950 to-slate-800 text-white font-bold sticky z-10 border-y-2 border-indigo-500/50 ${isAdminOrOwner && showSubColumns ? 'top-[72px]' : 'top-[38px]'}`}>
                         <td colSpan={totalTableColumns} className="p-2.5 px-4">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <button
