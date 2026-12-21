@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:47:31.982Z",
+  "updatedAt": "2026-12-21T16:50:34.351Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3262,11 +3262,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "न्याय प्रशासन ऐन २०७३, २०७३-०५-२७.pdf",
-      "size": 882429,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 35,
+      "totalSections": 39,
       "totalSchedules": 0,
-      "totalRows": 35,
+      "totalRows": 39,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3277,7 +3277,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:50:19.357Z",
       "repoSynced": true
     },
     {
