@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:57:49.110Z",
+  "updatedAt": "2026-12-21T16:00:56.107Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3062,11 +3062,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नेपाल नर्सिङ्ग परिषद् (पहिलाे संशोधन २०५८) ऐन २०५२, २०५८-१०-०४  .pdf",
-      "size": 631990,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 35,
+      "totalSections": 36,
       "totalSchedules": 0,
-      "totalRows": 35,
+      "totalRows": 36,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3077,7 +3077,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T16:00:41.494Z",
       "repoSynced": true
     },
     {
