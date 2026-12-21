@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:11:55.310Z",
+  "updatedAt": "2026-12-21T15:14:55.584Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2812,11 +2812,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "गोरखापत्र संस्थान (दोस्रो संशोधन २०४५) ऐन २०१९, २०४५_०७_१०.pdf",
-      "size": 753427,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 30,
+      "totalSections": 35,
       "totalSchedules": 1,
-      "totalRows": 31,
+      "totalRows": 36,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2827,7 +2827,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:14:41.781Z",
       "repoSynced": true
     },
     {
