@@ -5,7 +5,6 @@ import {
   findSangaloByPdfPathOrName,
   MASTER_SANGALO_CANDIDATE_PATHS,
 } from '../src/data/sangaloCatalog.js';
-import { verifyFirebaseTokenAndResolveRole } from '../src/services/tursoGitHubStore.js';
 
 function encodeStaticSegments(relPath: string): string {
   const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -88,25 +87,16 @@ export default async function handler(req: any, res: any) {
   }
 
   const clean = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (clean.split('/').some(s => s === '..')) {
+  if (
+    !clean ||
+    clean.includes('\0') ||
+    clean.split('/').some(s => s === '..') ||
+    !clean.toLowerCase().endsWith('.pdf')
+  ) {
     return res.status(400).send('Invalid path');
   }
 
   const isDownload = String(req.query?.download || '') === '1';
-  if (isDownload) {
-    const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim();
-    if (!authHeader) {
-      return res
-        .status(403)
-        .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
-    }
-    const caller = await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null);
-    if (!caller?.isAdminOrOwner) {
-      return res
-        .status(403)
-        .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
-    }
-  }
 
   const sangaloSpec = findSangaloByPdfPathOrName(clean);
   if (sangaloSpec) {
@@ -131,6 +121,7 @@ export default async function handler(req: any, res: any) {
 
       const downloadName = path.basename(clean).replace(/["\r\n]/g, '');
       res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader(
         'Content-Disposition',
         isDownload
@@ -194,7 +185,8 @@ export default async function handler(req: any, res: any) {
         method: 'HEAD',
         signal: headCtrl.signal,
       }).finally(() => clearTimeout(headTimer));
-      if (headResp.ok) {
+      const ct = (headResp.headers.get('content-type') || '').toLowerCase();
+      if (headResp.ok && !ct.includes('text/html')) {
         res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800');
         return res.redirect(307, staticUrl);
       }
@@ -227,6 +219,7 @@ export default async function handler(req: any, res: any) {
       if (buf.byteLength < 64) continue;
       const downloadName = path.basename(resolvedAlias).replace(/["\r\n]/g, '');
       res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader(
         'Content-Disposition',
         isDownload

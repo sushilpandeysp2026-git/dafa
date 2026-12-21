@@ -205,6 +205,8 @@ export function canonicalPdfKey(nameOrPath: string): string {
   const base = (nameOrPath || '').split('/').pop() || '';
   return stripDocPrefix(base.normalize('NFKC'))
     .replace(/अनसुूची/g, 'अनुसूची')
+    .replace(/संबिधान/g, 'संविधान')
+    .replace(/देबानी/g, 'देवानी')
     .toLowerCase();
 }
 
@@ -492,3 +494,124 @@ export function compareLegalRows(a: LegalRow, b: LegalRow): number {
 
   return NE_COLLATOR.compare(ka.raw, kb.raw);
 }
+
+function sanitizePdfDownloadFilename(rawName?: string, fallbackPath?: string): string {
+  const baseFromPath = (fallbackPath || '').split('/').pop() || '';
+  const candidate = (rawName || baseFromPath || 'document.pdf')
+    .replace(/[\r\n\0]/g, '')
+    .replace(/[/\\?%*:|"<>]/g, '_')
+    .trim();
+  const safe = candidate || 'document.pdf';
+  return /\.pdf$/i.test(safe) ? safe : `${safe}.pdf`;
+}
+
+function isSafeDownloadUrl(url: string): boolean {
+  if (!url) return false;
+  if (url.startsWith('blob:')) return true;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  try {
+    const parsed = new URL(
+      url,
+      typeof window !== 'undefined' ? window.location.origin : 'https://localhost'
+    );
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function clickAnchorDownload(href: string, filename: string): void {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+/**
+ * Triggers a streaming full-PDF download for any user without buffering the whole PDF in RAM
+ * when served from same-origin static CDN (/pdfs/...) or /api/pdf-proxy.
+ * Falls back to blob download only when downloading from a cross-origin URL.
+ */
+export async function triggerFullPdfDownload(
+  pdfPath: string,
+  filename?: string,
+  activeResolvedUrl?: string
+): Promise<void> {
+  if (typeof document === 'undefined' || !pdfPath) return;
+
+  const clean = pdfPath.replace(/\\/g, '/').trim();
+  const safeFilename = sanitizePdfDownloadFilename(filename, clean);
+
+  // 1. Local blob URL
+  if (clean.startsWith('blob:') && isSafeDownloadUrl(clean)) {
+    clickAnchorDownload(clean, safeFilename);
+    return;
+  }
+
+  const rel = clean.replace(/^\/+/, '');
+  if (!rel) return;
+
+  // 2. Virtual sliced Sangalo PDFs must go through /api/pdf-proxy with download=1
+  if (findSangaloByPdfPathOrName(rel)) {
+    const sangaloUrl = `/api/pdf-proxy?path=${encodeURIComponent(rel)}&download=1`;
+    clickAnchorDownload(sangaloUrl, safeFilename);
+    return;
+  }
+
+  // 3. Reuse already-resolved active URL when available (zero extra HEAD round-trip)
+  const resolved = (activeResolvedUrl || '').trim();
+  if (resolved && isSafeDownloadUrl(resolved)) {
+    if (resolved.startsWith('blob:') || resolved.startsWith('/pdfs/')) {
+      clickAnchorDownload(resolved, safeFilename);
+      return;
+    }
+    if (resolved.startsWith('/api/pdf-proxy')) {
+      const sep = resolved.includes('?') ? '&' : '?';
+      const dlUrl = resolved.includes('download=1') ? resolved : `${resolved}${sep}download=1`;
+      clickAnchorDownload(dlUrl, safeFilename);
+      return;
+    }
+    try {
+      const resp = await fetch(resolved);
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const objUrl = URL.createObjectURL(blob);
+        clickAnchorDownload(objUrl, safeFilename);
+        window.setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        return;
+      }
+    } catch {
+      // Fall through to candidate probing below
+    }
+  }
+
+  // 4. Probe candidate URLs (same-origin static /pdfs/... first for full speed & zero serverless limits)
+  const candidates = getPdfCandidateUrls(rel);
+  for (const cand of candidates) {
+    if (!isSafeDownloadUrl(cand)) continue;
+    if (cand.startsWith('/pdfs/')) {
+      try {
+        const headResp = await fetch(cand, { method: 'HEAD' });
+        const ct = (headResp.headers.get('content-type') || '').toLowerCase();
+        if (headResp.ok && !ct.includes('text/html')) {
+          clickAnchorDownload(cand, safeFilename);
+          return;
+        }
+      } catch {
+        // Try next candidate
+      }
+    } else if (cand.startsWith('/api/pdf-proxy')) {
+      const sep = cand.includes('?') ? '&' : '?';
+      const dlUrl = cand.includes('download=1') ? cand : `${cand}${sep}download=1`;
+      clickAnchorDownload(dlUrl, safeFilename);
+      return;
+    }
+  }
+
+  // 5. Fallback to proxy download endpoint
+  clickAnchorDownload(`/api/pdf-proxy?path=${encodeURIComponent(rel)}&download=1`, safeFilename);
+}
+

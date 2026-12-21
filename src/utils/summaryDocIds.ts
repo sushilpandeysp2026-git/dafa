@@ -96,6 +96,7 @@ export interface CanonicalDafaLookupIndex<T extends {
   exactMap: Map<string, T>;
   secOnlyMap: Map<string, T>;
   normMap: Map<string, T>;
+  anuOnlyMap: Map<string, T>;
 }
 
 export function buildCanonicalDafaLookupIndex<T extends {
@@ -112,6 +113,7 @@ export function buildCanonicalDafaLookupIndex<T extends {
   const exactMap = new Map<string, T>();
   const secOnlyMap = new Map<string, T>();
   const normMap = new Map<string, T>();
+  const anuOnlyMap = new Map<string, T>();
   for (const rec of records) {
     if (!rec) continue;
     const pdfKey = canonicalPdfSlugForLookup(rec.pdfName || rec.pdfPath);
@@ -140,8 +142,16 @@ export function buildCanonicalDafaLookupIndex<T extends {
     if (!prevNorm || (!hasRecordUpdafaQuick(prevNorm) && hasRecordUpdafaQuick(rec))) {
       normMap.set(normKey, rec);
     }
+
+    if (anuNorm) {
+      const anuKey = `${pdfKey}||${anuNorm}`;
+      const prevAnu = anuOnlyMap.get(anuKey);
+      if (!prevAnu || (!hasRecordUpdafaQuick(prevAnu) && hasRecordUpdafaQuick(rec))) {
+        anuOnlyMap.set(anuKey, rec);
+      }
+    }
   }
-  return { exactMap, secOnlyMap, normMap };
+  return { exactMap, secOnlyMap, normMap, anuOnlyMap };
 }
 
 const canonicalLookupIndexCache = new WeakMap<
@@ -230,8 +240,10 @@ export function findBestDafaRecordForRow<T extends {
   const secOnlyKey = `${pdfKey}||${secStr}||${anuStr}`;
   const secMatch = canonicalIndex.secOnlyMap.get(secOnlyKey);
 
-  const normKey = `${pdfKey}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${normalizeSectionLookupKey(row.anusuchi_id)}`;
+  const anuNorm = normalizeSectionLookupKey(row.anusuchi_id);
+  const normKey = `${pdfKey}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${anuNorm}`;
   const normMatch = canonicalIndex.normMap.get(normKey);
+  const anuMatch = anuNorm ? canonicalIndex.anuOnlyMap.get(`${pdfKey}||${anuNorm}`) : undefined;
 
   const fallback =
     exactMatch && hasRecordUpdafaQuick(exactMatch)
@@ -240,7 +252,9 @@ export function findBestDafaRecordForRow<T extends {
         ? secMatch
         : normMatch && hasRecordUpdafaQuick(normMatch)
           ? normMatch
-          : exactMatch || secMatch || normMatch;
+          : anuMatch && hasRecordUpdafaQuick(anuMatch)
+            ? anuMatch
+            : exactMatch || secMatch || normMatch || anuMatch;
 
   let resolved: T | undefined;
   if (!direct) {

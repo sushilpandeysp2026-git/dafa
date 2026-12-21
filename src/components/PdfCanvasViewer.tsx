@@ -17,7 +17,12 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { toGitHubRawUrl, getPdfCandidateUrls, toStaticPdfUrl } from '../utils/urlUtils';
+import {
+  toGitHubRawUrl,
+  getPdfCandidateUrls,
+  toStaticPdfUrl,
+  triggerFullPdfDownload,
+} from '../utils/urlUtils';
 import { formatDualPageLabel } from '../utils/pdfPageMap';
 import { toDeva } from '../utils/markdownUtils';
 import type { OrdinanceSectionAmendment } from '../utils/ordinanceMatcher';
@@ -438,7 +443,7 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [activePdfUrl, setActivePdfUrl] = useState<string>('');
   const [printingPage, setPrintingPage] = useState<boolean>(false);
-  const [downloadingRenderedPdf, setDownloadingRenderedPdf] = useState<boolean>(false);
+  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [pageAmendmentOverlays, setPageAmendmentOverlays] = useState<PageAmendmentOverlay[]>([]);
   const [inspectedAmendment, setInspectedAmendment] = useState<OrdinanceSectionAmendment | null>(null);
   const [showActWideNotice, setShowActWideNotice] = useState<boolean>(false);
@@ -1591,91 +1596,21 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     }
   }, [printingPage, totalPages, page, title]);
 
-  const handleDownloadRenderedPdf = useCallback(async () => {
-    if (downloadingRenderedPdf || typeof document === 'undefined') return;
-    setDownloadingRenderedPdf(true);
+  const handleDownloadFullPdf = useCallback(async () => {
+    if (downloadingPdf || typeof document === 'undefined' || !pdfPath) return;
+    setDownloadingPdf(true);
     try {
-      const doc = pdfDocRef.current;
-      const safePage = Math.max(1, Math.min(doc?.numPages || totalPages || 1, page || 1));
-      let imageDataUrl = '';
-      let pageWidthPt = 595.28;
-      let pageHeightPt = 841.89;
-
-      if (doc) {
-        const pdfPage = await doc.getPage(safePage);
-        try {
-          const baseViewport = pdfPage.getViewport({ scale: 1.0 });
-          pageWidthPt = baseViewport.width || pageWidthPt;
-          pageHeightPt = baseViewport.height || pageHeightPt;
-
-          const renderScale = 1.8;
-          const renderViewport = pdfPage.getViewport({ scale: renderScale });
-          const offscreen = document.createElement('canvas');
-          offscreen.width = Math.max(1, Math.floor(renderViewport.width));
-          offscreen.height = Math.max(1, Math.floor(renderViewport.height));
-          const ctx = offscreen.getContext('2d', { alpha: false });
-          if (ctx) {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, offscreen.width, offscreen.height);
-            await pdfPage.render({
-              canvas: offscreen,
-              viewport: renderViewport,
-            }).promise;
-            imageDataUrl = offscreen.toDataURL('image/jpeg', 0.9);
-          }
-          offscreen.width = 0;
-          offscreen.height = 0;
-        } finally {
-          pdfPage.cleanup();
-        }
-      } else if (canvasRef.current && canvasRef.current.width > 0) {
-        pageWidthPt = canvasRef.current.width;
-        pageHeightPt = canvasRef.current.height;
-        imageDataUrl = canvasRef.current.toDataURL('image/jpeg', 0.9);
-      }
-
-      if (!imageDataUrl) return;
-
-      const { PDFDocument } = await import('pdf-lib');
-      const outDoc = await PDFDocument.create();
-      const base64 = imageDataUrl.split(',')[1] || '';
-      const binary = atob(base64);
-      const imgBytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        imgBytes[i] = binary.charCodeAt(i);
-      }
-      const embeddedImg = await outDoc.embedJpg(imgBytes);
-      const outPage = outDoc.addPage([pageWidthPt, pageHeightPt]);
-      outPage.drawImage(embeddedImg, {
-        x: 0,
-        y: 0,
-        width: pageWidthPt,
-        height: pageHeightPt,
-      });
-
-      const pdfBytes = await outDoc.save({ useObjectStreams: true });
-      const cleanBase = String(title || 'document')
-        .replace(/\.pdf$/i, '')
-        .replace(/[/\\?%*:|"<>]/g, '_')
-        .trim()
-        .slice(0, 72);
-      const filename = `${cleanBase || 'document'}_page_${safePage}_rendered.pdf`;
-
-      const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      await triggerFullPdfDownload(
+        pdfPath,
+        title || pdfPath.split('/').pop() || 'document.pdf',
+        activePdfUrl
+      );
     } catch {
-      // Non-fatal rendered PDF download failure
+      // Non-fatal full PDF download failure
     } finally {
-      setDownloadingRenderedPdf(false);
+      setDownloadingPdf(false);
     }
-  }, [downloadingRenderedPdf, totalPages, page, title]);
+  }, [downloadingPdf, pdfPath, title, activePdfUrl]);
 
   if (suspended) {
     return (
@@ -1761,12 +1696,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             <>
               <button
                 type="button"
-                disabled={downloadingRenderedPdf || loadingDoc}
-                onClick={() => void handleDownloadRenderedPdf()}
+                disabled={downloadingPdf || loadingDoc}
+                onClick={() => void handleDownloadFullPdf()}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-semibold cursor-pointer transition-colors"
-                title="हालको रेन्डर भएको पृष्ठ मात्र PDF को रूपमा डाउनलोड गर्नुहोस्"
+                title="पूरा PDF डाउनलोड गर्नुहोस्"
               >
-                {downloadingRenderedPdf ? (
+                {downloadingPdf ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
                 ) : (
                   <Download className="w-3 h-3" />

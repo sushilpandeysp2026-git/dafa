@@ -590,22 +590,34 @@ async function persistBundleToIdb(params: {
   lastStaticCheckAt?: number;
 }): Promise<void> {
   const now = Date.now();
-  const prevMeta = await idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null);
+  const [prevPdfIdb, prevDafaIdb, prevMeta] = await Promise.all([
+    idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY).catch(() => null),
+    idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
+    idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
+  ]);
+  const safePdfs =
+    prevPdfIdb?.records && prevPdfIdb.records.length > params.pdfSummaries.length
+      ? smartMergePdfRecords(prevPdfIdb.records, params.pdfSummaries)
+      : params.pdfSummaries;
+  const safeDafas =
+    prevDafaIdb?.records && prevDafaIdb.records.length > params.dafaSummaries.length
+      ? smartMergeDafaRecords(prevDafaIdb.records, params.dafaSummaries)
+      : params.dafaSummaries;
   const watermark =
     params.watermarkIso ||
     computeMaxUpdatedIso(
-      params.pdfSummaries,
-      params.dafaSummaries,
+      safePdfs,
+      safeDafas,
       params.pdfMetadata,
       prevMeta?.watermarkIso || ''
     );
   await Promise.all([
     idbSet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY, {
-      records: params.pdfSummaries,
+      records: safePdfs,
       fetchedAt: now,
     }),
     idbSet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY, {
-      records: params.dafaSummaries,
+      records: safeDafas,
       fetchedAt: now,
     }),
     idbSet<CachedCollectionPayload<TursoPdfMetadataRecord>>(IDB_META_CACHE_KEY, {
@@ -812,17 +824,33 @@ function hydrateAllShardsSilentlyInIdle(
     cursor += BATCH_SIZE;
     void Promise.all(batch.map(entry => fetchSingleSummaryShard(entry, manifest.contentHash)))
       .then(results => {
+        let addedAny = false;
         for (const items of results) {
-          if (items.length > 0) collected.push(...items);
+          if (items.length > 0) {
+            collected.push(...items);
+            addedAny = true;
+          }
         }
-        scheduleIdleTask(processNextBatch, 45);
+        if (addedAny && cursor < remaining.length) {
+          const progressive = smartMergeDafaRecords([], collected);
+          try {
+            window.dispatchEvent(
+              new CustomEvent('nepal_legal_shards_hydrated_v1', {
+                detail: { pdfSummaries, dafaSummaries: progressive, pdfMetadata },
+              })
+            );
+          } catch {
+            // ignore dispatch error
+          }
+        }
+        scheduleIdleTask(processNextBatch, 25);
       })
       .catch(() => {
-        scheduleIdleTask(processNextBatch, 200);
+        scheduleIdleTask(processNextBatch, 150);
       });
   };
 
-  scheduleIdleTask(processNextBatch, 60);
+  scheduleIdleTask(processNextBatch, 25);
 }
 
 async function probeStaticSnapshotSignature(): Promise<string | null> {
@@ -1063,12 +1091,14 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
       if (needsStaticDownload) {
         const snap = await fetchStaticRepoSummariesSnapshot().catch(() => null);
         if (snap) {
+          const mergedSnapPdfs = smartMergePdfRecords(currentPdfs, snap.pdfSummaries);
+          const mergedSnapDafas = smartMergeDafaRecords(currentDafas, snap.dafaSummaries);
           staticUpdated =
-            didPdfCollectionImprove(currentPdfs, snap.pdfSummaries) ||
-            didDafaCollectionImprove(currentDafas, snap.dafaSummaries);
-          currentPdfs = snap.pdfSummaries;
-          currentDafas = snap.dafaSummaries;
-          currentMetas = snap.pdfMetadata;
+            didPdfCollectionImprove(currentPdfs, mergedSnapPdfs) ||
+            didDafaCollectionImprove(currentDafas, mergedSnapDafas);
+          currentPdfs = mergedSnapPdfs;
+          currentDafas = mergedSnapDafas;
+          currentMetas = mergeByPath(currentMetas, snap.pdfMetadata);
           if (!effectiveSince || snap.watermarkIso > effectiveSince) {
             effectiveSince = snap.watermarkIso;
           }

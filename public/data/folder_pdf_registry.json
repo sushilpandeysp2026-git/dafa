@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-21T08:20:29.182Z",
+  "generatedAt": "2026-12-21T11:08:10.963Z",
   "totalFolders": 11,
-  "totalPdfs": 223,
+  "totalPdfs": 224,
   "folders": [
     {
       "folderNum": 1,
@@ -2720,6 +2720,35 @@
             "2023"
           ],
           "totalRows": 13
+        },
+        {
+          "path": "pdfs/२. ऐन/भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
+          "filename": "भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
+          "cleanTitle": "भ्रष्टाचार निवारण ऐन २०५९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2059"
+          ],
+          "foldedTitle": "भ्रस्टाचार निबारन ऐन 2059",
+          "foldedAliases": [
+            "भ्रस्टाचार निबारन ऐन 2059",
+            "भ्रस्टाचार निबारन ऐन २०५९",
+            "भ्रस्टाचार",
+            "निबारन",
+            "ऐन",
+            "2059"
+          ],
+          "romanAliases": [
+            "bhrastachar",
+            "nibaran",
+            "ain",
+            "2059"
+          ],
+          "totalRows": 77
         }
       ]
     },

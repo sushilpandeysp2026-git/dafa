@@ -28,7 +28,7 @@ import {
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { findApplicableOrdinances, findSectionAmendmentsForPdf } from '../utils/ordinanceMatcher';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
-import { getFirebaseAuthHeaders } from '../utils/userGeminiKeySession';
+import { triggerFullPdfDownload } from '../utils/urlUtils';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { findHighlightedDafaSummary } from '../utils/highlightedDafaLookup';
 import {
@@ -304,8 +304,6 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   ]);
 
   if (!isOpen || !activePdfPath) return null;
-
-  const proxyUrl = `/api/pdf-proxy?path=${encodeURIComponent(activePdfPath)}`;
 
   return (
     <div
@@ -584,42 +582,17 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
               )}
             </div>
 
-            {isAdminOrOwner && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    if (activePdfPath.startsWith('blob:')) {
-                      const a = document.createElement('a');
-                      a.href = activePdfPath;
-                      a.download = activePdfName;
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      return;
-                    }
-                    const headers = await getFirebaseAuthHeaders();
-                    const resp = await fetch(`${proxyUrl}&download=1`, { headers });
-                    if (!resp.ok) return;
-                    const blob = await resp.blob();
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = activePdfName;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-                  } catch {
-                    // ignore download error
-                  }
-                }}
-                className="text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <Download className="w-3 h-3" />
-                <span>मूल PDF डाउनलोड</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                void triggerFullPdfDownload(activePdfPath, activePdfName);
+              }}
+              className="text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1 cursor-pointer"
+              title="पूरा PDF डाउनलोड गर्नुहोस्"
+            >
+              <Download className="w-3 h-3" />
+              <span>पूरा PDF डाउनलोड</span>
+            </button>
           </div>
         </div>
 

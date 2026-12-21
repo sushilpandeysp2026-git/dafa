@@ -829,25 +829,11 @@ app.post('/api/gemini/folder11-research', async (req, res) => {
 app.get('/api/pdf-proxy', async (req, res) => {
   try {
     const pdfPath = String(req.query.path || '').trim();
-    if (!pdfPath) {
-      return res.status(400).send('Missing PDF path parameter');
+    if (!pdfPath || pdfPath.includes('\0') || !pdfPath.toLowerCase().endsWith('.pdf')) {
+      return res.status(400).send('Invalid PDF path parameter');
     }
 
     const isDownload = req.query.download === '1';
-    if (isDownload) {
-      const authHeader = req.headers.authorization;
-      if (!authHeader) {
-        return res
-          .status(403)
-          .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
-      }
-      const caller = await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null);
-      if (!caller?.isAdminOrOwner) {
-        return res
-          .status(403)
-          .send('मूल PDF डाउनलोड गर्न Owner वा Admin अनुमति आवश्यक छ। कृपया रेन्डर दृश्यबाट डाउनलोड गर्नुहोस्।');
-      }
-    }
 
     const { filePath, source } = await resolvePdfForProxy(pdfPath);
     const downloadName = path.basename(pdfPath).replace(/["\r\n]/g, '');
