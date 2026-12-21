@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:41:04.220Z",
+  "updatedAt": "2026-12-21T15:47:42.206Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2987,11 +2987,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नागरिक लगानी कोष (दोस्रो संशोधन २०७७) ऐन २०४७, २०७७-०४-१३.pdf",
-      "size": 835184,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 65,
+      "totalSections": 68,
       "totalSchedules": 0,
-      "totalRows": 65,
+      "totalRows": 68,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3002,7 +3002,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:47:28.615Z",
       "repoSynced": true
     },
     {
