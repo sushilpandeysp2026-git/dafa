@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:47:42.206Z",
+  "updatedAt": "2026-12-21T15:53:01.006Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3012,11 +3012,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "निवृत्तभरण कोष ऐन २०७५, २०७५-१२-०४.pdf",
-      "size": 694930,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 33,
+      "totalSections": 37,
       "totalSchedules": 0,
-      "totalRows": 33,
+      "totalRows": 37,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3027,7 +3027,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:52:44.313Z",
       "repoSynced": true
     },
     {
