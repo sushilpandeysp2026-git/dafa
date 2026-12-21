@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:08:12.002Z",
+  "updatedAt": "2026-12-21T15:11:55.310Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2787,11 +2787,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "गैर सैनिक हवाई उडान (सिभिल एभिएसन)(चौँथो संसोधन २०५३) ऐन २०१५, २०५३-०८-०५.pdf",
-      "size": 811598,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 27,
+      "totalSections": 31,
       "totalSchedules": 0,
-      "totalRows": 27,
+      "totalRows": 31,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2802,7 +2802,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:11:40.579Z",
       "repoSynced": true
     },
     {
