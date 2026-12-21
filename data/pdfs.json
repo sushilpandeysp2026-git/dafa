@@ -1,9 +1,9 @@
 {
-  "updatedAt": "2026-12-21T11:16:45.482Z",
+  "updatedAt": "2026-12-21T11:22:24.524Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
-  "totalPdfs": 93,
+  "totalPdfs": 94,
   "pdfs": [
     {
       "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
@@ -2328,6 +2328,31 @@
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:16:31.791Z",
       "updatedAt": "2026-12-21T11:16:31.791Z",
+      "repoSynced": true
+    },
+    {
+      "path": "pdfs/२. ऐन/अन्तर्राष्ट्रिय वित्तिय कारोबार ऐन २०५४,२०७४-१०-१५.pdf",
+      "folderId": "२.",
+      "folderName": "२. ऐन",
+      "subfolderId": "",
+      "subfolderName": "",
+      "filename": "अन्तर्राष्ट्रिय वित्तिय कारोबार ऐन २०५४,२०७४-१०-१५.pdf",
+      "size": 0,
+      "category": "२. ऐन",
+      "totalSections": 24,
+      "totalSchedules": 0,
+      "totalRows": 24,
+      "description": "",
+      "amendmentLabel": "",
+      "issueDateBs": "",
+      "sourceUrl": "",
+      "submissionId": "",
+      "submissionType": "new_pdf",
+      "approvedAtIso": "",
+      "githubSha": "",
+      "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
+      "createdAt": "2026-12-21T11:22:11.845Z",
+      "updatedAt": "2026-12-21T11:22:11.845Z",
       "repoSynced": true
     }
   ]
