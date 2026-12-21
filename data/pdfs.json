@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:35:53.796Z",
+  "updatedAt": "2026-12-21T15:41:04.220Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2962,11 +2962,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "धितोपत्र सम्बन्धी ऐन २०६३, २०६३-०९-३०.pdf",
-      "size": 1213829,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 117,
+      "totalSections": 119,
       "totalSchedules": 0,
-      "totalRows": 117,
+      "totalRows": 119,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2977,7 +2977,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:40:50.413Z",
       "repoSynced": true
     },
     {
