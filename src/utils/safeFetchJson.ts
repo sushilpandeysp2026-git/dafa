@@ -96,8 +96,11 @@ export async function safeFetchJson<T = any>(
         return { ok: false, status: res.status, data: {} as T };
       }
       if (res.status === 504 || res.status === 502 || res.status === 503) {
+        const isAuthEndpoint = url.includes('/api/admins') || url.includes('/api/user-gemini-key');
         throw new Error(
-          `सर्भर अनुरोध समय सीमा (Timeout HTTP ${res.status}) नाघेर HTML पृष्ठ फर्कियो। सानो दायरा वा पृष्ठ छानी पुनः प्रयास गर्नुहोस्।`
+          isAuthEndpoint
+            ? `सर्भर अस्थायी रूपमा व्यस्त वा रिस्टार्ट हुँदैछ (HTTP ${res.status})। कृपया केही क्षणपछि पुनः प्रयास गर्नुहोस्।`
+            : `सर्भर अनुरोध समय सीमा (Timeout HTTP ${res.status}) नाघेर HTML पृष्ठ फर्कियो। सानो दायरा वा पृष्ठ छानी पुनः प्रयास गर्नुहोस्।`
         );
       }
       throw new Error(

@@ -117,7 +117,28 @@ function resolveAuthStatusCode(msg: string): number {
   ) {
     return 401;
   }
+  if (msg.includes('समय सीमा') || /timeout|timed out/i.test(msg)) {
+    return 504;
+  }
   return 400;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} समय सीमा (${Math.round(ms / 1000)}s) नाघ्यो।`));
+    }, ms);
+    promise.then(
+      val => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      err => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 export default async function handler(req: any, res: any) {
@@ -213,7 +234,7 @@ export default async function handler(req: any, res: any) {
       let admins: Awaited<ReturnType<typeof listAdminsFromTurso>> = [];
       let tursoError = '';
       try {
-        admins = await listAdminsFromTurso();
+        admins = await withTimeout(listAdminsFromTurso(), 4500, 'Turso एडमिन सूची जाँच');
       } catch (tursoErr: any) {
         tursoError = String(tursoErr?.message || 'Turso जडान त्रुटि');
       }

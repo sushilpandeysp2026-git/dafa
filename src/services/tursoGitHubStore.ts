@@ -619,7 +619,8 @@ async function verifyDirectGoogleAccessToken(
   }
 
   const infoRes = await fetch(
-    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
+    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
+    { signal: AbortSignal.timeout(6000) }
   );
   if (!infoRes.ok) {
     throw new Error('अमान्य वा म्याद सकिएको Google लगइन टोकन। कृपया पुनः Google Sign-In गर्नुहोस्।');
@@ -647,6 +648,7 @@ async function verifyDirectGoogleAccessToken(
   try {
     const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(4000),
     });
     if (profileRes.ok) {
       const profile = (await profileRes.json()) as any;
@@ -804,6 +806,7 @@ export async function verifyFirebaseTokenAndResolveRole(
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ idToken: token }),
+          signal: AbortSignal.timeout(6000),
         }
       );
       if (!lookupRes.ok) {
@@ -835,10 +838,22 @@ export async function verifyFirebaseTokenAndResolveRole(
 
   if (!isOwner && isTursoConfigured()) {
     try {
-      const client = await ensureTursoSchema();
-      const rs = await client.execute({
-        sql: `SELECT email, uid, role FROM admins WHERE uid = ? OR LOWER(email) = ? LIMIT 2`,
-        args: [uid, email],
+      const lookupAdmin = async () => {
+        const c = await ensureTursoSchema();
+        const r = await c.execute({
+          sql: `SELECT email, uid, role FROM admins WHERE uid = ? OR LOWER(email) = ? LIMIT 2`,
+          args: [uid, email],
+        });
+        return { client: c, rs: r };
+      };
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      const { client, rs } = await Promise.race([
+        lookupAdmin(),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('Turso role lookup timeout')), 4500);
+        }),
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
       });
 
       for (const row of rs.rows) {
