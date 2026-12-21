@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { isStaleChunkError, tryReloadOnceForStaleChunk } from '../utils/lazyWithRetry';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -11,18 +12,21 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
+  isChunkError: boolean;
 }
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, message: '', isChunkError: false };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    const isChunkError = isStaleChunkError(error);
     return {
       hasError: true,
       message: String(error?.message || 'अज्ञात प्राविधिक त्रुटि').slice(0, 220),
+      isChunkError,
     };
   }
 
@@ -31,10 +35,17 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     if (typeof console !== 'undefined' && typeof console.error === 'function') {
       console.error(`[ErrorBoundary:${this.props.sectionLabel || 'App'}]`, error);
     }
+    if (isStaleChunkError(error)) {
+      tryReloadOnceForStaleChunk(false);
+    }
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, message: '' });
+    if (this.state.isChunkError) {
+      tryReloadOnceForStaleChunk(true);
+      return;
+    }
+    this.setState({ hasError: false, message: '', isChunkError: false });
     this.props.onReset?.();
   };
 
@@ -52,20 +63,29 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       >
         <AlertTriangle className="w-7 h-7 text-amber-600 shrink-0" />
         <h3 className="text-sm sm:text-base font-bold text-slate-900">
-          {this.props.sectionLabel
+          {this.state.isChunkError
+            ? 'पोर्टलको नयाँ संस्करण अपडेट भयो'
+            : this.props.sectionLabel
             ? `${this.props.sectionLabel} लोड गर्दा समस्या आयो`
             : 'यो भाग लोड गर्दा प्राविधिक समस्या आयो'}
         </h3>
         <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-          बाँकी पोर्टल सुरक्षित छ। कृपया तलको बटन थिचेर पुनः प्रयास गर्नुहोस्।
+          {this.state.isChunkError
+            ? 'ब्राउजरमा पुरानो फाइल रहेकोले पेज एकपटक रिफ्रेस गर्नुपर्छ। कृपया तलको बटन थिच्नुहोस्।'
+            : 'बाँकी पोर्टल सुरक्षित छ। कृपया तलको बटन थिचेर पुनः प्रयास गर्नुहोस्।'}
         </p>
+        {!this.state.isChunkError && this.state.message && (
+          <p className="text-[11px] font-mono text-amber-900/80 bg-white/80 border border-amber-200 rounded px-2.5 py-1 max-w-full break-words">
+            {this.state.message}
+          </p>
+        )}
         <button
           type="button"
           onClick={this.handleRetry}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          पुनः प्रयास गर्नुहोस्
+          {this.state.isChunkError ? 'पेज रिफ्रेस गर्नुहोस्' : 'पुनः प्रयास गर्नुहोस्'}
         </button>
       </div>
     );

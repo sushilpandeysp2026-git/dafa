@@ -191,7 +191,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   onMarkOfficialSeen,
   onGoToUploadTab,
   githubDiffs,
-  githubRepoInfo = { repo: 'sushilpandeysp2026-git/Dafa', branch: 'main' },
+  githubRepoInfo = { repo: 'sushilpandeysp2026-git/dafa', branch: 'main' },
   githubScanError = '',
   githubScanWarning = '',
   githubHasToken = false,
@@ -286,7 +286,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
 
   // Sabdakosh External AI & Turso Management States
   const [sabdakoshPdfPath, setSabdakoshPdfPath] = useState<string>(
-    '१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
+    '१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
   );
   const [sabdakoshStartPage, setSabdakoshStartPage] = useState<number>(14);
   const [sabdakoshEndPage, setSabdakoshEndPage] = useState<number>(25);
@@ -1745,19 +1745,19 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     onChange={e => setSabdakoshPdfPath(e.target.value)}
                     className="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500 font-medium"
                   >
-                    <option value="१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf">
-                      १०.२. भूमि शब्दकोश (तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf (३०२ पृष्ठ)
+                    <option value="१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf">
+                      १०.३. भूमि शब्दकोश (तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf (३०२ पृष्ठ)
                     </option>
-                    <option value="१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf">
-                      १०.३. नेपाली बृहत् शब्दकोश (दसौँ संस्करण २०७५),२०४०.pdf (१,३८० पृष्ठ)
+                    <option value="१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf">
+                      १०.४. नेपाली बृहत् शब्दकोश (दसौँ संस्करण २०७५),२०४०.pdf (१,३८० पृष्ठ)
                     </option>
                     {documents
                       .filter(
                         d =>
                           d.path !==
-                            '१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf' &&
+                            '१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf' &&
                           d.path !==
-                            '१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf'
+                            '१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf'
                       )
                       .slice(0, 30)
                       .map(d => (
@@ -2513,7 +2513,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setDraftGithubRepo('sushilpandeysp2026-git/Dafa');
+                      setDraftGithubRepo('sushilpandeysp2026-git/dafa');
                       setDraftGithubBranch('main');
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-medium text-xs cursor-pointer"

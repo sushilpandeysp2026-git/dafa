@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense, lazy, startTransition } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense, startTransition } from 'react';
 import {
   onAuthStateChanged,
   signOut,
@@ -18,57 +18,58 @@ import {
   type VoiceActionPayload,
 } from './components/FloatingAiAssistantWidget';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const JillaSamitiPurjaPrakriyaView = lazy(() =>
+const JillaSamitiPurjaPrakriyaView = lazyWithRetry(() =>
   import('./components/JillaSamitiPurjaPrakriyaView').then(m => ({
     default: m.JillaSamitiPurjaPrakriyaView,
   }))
 );
-const HalsabikPrakriyaView = lazy(() =>
+const HalsabikPrakriyaView = lazyWithRetry(() =>
   import('./components/HalsabikPrakriyaView').then(m => ({
     default: m.HalsabikPrakriyaView,
   }))
 );
-const TenColumnTable = lazy(() =>
+const TenColumnTable = lazyWithRetry(() =>
   import('./components/TenColumnTable').then(m => ({ default: m.TenColumnTable }))
 );
-const PdfUploadView = lazy(() =>
+const PdfUploadView = lazyWithRetry(() =>
   import('./components/PdfUploadView').then(m => ({ default: m.PdfUploadView }))
 );
-const AdminFolderView = lazy(() =>
+const AdminFolderView = lazyWithRetry(() =>
   import('./components/AdminFolderView').then(m => ({ default: m.AdminFolderView }))
 );
-const MarkdownPdfSyncView = lazy(() =>
+const MarkdownPdfSyncView = lazyWithRetry(() =>
   import('./components/MarkdownPdfSyncView').then(m => ({ default: m.MarkdownPdfSyncView }))
 );
-const CompareView = lazy(() =>
+const CompareView = lazyWithRetry(() =>
   import('./components/CompareView').then(m => ({ default: m.CompareView }))
 );
-const TenColumnModal = lazy(() =>
+const TenColumnModal = lazyWithRetry(() =>
   import('./components/TenColumnModal').then(m => ({ default: m.TenColumnModal }))
 );
-const PdfViewerModal = lazy(() =>
+const PdfViewerModal = lazyWithRetry(() =>
   import('./components/PdfViewerModal').then(m => ({ default: m.PdfViewerModal }))
 );
-const PdfSummaryModal = lazy(() =>
+const PdfSummaryModal = lazyWithRetry(() =>
   import('./components/PdfSummaryModal').then(m => ({ default: m.PdfSummaryModal }))
 );
-const MasterSummaryHubModal = lazy(() =>
+const MasterSummaryHubModal = lazyWithRetry(() =>
   import('./components/MasterSummaryHubModal').then(m => ({ default: m.MasterSummaryHubModal }))
 );
-const LegalChatbotDrawer = lazy(() =>
+const LegalChatbotDrawer = lazyWithRetry(() =>
   import('./components/LegalChatbotDrawer').then(m => ({ default: m.LegalChatbotDrawer }))
 );
-const PrivacyPolicyModal = lazy(() =>
+const PrivacyPolicyModal = lazyWithRetry(() =>
   import('./components/PrivacyPolicyModal').then(m => ({ default: m.PrivacyPolicyModal }))
 );
-const TermsOfUseModal = lazy(() =>
+const TermsOfUseModal = lazyWithRetry(() =>
   import('./components/TermsOfUseModal').then(m => ({ default: m.TermsOfUseModal }))
 );
-const ExternalAiPromptModal = lazy(() =>
+const ExternalAiPromptModal = lazyWithRetry(() =>
   import('./components/ExternalAiPromptModal').then(m => ({ default: m.ExternalAiPromptModal }))
 );
-const LegalReportAndAnalyzerModal = lazy(() =>
+const LegalReportAndAnalyzerModal = lazyWithRetry(() =>
   import('./components/LegalReportAndAnalyzerModal').then(m => ({
     default: m.LegalReportAndAnalyzerModal,
   }))
@@ -200,10 +201,10 @@ const FOLDERS_CONFIG: FolderConfig[] = [
   {
     id: 'folder-1',
     folderId: '१.',
-    folderName: '१. नेपालको संबिधान र मुलुकी ऐन',
-    shortLabel: '१. नेपालको संबिधान र मुलुकी ऐन',
+    folderName: '१. नेपालको संबिधान र मुलुकी संहिता',
+    shortLabel: '१. संबिधान र संहिता',
     themeColor: 'red',
-    description: 'नेपालको संविधान (२०७२), मुलुकी अपराध संहिता २०७४, मुलुकी देवानी संहिता २०७४ तथा फौजदारी कार्यविधि संहिता र नियमावलीका मूल संवैधानिक तथा संहितागत दस्तावेजहरू।',
+    description: 'नेपालको संविधान (दोस्रो संशोधन २०७७), मुलुकी देवानी संहिता २०७४, मुलुकी अपराध संहिता २०७४ तथा फौजदारी कार्यविधि संहिता र नियमावलीका मूल संवैधानिक तथा संहितागत दस्तावेजहरू।',
   },
   {
     id: 'folder-2',
@@ -238,12 +239,20 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     description: '५.१. भूमि प्रशासन (तेस्रो संशोधन २०८२) निर्देशिका २०८१, ५.२. जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक निर्देशिका २०८१ र ५.३.१., ५.३.३.–५.३.७. (संगालो–५ तथा ७ देखि ११ सम्मका ६ स्वतन्त्र निर्देशिका र कार्यविधिहरू)।',
   },
   {
+    id: 'folder-7',
+    folderId: '७.',
+    folderName: '७. अदालत',
+    shortLabel: '७. अदालत',
+    themeColor: 'purple',
+    description: 'सर्वोच्च अदालत ऐन २०४८, प्रशासकीय अदालत ऐन २०७६, राज्य अदालत उन्मूलन ऐन २०१७ तथा सैनिक अदालत नियमावली २०६४।',
+  },
+  {
     id: 'folder-8',
     folderId: '८.',
-    folderName: '८. अख्तियार दुरुपयोग अनुसन्धान आयोग',
-    shortLabel: '८. अख्तियार',
+    folderName: '८. आयोग',
+    shortLabel: '८. आयोग',
     themeColor: 'indigo',
-    description: 'अख्तियार दुरुपयोग अनुसन्धान आयोग र भ्रष्टाचार निवारण ऐन २०५९ अन्तर्गतका सुशासन तथा छानबिन सम्बन्धी दफाहरू।',
+    description: 'अख्तियार दुरुपयोग अनुसन्धान आयोग, लोक सेवा, निर्वाचन, मानव अधिकार, महिला, दलित, थारु, मधेशी, मुस्लिम, आदिवासी जनजाति, समावेशी, प्राकृतिक स्रोत तथा वित्त र अन्य आयोगका ऐन तथा नियमावलीहरू।',
   },
   {
     id: 'folder-9',
@@ -259,7 +268,7 @@ const FOLDERS_CONFIG: FolderConfig[] = [
     folderName: '१०. कानुनी संगालो',
     shortLabel: '१०. कानुनी संगालो',
     themeColor: 'amber',
-    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू, १०.२. भूमि शब्दकोश (तेस्रो संशोधन २०७७) तथा १०.३. नेपाली बृहत् शब्दकोश (नेपाल प्रज्ञा-प्रतिष्ठानद्वारा प्रकाशित)।',
+    description: '१०.१. सुकुम्बासी समस्या समाधान आयोगका कार्यादेशहरू, १०.२. कानुनी सङ्गालो तथा गाउँब्लक निर्देशिका, १०.३. भूमि शब्दकोश (तेस्रो संशोधन २०७७) तथा १०.४. नेपाली बृहत् शब्दकोश (नेपाल प्रज्ञा-प्रतिष्ठानद्वारा प्रकाशित)।',
   },
   {
     id: 'folder-11',
@@ -330,7 +339,7 @@ export default function App() {
   const [autoMonitorOfficial, setAutoMonitorOfficial] = useState<boolean>(true);
   const [githubDiffs, setGithubDiffs] = useState<GitHubRepoPdfDiffItem[]>([]);
   const [githubRepoInfo, setGithubRepoInfo] = useState<{ repo: string; branch: string }>({
-    repo: 'sushilpandeysp2026-git/Dafa',
+    repo: 'sushilpandeysp2026-git/dafa',
     branch: 'main',
   });
   const [githubScanError, setGithubScanError] = useState<string>('');
@@ -529,11 +538,11 @@ export default function App() {
 
   // Gemini PDF Summary state
   const [pdfSummaryOpen, setPdfSummaryOpen] = useState(false);
-  const [summaryDocPath, setSummaryDocPath] = useState('pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf');
+  const [summaryDocPath, setSummaryDocPath] = useState('pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf');
   const [summaryPage, setSummaryPage] = useState('');
 
   // MD + PDF Sync navigation context
-  const [mdSyncDoc, setMdSyncDoc] = useState<string>('१.१. नेपालको संबिधान (२०७२-०६-०३).pdf');
+  const [mdSyncDoc, setMdSyncDoc] = useState<string>('१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf');
   const [mdSyncPage, setMdSyncPage] = useState<string>('३');
   const [mdSyncReturnTab, setMdSyncReturnTab] = useState<string>('folder-1');
 
@@ -2632,7 +2641,7 @@ export default function App() {
         onExportCsv={() => handleExportCsvAll()}
         onExportJson={handleExportJsonAll}
         exportingFormat={exportingFormat}
-        onOpenPdfSummary={() => handleOpenPdfSummary('pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf')}
+        onOpenPdfSummary={() => handleOpenPdfSummary('pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf')}
         onOpenReportTools={() => handleOpenReportTools({ tab: 'analyze' })}
         onOpenLegalChat={() => {
           setChatInitialTab('chat');
@@ -3070,56 +3079,62 @@ export default function App() {
 
         {/* Folder 13: District Committee Lalpurja Distribution Guided Workflow */}
         {activeTab === 'folder-13' && (
-          <Suspense fallback={<LazyViewFallback />}>
-            <JillaSamitiPurjaPrakriyaView
-              allRows={allRows}
-              documents={documents}
-              cachedDafaMap={cachedDafaMap}
-              onOpenPdf={handleOpenPdf}
-              onOpenMdSync={handleOpenInMdSync}
-              onOpenModal={handleOpenModal}
-              onJumpToFolder={folderId => switchTab(folderId)}
-              isAdminOrOwner={isAdminOrOwner}
-            />
-          </Suspense>
+          <ErrorBoundary sectionLabel="पुर्जा बाँड्ने प्रक्रिया" onReset={() => switchTab('folder-1')}>
+            <Suspense fallback={<LazyViewFallback />}>
+              <JillaSamitiPurjaPrakriyaView
+                allRows={allRows}
+                documents={documents}
+                cachedDafaMap={cachedDafaMap}
+                onOpenPdf={handleOpenPdf}
+                onOpenMdSync={handleOpenInMdSync}
+                onOpenModal={handleOpenModal}
+                onJumpToFolder={folderId => switchTab(folderId)}
+                isAdminOrOwner={isAdminOrOwner}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* Folder 14: Amin / Surveyor Halsabik Guided Workflow */}
         {activeTab === 'folder-14' && (
-          <Suspense fallback={<LazyViewFallback />}>
-            <HalsabikPrakriyaView
-              allRows={allRows}
-              documents={documents}
-              cachedDafaMap={cachedDafaMap}
-              onOpenPdf={handleOpenPdf}
-              onOpenMdSync={handleOpenInMdSync}
-              onOpenModal={handleOpenModal}
-              onJumpToFolder={folderId => switchTab(folderId)}
-              isAdminOrOwner={isAdminOrOwner}
-            />
-          </Suspense>
+          <ErrorBoundary sectionLabel="हालसाविक प्रक्रिया" onReset={() => switchTab('folder-1')}>
+            <Suspense fallback={<LazyViewFallback />}>
+              <HalsabikPrakriyaView
+                allRows={allRows}
+                documents={documents}
+                cachedDafaMap={cachedDafaMap}
+                onOpenPdf={handleOpenPdf}
+                onOpenMdSync={handleOpenInMdSync}
+                onOpenModal={handleOpenModal}
+                onJumpToFolder={folderId => switchTab(folderId)}
+                isAdminOrOwner={isAdminOrOwner}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* Master 10-Column Table across ALL Folders */}
         {activeTab === 'all' && (
-          <Suspense fallback={<LazyViewFallback />}>
-            <TenColumnTable
-              rows={allRows}
-              documents={documents}
-              cachedDafaMap={cachedDafaMap}
-              isAdminOrOwner={isAdminOrOwner}
-              onOpenModal={r => handleOpenModal(r, allRows)}
-              onOpenPdf={handleOpenPdf}
-              onOpenMdSync={handleOpenInMdSync}
-              onSummarizePdf={handleOpenPdfSummary}
-              selectedDocFilter={selectedDocFilter}
-              onClearDocFilter={() => setSelectedDocFilter('all')}
-              onExportExcel={filtered => void handleExportExcelAll(filtered)}
-              onExportCsv={filtered => void handleExportCsvAll(filtered)}
-              highlightedRowKey={highlightedVoiceRow?.key || ''}
-              highlightedRowSeq={highlightedVoiceRow?.seq || 0}
-            />
-          </Suspense>
+          <ErrorBoundary sectionLabel="मास्टर तालिका" onReset={() => switchTab('folder-1')}>
+            <Suspense fallback={<LazyViewFallback />}>
+              <TenColumnTable
+                rows={allRows}
+                documents={documents}
+                cachedDafaMap={cachedDafaMap}
+                isAdminOrOwner={isAdminOrOwner}
+                onOpenModal={r => handleOpenModal(r, allRows)}
+                onOpenPdf={handleOpenPdf}
+                onOpenMdSync={handleOpenInMdSync}
+                onSummarizePdf={handleOpenPdfSummary}
+                selectedDocFilter={selectedDocFilter}
+                onClearDocFilter={() => setSelectedDocFilter('all')}
+                onExportExcel={filtered => void handleExportExcelAll(filtered)}
+                onExportCsv={filtered => void handleExportCsvAll(filtered)}
+                highlightedRowKey={highlightedVoiceRow?.key || ''}
+                highlightedRowSeq={highlightedVoiceRow?.seq || 0}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* Markdown Reader & Synchronized PDF Dual View (launched inline from folder/table/row) */}
@@ -3143,58 +3158,65 @@ export default function App() {
                 <span>मास्टर तालिका</span>
               </button>
             </div>
-            <Suspense fallback={<LazyViewFallback />}>
-              <MarkdownPdfSyncView
-                documents={documents}
-                allRows={allRows}
-                initialDocFilename={mdSyncDoc}
-                initialPage={mdSyncPage}
-                suspended={pdfViewerOpen}
-                isAdminOrOwner={isAdminOrOwner}
-                cachedDafaMap={cachedDafaMap}
-                onOpen10ColumnTable={handleSelectDocFromDirectory}
-              />
-            </Suspense>
+            <ErrorBoundary sectionLabel="MD + PDF सिंक" onReset={() => switchTab('folder-1')}>
+              <Suspense fallback={<LazyViewFallback />}>
+                <MarkdownPdfSyncView
+                  documents={documents}
+                  allRows={allRows}
+                  initialDocFilename={mdSyncDoc}
+                  initialPage={mdSyncPage}
+                  suspended={pdfViewerOpen}
+                  isAdminOrOwner={isAdminOrOwner}
+                  cachedDafaMap={cachedDafaMap}
+                  onOpen10ColumnTable={handleSelectDocFromDirectory}
+                />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         )}
 
         {/* Side-by-Side Compare View */}
         {activeTab === 'compare' && (
-          <Suspense fallback={<LazyViewFallback />}>
-            <CompareView
-              isAdminOrOwner={isAdminOrOwner}
-              documents={documents}
-              allRows={allRows}
-              cachedDafaMap={cachedDafaMap}
-              initialLeftRow={compareInitialRow}
-              onOpenPdf={handleOpenPdf}
-              onOpenModal={handleOpenModal}
-            />
-          </Suspense>
+          <ErrorBoundary sectionLabel="तुलना दृश्य" onReset={() => switchTab('folder-1')}>
+            <Suspense fallback={<LazyViewFallback />}>
+              <CompareView
+                isAdminOrOwner={isAdminOrOwner}
+                documents={documents}
+                allRows={allRows}
+                cachedDafaMap={cachedDafaMap}
+                initialLeftRow={compareInitialRow}
+                onOpenPdf={handleOpenPdf}
+                onOpenModal={handleOpenModal}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
 
             {/* PDF Upload Tab (Replaces Directory) */}
             {activeTab === 'upload' && (
-              <Suspense fallback={<LazyViewFallback />}>
-                <PdfUploadView
-                  folders={FOLDERS_CONFIG}
-                  documents={documents}
-                  currentUser={currentUser}
-                  onSignIn={handleSignIn}
-                  submissions={submissions}
-                  onSubmissionCreated={handleSubmissionCreated}
-                  onPreviewStagedPdf={(stagingId, pdfName) =>
-                    void handlePreviewStagedPdf(stagingId, pdfName)
-                  }
-                  onOpenApprovedPdf={pdfPath => handleOpenPdf(pdfPath, '1')}
-                />
-              </Suspense>
+              <ErrorBoundary sectionLabel="PDF थप्नुहोस्" onReset={() => switchTab('folder-1')}>
+                <Suspense fallback={<LazyViewFallback />}>
+                  <PdfUploadView
+                    folders={FOLDERS_CONFIG}
+                    documents={documents}
+                    currentUser={currentUser}
+                    onSignIn={handleSignIn}
+                    submissions={submissions}
+                    onSubmissionCreated={handleSubmissionCreated}
+                    onPreviewStagedPdf={(stagingId, pdfName) =>
+                      void handlePreviewStagedPdf(stagingId, pdfName)
+                    }
+                    onOpenApprovedPdf={pdfPath => handleOpenPdf(pdfPath, '1')}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             )}
 
             {/* Dedicated Owner/Admin Folder Window (मास्टर स्टोर, नयाँ संस्करण, नयाँ थप PDF) */}
             {activeTab === 'admin-folder' && isAdminOrOwner && currentUser && (
-              <Suspense fallback={<LazyViewFallback />}>
-                <AdminFolderView
+              <ErrorBoundary sectionLabel="एडमिन फोल्डर" onReset={() => switchTab('folder-1')}>
+                <Suspense fallback={<LazyViewFallback />}>
+                  <AdminFolderView
                   currentUser={currentUser}
                   folders={FOLDERS_CONFIG}
                   documents={documents}
@@ -3265,7 +3287,8 @@ export default function App() {
                   cachedDafaMap={cachedDafaMap}
                   cachedPdfSummaries={cachedPdfSummaries}
                 />
-              </Suspense>
+                </Suspense>
+              </ErrorBoundary>
             )}
 
             {/* Ad Slots #3 & #4: Balanced Bottom Rectangles (336x280 / 300x250) above Footer */}

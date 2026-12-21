@@ -524,14 +524,15 @@ export async function generateSpeechTtsWithGemini(
 
 const FOLDER_GUIDE = `
 Available Portal Folders & Views:
-- folder-1 (folderId "१."): १. नेपालको संबिधान र मुलुकी ऐन (Constitution 2072, Muluki Criminal/Civil Codes)
+- folder-1 (folderId "१."): १. नेपालको संबिधान र मुलुकी संहिता (Constitution 2072, Muluki Criminal/Civil Codes)
 - folder-2 (folderId "२."): २. ऐन (Land Measurement Act 2019, Land Act 2021, Land Use Act 2076, Malpot Act 2034)
 - folder-3 (folderId "३."): ३. अध्यादेश (Ordinances 2083: Land-related Ordinance 2083-06-27, Forest Ordinance 2083-06-27)
 - folder-4 (folderId "४."): ४. नियमावली (Ukhada Rules 2021, Survey Rules 2058, Land Use Rules 2079, Malpot Rules 2036)
 - folder-5 (folderId "५."): ५. निर्देशिका (Land Administration Directive 2081, Gaublock Survey Directive 2077)
-- folder-8 (folderId "८."): ८. अख्तियार दुरुपयोग अनुसन्धान आयोग (CIAA & Anti-Corruption Act 2059)
+- folder-7 (folderId "७."): ७. अदालत (Supreme Court Act 2048, Administrative Court Act 2076, Military Court Rules 2064)
+- folder-8 (folderId "८."): ८. आयोग (CIAA, Public Service, Election, NHRC & Constitutional/Statutory Commissions Acts & Rules)
 - folder-9 (folderId "९."): ९. भुमि समस्या समाधान समिति (Land Commission Formation Order, Land Distribution Procedure 2083, Lagat Directive, Identification Standards, Pending Work Procedure)
-- folder-10 (folderId "१०."): १०. कानुनी संगालो (Historical Commission Orders)
+- folder-10 (folderId "१०."): १०. कानुनी संगालो (Commission Orders, Legal Compendium, Bhumi Sabdakosh, Brihat Sabdakosh)
 - folder-11 (folderId "११."): ११. जोड्नु पर्ने कानुन (Unified Complementary Land & Purja Laws + AI Synthesis)
 - folder-12 (folderId "१२."): १२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि
 - folder-13 (folderId "१३."): १३. जिल्ला समिति पुर्जा बाँड्ने प्रक्रिया (Step-by-step Lalpurja workflow, Anusuchi-11 20-point checklist, Cross-law precedence, Schedule Matrix)
@@ -647,7 +648,7 @@ Portal PDF Documents Index:
 ${docsSummaryList || '(No document list provided)'}
 
 Determine the user's intent carefully:
-1. "open_folder": User asks to go to a folder/tab (e.g., "folder 13 khol", "folder 14 khol", "गो टु फोल्डर ३", "open constitution folder", "मास्टर तालिकामा जाऔँ", "open compare view", "MD sync खोल", "PDF थप्ने ठाउँ खोल"). Set params.folderTabId to one of ['folder-1','folder-2','folder-3','folder-4','folder-5','folder-8','folder-9','folder-10','folder-11','folder-12','folder-13','folder-14','all','md-sync','compare','upload'].
+1. "open_folder": User asks to go to a folder/tab (e.g., "folder 13 khol", "folder 14 khol", "गो टु फोल्डर ३", "open constitution folder", "मास्टर तालिकामा जाऔँ", "open compare view", "MD sync खोल", "PDF थप्ने ठाउँ खोल"). Set params.folderTabId to one of ['folder-1','folder-2','folder-3','folder-4','folder-5','folder-7','folder-8','folder-9','folder-10','folder-11','folder-12','folder-13','folder-14','all','md-sync','compare','upload'].
 2. "open_pdf": User wants to open a specific PDF (e.g., "संविधान PDF खोल", "Open Malpot Act", "लगत निर्देशिका पृष्ठ ३६ खोल"). Set params.pdfQuery to the closest matching filename keyword from the index and optional params.page.
 3. "read_pdf": User wants the assistant to read aloud the currently open PDF page OR a named PDF/page (e.g., "यो PDF पढेर सुनाऊ", "Read this PDF page", "पेज ५ पढ्नुहोस्", "अध्यादेश पढ").
    - If activePdfTextSnippet or activeRowSummary is available for the currently open PDF and user wants current page read aloud, write a smooth, natural, easy-to-listen spoken version of the extracted page text in "spokenReply" (~3-6 crisp sentences / under 1200 chars so TTS reads it cleanly!). Also provide full clean readable text in "displayText".

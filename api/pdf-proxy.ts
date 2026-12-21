@@ -32,7 +32,7 @@ async function loadMasterSangaloBuffer(req: any): Promise<Buffer | null> {
   if (host) {
     urls.push(`${proto}://${host}${encodeStaticSegments(MASTER_SANGALO_CANDIDATE_PATHS[0])}`);
   }
-  const repo = (process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/Dafa').trim();
+  const repo = (process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/dafa').trim();
   const branch = (process.env.GITHUB_PDF_BRANCH || 'main').trim();
   const ghSegs = MASTER_SANGALO_CANDIDATE_PATHS[0]
     .split('/')
@@ -153,11 +153,31 @@ export default async function handler(req: any, res: any) {
     if (out.includes('वन नियमावली')) {
       return 'pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf';
     }
+    if (out.includes('१०.२. भूमि शब्दकोश') || out.includes('१०.३. भूमि शब्दकोश')) {
+      return 'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf';
+    }
+    if (out.includes('१०.३. नेपाली बृहत् शब्दकोश') || out.includes('१०.४. नेपाली बृहत् शब्दकोश')) {
+      return 'pdfs/१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf';
+    }
+    if (out.includes('अख्तियार दुरूपयोग अनुसन्धान आयोग') && out.includes('नियमावली २०५९')) {
+      return 'pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf';
+    }
     out = out.replace(
-      /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी ऐन\//,
-      'pdfs/१. संबिधान र मुलुकी संहिता/'
+      /^pdfs\/१\.\s*(?:नेपालको संबिधान र मुलुकी ऐन|संबिधान र मुलुकी संहिता)\//,
+      'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'
     );
-    out = out.replace(/अनसुूची-१\.pdf$/, 'अनुसूची-१.pdf');
+    out = out.replace(
+      '१.१. नेपालको संबिधान (२०७२-०६-०३).pdf',
+      '१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf'
+    );
+    out = out.replace(
+      '१.२. मुलुकी देबानी संहिता २०७४.pdf',
+      '१.२. मुलुकी देवानी संहिता २०७४, २०७५-०५-०१.pdf'
+    );
+    out = out.replace(
+      '१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४ अनुसूची-१.pdf',
+      '१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf'
+    );
     return out;
   };
 
@@ -183,7 +203,7 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  const repo = (process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/Dafa').trim();
+  const repo = (process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/dafa').trim();
   const branch = (process.env.GITHUB_PDF_BRANCH || 'main').trim();
   const ghHeaders: Record<string, string> = {};
   if (process.env.GITHUB_TOKEN) {

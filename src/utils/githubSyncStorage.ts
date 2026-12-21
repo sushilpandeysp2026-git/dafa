@@ -28,8 +28,8 @@ export function canonicalDocPathKey(rawPath: string): string {
     .replace(/^public\/pdfs\//, 'pdfs/')
     .replace(/^public\//, '')
     .replace(
-      /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-      'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
+      /^pdfs\/१\.\s*(?:संबिधान र मुलुकी संहिता|नेपालको संबिधान र मुलुकी ऐन)\//,
+      'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'
     )
     .replace(/\s+\.pdf$/i, '.pdf')
     .replace(/\s+/g, ' ')

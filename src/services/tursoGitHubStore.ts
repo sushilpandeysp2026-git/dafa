@@ -73,7 +73,7 @@ export interface GitHubSyncResult {
 }
 
 const DEFAULT_OWNER_EMAIL = 'sushilpandey.sp2026@gmail.com';
-const DEFAULT_GITHUB_REPO = 'sushilpandeysp2026-git/Dafa';
+const DEFAULT_GITHUB_REPO = 'sushilpandeysp2026-git/dafa';
 
 let cachedClient: Client | null = null;
 let cachedClientKey = '';
@@ -3519,7 +3519,7 @@ export async function upsertSabdakoshEntriesToTursoAndGitHub(
     sourcePdfPath:
       options?.sourcePdfPath ||
       existing.sourcePdfPath ||
-      'pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf',
+      'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf',
     entries: allEntries,
   };
 

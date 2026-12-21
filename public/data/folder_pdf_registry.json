@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-13T09:19:11.947Z",
-  "totalFolders": 10,
-  "totalPdfs": 84,
+  "generatedAt": "2026-12-21T08:20:29.182Z",
+  "totalFolders": 11,
+  "totalPdfs": 223,
   "folders": [
     {
       "folderNum": 1,
       "folderId": "१.",
-      "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+      "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
       "categoryKey": "constitution_code",
       "spokenLabel": "संविधान र मुलुकी संहिता",
       "aliasesNe": [
@@ -43,64 +43,67 @@
       ],
       "pdfs": [
         {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
-          "filename": "१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
-          "cleanTitle": "नेपालको संबिधान",
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf",
+          "filename": "१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf",
+          "cleanTitle": "नेपालको संविधान २०७२",
           "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
           "folderNum": 1,
           "subfolderName": "",
           "isPrimaryFolder": true,
-          "years": [],
-          "foldedTitle": "नेपालको संबिधान",
+          "years": [
+            "2072"
+          ],
+          "foldedTitle": "नेपालको संबिधान 2072",
           "foldedAliases": [
-            "नेपालको संबिधान",
+            "नेपालको संबिधान 2072",
+            "नेपालको संबिधान २०७२",
             "नेपालको",
-            "संबिधान"
+            "संबिधान",
+            "2072"
           ],
           "romanAliases": [
             "nepalako",
-            "snbidhan"
+            "snbidhan",
+            "2072"
           ],
           "totalRows": 317
         },
         {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.२. मुलुकी देवानी संहिता ऐन २०७४, २०७५-०५-०१.pdf",
-          "filename": "१.२. मुलुकी देवानी संहिता ऐन २०७४, २०७५-०५-०१.pdf",
-          "cleanTitle": "मुलुकी देवानी संहिता ऐन २०७४",
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.२. मुलुकी देवानी संहिता २०७४, २०७५-०५-०१.pdf",
+          "filename": "१.२. मुलुकी देवानी संहिता २०७४, २०७५-०५-०१.pdf",
+          "cleanTitle": "मुलुकी देवानी संहिता २०७४",
           "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
           "folderNum": 1,
           "subfolderName": "",
           "isPrimaryFolder": true,
           "years": [
             "2074"
           ],
-          "foldedTitle": "मुलुकि देबानि संहिता ऐन 2074",
+          "foldedTitle": "मुलुकि देबानि संहिता 2074",
           "foldedAliases": [
-            "मुलुकि देबानि संहिता ऐन 2074",
-            "मुलुकि देबानि संहिता ऐन २०७४",
+            "मुलुकि देबानि संहिता 2074",
+            "मुलुकि देबानि संहिता २०७४",
             "मुलुकि",
             "देबानि",
             "संहिता",
-            "ऐन",
             "2074"
           ],
           "romanAliases": [
             "muluki",
             "debani",
             "snhita",
-            "ain",
             "2074"
           ],
           "totalRows": 721
         },
         {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
           "filename": "१.३. मुलुकी अपराध संहिता २०७४, २०७५-०५-०१.pdf",
           "cleanTitle": "मुलुकी अपराध संहिता २०७४",
           "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
           "folderNum": 1,
           "subfolderName": "",
           "isPrimaryFolder": true,
@@ -125,11 +128,11 @@
           "totalRows": 316
         },
         {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
           "filename": "१.४. मुलुकी फौजदारी कार्यविधि संहिता २०७४, २०७५-०५-०१.pdf",
           "cleanTitle": "मुलुकी फौजदारी कार्यविधि संहिता २०७४",
           "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
           "folderNum": 1,
           "subfolderName": "",
           "isPrimaryFolder": true,
@@ -156,11 +159,11 @@
           "totalRows": 198
         },
         {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
           "filename": "१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf",
           "cleanTitle": "मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१",
           "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
           "folderNum": 1,
           "subfolderName": "",
           "isPrimaryFolder": true,
@@ -191,11 +194,11 @@
           "totalRows": 229
         },
         {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी ऐन/१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
+          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
           "filename": "१.५. मुलुकी फौजदारी कार्यविधि नियमावली २०७५, २०७५-०५-०१ .pdf",
           "cleanTitle": "मुलुकी फौजदारी कार्यविधि नियमावली २०७५",
           "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
+          "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
           "folderNum": 1,
           "subfolderName": "",
           "isPrimaryFolder": true,
@@ -260,6 +263,429 @@
       ],
       "pdfs": [
         {
+          "path": "pdfs/२. ऐन/ सवारी तथा यातायात व्यवस्था (पहिलो संशोधन २०५०) ऐन २०४९, २०५०-०५-०९.pdf",
+          "filename": " सवारी तथा यातायात व्यवस्था (पहिलो संशोधन २०५०) ऐन २०४९, २०५०-०५-०९.pdf",
+          "cleanTitle": "सवारी तथा यातायात व्यवस्था ऐन २०४९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2049"
+          ],
+          "foldedTitle": "सबारि तथा यातायात ब्यबस्था ऐन 2049",
+          "foldedAliases": [
+            "सबारि तथा यातायात ब्यबस्था ऐन 2049",
+            "सबारि तथा यातायात ब्यबस्था ऐन २०४९",
+            "सबारि",
+            "तथा",
+            "यातायात",
+            "ब्यबस्था",
+            "ऐन",
+            "2049"
+          ],
+          "romanAliases": [
+            "sabari",
+            "tatha",
+            "yatayat",
+            "byabastha",
+            "ain",
+            "2049"
+          ],
+          "totalRows": 190
+        },
+        {
+          "path": "pdfs/२. ऐन/अचल सम्पत्ति अधिग्रहण ऐन २०१३, २०१३-०५-२२.pdf",
+          "filename": "अचल सम्पत्ति अधिग्रहण ऐन २०१३, २०१३-०५-२२.pdf",
+          "cleanTitle": "अचल सम्पत्ति अधिग्रहण ऐन २०१३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2013"
+          ],
+          "foldedTitle": "अचल सम्पत्ति अधिग्रहन ऐन 2013",
+          "foldedAliases": [
+            "अचल सम्पत्ति अधिग्रहन ऐन 2013",
+            "अचल सम्पत्ति अधिग्रहन ऐन २०१३",
+            "अचल",
+            "सम्पत्ति",
+            "अधिग्रहन",
+            "ऐन",
+            "2013"
+          ],
+          "romanAliases": [
+            "achal",
+            "sampatti",
+            "adhigrahan",
+            "ain",
+            "2013"
+          ],
+          "totalRows": 11
+        },
+        {
+          "path": "pdfs/२. ऐन/अन्तर्राष्ट्रिय वित्तिय कारोबार ऐन २०५४,२०७४-१०-१५.pdf",
+          "filename": "अन्तर्राष्ट्रिय वित्तिय कारोबार ऐन २०५४,२०७४-१०-१५.pdf",
+          "cleanTitle": "अन्तर्राष्ट्रिय वित्तिय कारोबार ऐन २०५४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2054"
+          ],
+          "foldedTitle": "अन्तर्रास्ट्रिय बित्तिय कारोबार ऐन 2054",
+          "foldedAliases": [
+            "अन्तर्रास्ट्रिय बित्तिय कारोबार ऐन 2054",
+            "अन्तर्रास्ट्रिय बित्तिय कारोबार ऐन २०५४",
+            "अन्तर्रास्ट्रिय",
+            "बित्तिय",
+            "कारोबार",
+            "ऐन",
+            "2054"
+          ],
+          "romanAliases": [
+            "antarrastriy",
+            "bittiy",
+            "karobar",
+            "ain",
+            "2054"
+          ],
+          "totalRows": 24
+        },
+        {
+          "path": "pdfs/२. ऐन/आयकर ऐन २०५८, २०५८-१२-१९.pdf",
+          "filename": "आयकर ऐन २०५८, २०५८-१२-१९.pdf",
+          "cleanTitle": "आयकर ऐन २०५८",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2058"
+          ],
+          "foldedTitle": "आयकर ऐन 2058",
+          "foldedAliases": [
+            "आयकर ऐन 2058",
+            "आयकर ऐन २०५८",
+            "आयकर",
+            "ऐन",
+            "2058"
+          ],
+          "romanAliases": [
+            "aayakar",
+            "ain",
+            "2058"
+          ],
+          "totalRows": 158
+        },
+        {
+          "path": "pdfs/२. ऐन/आयुर्वेद चिकित्सा परिषद् (पहिलो संशोधन २०५५) ऐन २०४५, २०५५-०७-२८.pdf",
+          "filename": "आयुर्वेद चिकित्सा परिषद् (पहिलो संशोधन २०५५) ऐन २०४५, २०५५-०७-२८.pdf",
+          "cleanTitle": "आयुर्वेद चिकित्सा परिषद् ऐन २०४५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2045"
+          ],
+          "foldedTitle": "आयुर्बेद चिकित्सा परिसद् ऐन 2045",
+          "foldedAliases": [
+            "आयुर्बेद चिकित्सा परिसद् ऐन 2045",
+            "आयुर्बेद चिकित्सा परिसद् ऐन २०४५",
+            "आयुर्बेद",
+            "चिकित्सा",
+            "परिसद्",
+            "ऐन",
+            "2045"
+          ],
+          "romanAliases": [
+            "aayurbed",
+            "chikitsa",
+            "parisad",
+            "ain",
+            "2045"
+          ],
+          "totalRows": 3
+        },
+        {
+          "path": "pdfs/२. ऐन/आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन २०७६, २०७६-०६-२३.pdf",
+          "filename": "आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन २०७६, २०७६-०६-२३.pdf",
+          "cleanTitle": "आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन २०७६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "आर्थिक कार्यबिधि तथा बित्तिय उत्तरदायित्ब ऐन 2076",
+          "foldedAliases": [
+            "आर्थिक कार्यबिधि तथा बित्तिय उत्तरदायित्ब ऐन 2076",
+            "आर्थिक कार्यबिधि तथा बित्तिय उत्तरदायित्ब ऐन २०७६",
+            "आर्थिक",
+            "कार्यबिधि",
+            "तथा",
+            "बित्तिय",
+            "उत्तरदायित्ब",
+            "ऐन",
+            "2076"
+          ],
+          "romanAliases": [
+            "aarthik",
+            "karyabidhi",
+            "tatha",
+            "bittiy",
+            "uttaradayitb",
+            "ain",
+            "2076"
+          ],
+          "totalRows": 47
+        },
+        {
+          "path": "pdfs/२. ऐन/उखडा सम्बन्धी (चौथौं संशोधन २०४४) ऐन २०२१, २०४४-०५-१४.pdf",
+          "filename": "उखडा सम्बन्धी (चौथौं संशोधन २०४४) ऐन २०२१, २०४४-०५-१४.pdf",
+          "cleanTitle": "उखडा सम्बन्धी ऐन २०२१",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2021"
+          ],
+          "foldedTitle": "उखडा सम्बन्धि ऐन 2021",
+          "foldedAliases": [
+            "उखडा सम्बन्धि ऐन 2021",
+            "उखडा सम्बन्धि ऐन २०२१",
+            "उखडा",
+            "सम्बन्धि",
+            "ऐन",
+            "2021"
+          ],
+          "romanAliases": [
+            "ukhada",
+            "sambandhi",
+            "ain",
+            "2021"
+          ],
+          "totalRows": 11
+        },
+        {
+          "path": "pdfs/२. ऐन/औद्योगिक व्यवसाय ऐन २०७६, २०७६_१०_२८.pdf",
+          "filename": "औद्योगिक व्यवसाय ऐन २०७६, २०७६_१०_२८.pdf",
+          "cleanTitle": "औद्योगिक व्यवसाय ऐन २०७६, २०७६_१०_२८",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "औद्योगिक ब्यबसाय ऐन 2076 2076 10 28",
+          "foldedAliases": [
+            "औद्योगिक ब्यबसाय ऐन 2076 2076 10 28",
+            "औद्योगिक ब्यबसाय ऐन २०७६ २०७६ १० २८",
+            "औद्योगिक",
+            "ब्यबसाय",
+            "ऐन",
+            "2076",
+            "10",
+            "28"
+          ],
+          "romanAliases": [
+            "audyogik",
+            "byabasay",
+            "ain",
+            "2076",
+            "20761028"
+          ],
+          "totalRows": 82
+        },
+        {
+          "path": "pdfs/२. ऐन/औषधि (तेस्रो संशोधन २०७९) ऐन २०३५, २०७९-०३-३१.pdf",
+          "filename": "औषधि (तेस्रो संशोधन २०७९) ऐन २०३५, २०७९-०३-३१.pdf",
+          "cleanTitle": "औषधि ऐन २०३५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2035"
+          ],
+          "foldedTitle": "औसधि ऐन 2035",
+          "foldedAliases": [
+            "औसधि ऐन 2035",
+            "औसधि ऐन २०३५",
+            "औसधि",
+            "ऐन",
+            "2035"
+          ],
+          "romanAliases": [
+            "ausadhi",
+            "ain",
+            "2035"
+          ],
+          "totalRows": 42
+        },
+        {
+          "path": "pdfs/२. ऐन/कर्मचारी सञ्चय कोष (आठौँ संशोधन २०५३) ऐन २०१९, २०५३-०९-१७.pdf",
+          "filename": "कर्मचारी सञ्चय कोष (आठौँ संशोधन २०५३) ऐन २०१९, २०५३-०९-१७.pdf",
+          "cleanTitle": "कर्मचारी सञ्चय कोष ऐन २०१९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2019"
+          ],
+          "foldedTitle": "कर्मचारि सञ्चय कोस ऐन 2019",
+          "foldedAliases": [
+            "कर्मचारि सञ्चय कोस ऐन 2019",
+            "कर्मचारि सञ्चय कोस ऐन २०१९",
+            "कर्मचारि",
+            "सञ्चय",
+            "कोस",
+            "ऐन",
+            "2019"
+          ],
+          "romanAliases": [
+            "karmachari",
+            "saynchay",
+            "kos",
+            "ain",
+            "2019"
+          ],
+          "totalRows": 40
+        },
+        {
+          "path": "pdfs/२. ऐन/कसूरजन्य सम्पत्ति तथा साधन (रोक्का, नियन्त्रण र जफत) ऐन २०७०, २०७०-०२-२३.pdf",
+          "filename": "कसूरजन्य सम्पत्ति तथा साधन (रोक्का, नियन्त्रण र जफत) ऐन २०७०, २०७०-०२-२३.pdf",
+          "cleanTitle": "कसूरजन्य सम्पत्ति तथा साधन ऐन २०७०",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2070"
+          ],
+          "foldedTitle": "कसुरजन्य सम्पत्ति तथा साधन ऐन 2070",
+          "foldedAliases": [
+            "कसुरजन्य सम्पत्ति तथा साधन ऐन 2070",
+            "कसुरजन्य सम्पत्ति तथा साधन ऐन २०७०",
+            "कसुरजन्य",
+            "सम्पत्ति",
+            "तथा",
+            "साधन",
+            "ऐन",
+            "2070"
+          ],
+          "romanAliases": [
+            "kasurajany",
+            "sampatti",
+            "tatha",
+            "sadhan",
+            "ain",
+            "2070"
+          ],
+          "totalRows": 41
+        },
+        {
+          "path": "pdfs/२. ऐन/कारागार ऐन २०७९, २०७९-०६-०९.pdf",
+          "filename": "कारागार ऐन २०७९, २०७९-०६-०९.pdf",
+          "cleanTitle": "कारागार ऐन २०७९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2079"
+          ],
+          "foldedTitle": "कारागार ऐन 2079",
+          "foldedAliases": [
+            "कारागार ऐन 2079",
+            "कारागार ऐन २०७९",
+            "कारागार",
+            "ऐन",
+            "2079"
+          ],
+          "romanAliases": [
+            "karagar",
+            "ain",
+            "2079"
+          ],
+          "totalRows": 56
+        },
+        {
+          "path": "pdfs/२. ऐन/क्षतिपूर्ति ऐन २०१९, २०१९-१२-३०.pdf",
+          "filename": "क्षतिपूर्ति ऐन २०१९, २०१९-१२-३०.pdf",
+          "cleanTitle": "क्षतिपूर्ति ऐन २०१९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2019"
+          ],
+          "foldedTitle": "क्सतिपुर्ति ऐन 2019",
+          "foldedAliases": [
+            "क्सतिपुर्ति ऐन 2019",
+            "क्सतिपुर्ति ऐन २०१९",
+            "क्सतिपुर्ति",
+            "ऐन",
+            "2019"
+          ],
+          "romanAliases": [
+            "kshtipurti",
+            "ain",
+            "2019"
+          ],
+          "totalRows": 1
+        },
+        {
+          "path": "pdfs/२. ऐन/गुठी संस्थान (दोस्रो संशोधन २०४९) ऐन २०३३, २०४९-१०-०५.pdf",
+          "filename": "गुठी संस्थान (दोस्रो संशोधन २०४९) ऐन २०३३, २०४९-१०-०५.pdf",
+          "cleanTitle": "गुठी संस्थान ऐन २०३३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2033"
+          ],
+          "foldedTitle": "गुठि संस्थान ऐन 2033",
+          "foldedAliases": [
+            "गुठि संस्थान ऐन 2033",
+            "गुठि संस्थान ऐन २०३३",
+            "गुठि",
+            "संस्थान",
+            "ऐन",
+            "2033"
+          ],
+          "romanAliases": [
+            "guthi",
+            "snsthan",
+            "ain",
+            "2033"
+          ],
+          "totalRows": 23
+        },
+        {
           "path": "pdfs/२. ऐन/गुठी संस्थान (दोस्रो संसोधन २०४९ ) ऐन २०३३, २०४९-१०-०५.pdf",
           "filename": "गुठी संस्थान (दोस्रो संसोधन २०४९ ) ऐन २०३३, २०४९-१०-०५.pdf",
           "cleanTitle": "गुठी संस्थान ऐन २०३३",
@@ -287,6 +713,101 @@
             "2033"
           ],
           "totalRows": 23
+        },
+        {
+          "path": "pdfs/२. ऐन/गैर सैनिक हवाई उडान (सिभिल एभिएसन)(चौँथो संसोधन २०५३) ऐन २०१५, २०५३-०८-०५.pdf",
+          "filename": "गैर सैनिक हवाई उडान (सिभिल एभिएसन)(चौँथो संसोधन २०५३) ऐन २०१५, २०५३-०८-०५.pdf",
+          "cleanTitle": "गैर सैनिक हवाई उडान ऐन २०१५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2015"
+          ],
+          "foldedTitle": "गैर सैनिक हबाई उडान ऐन 2015",
+          "foldedAliases": [
+            "गैर सैनिक हबाई उडान ऐन 2015",
+            "गैर सैनिक हबाई उडान ऐन २०१५",
+            "गैर",
+            "सैनिक",
+            "हबाई",
+            "उडान",
+            "ऐन",
+            "2015"
+          ],
+          "romanAliases": [
+            "gair",
+            "sainik",
+            "habai",
+            "udan",
+            "ain",
+            "2015"
+          ],
+          "totalRows": 27
+        },
+        {
+          "path": "pdfs/२. ऐन/गोरखापत्र संस्थान (दोस्रो संशोधन २०४५) ऐन २०१९, २०४५_०७_१०.pdf",
+          "filename": "गोरखापत्र संस्थान (दोस्रो संशोधन २०४५) ऐन २०१९, २०४५_०७_१०.pdf",
+          "cleanTitle": "गोरखापत्र संस्थान ऐन २०१९, २०४५_०७_१०",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2019"
+          ],
+          "foldedTitle": "गोरखापत्र संस्थान ऐन 2019 2045 07 10",
+          "foldedAliases": [
+            "गोरखापत्र संस्थान ऐन 2019 2045 07 10",
+            "गोरखापत्र संस्थान ऐन २०१९ २०४५ ०७ १०",
+            "गोरखापत्र",
+            "संस्थान",
+            "ऐन",
+            "2019",
+            "2045",
+            "07",
+            "10"
+          ],
+          "romanAliases": [
+            "gorakhapatr",
+            "snsthan",
+            "ain",
+            "2019",
+            "20450710"
+          ],
+          "totalRows": 31
+        },
+        {
+          "path": "pdfs/२. ऐन/घरेलु हिंसा (कसूर र सजाय) ऐन २०६६, २०६६-०१-१४.pdf",
+          "filename": "घरेलु हिंसा (कसूर र सजाय) ऐन २०६६, २०६६-०१-१४.pdf",
+          "cleanTitle": "घरेलु हिंसा ऐन २०६६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2066"
+          ],
+          "foldedTitle": "घरेलु हिंसा ऐन 2066",
+          "foldedAliases": [
+            "घरेलु हिंसा ऐन 2066",
+            "घरेलु हिंसा ऐन २०६६",
+            "घरेलु",
+            "हिंसा",
+            "ऐन",
+            "2066"
+          ],
+          "romanAliases": [
+            "gharelu",
+            "hinsa",
+            "ain",
+            "2066"
+          ],
+          "totalRows": 22
         },
         {
           "path": "pdfs/२. ऐन/जग्गा नापजाँच (आठौँ संसोधन २०५६) ऐन २०१९,२०५७-०३-०७.pdf",
@@ -318,6 +839,180 @@
           "totalRows": 21
         },
         {
+          "path": "pdfs/२. ऐन/जग्गा प्राप्ति ऐन २०३४, २०३४-०५-२२.pdf",
+          "filename": "जग्गा प्राप्ति ऐन २०३४, २०३४-०५-२२.pdf",
+          "cleanTitle": "जग्गा प्राप्ति ऐन २०३४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2034"
+          ],
+          "foldedTitle": "जग्गा प्राप्ति ऐन 2034",
+          "foldedAliases": [
+            "जग्गा प्राप्ति ऐन 2034",
+            "जग्गा प्राप्ति ऐन २०३४",
+            "जग्गा",
+            "प्राप्ति",
+            "ऐन",
+            "2034"
+          ],
+          "romanAliases": [
+            "jagga",
+            "prapti",
+            "ain",
+            "2034"
+          ],
+          "totalRows": 40
+        },
+        {
+          "path": "pdfs/२. ऐन/जनस्वास्थ्य सेवा ऐन २०७५, २०७५-०६-०२.pdf",
+          "filename": "जनस्वास्थ्य सेवा ऐन २०७५, २०७५-०६-०२.pdf",
+          "cleanTitle": "जनस्वास्थ्य सेवा ऐन २०७५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2075"
+          ],
+          "foldedTitle": "जनस्बास्थ्य सेबा ऐन 2075",
+          "foldedAliases": [
+            "जनस्बास्थ्य सेबा ऐन 2075",
+            "जनस्बास्थ्य सेबा ऐन २०७५",
+            "जनस्बास्थ्य",
+            "सेबा",
+            "ऐन",
+            "2075"
+          ],
+          "romanAliases": [
+            "janasbasthy",
+            "seba",
+            "ain",
+            "2075"
+          ],
+          "totalRows": 62
+        },
+        {
+          "path": "pdfs/२. ऐन/जलस्रोत ऐन २०४९, २०४९-०९-०२.pdf",
+          "filename": "जलस्रोत ऐन २०४९, २०४९-०९-०२.pdf",
+          "cleanTitle": "जलस्रोत ऐन २०४९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2049"
+          ],
+          "foldedTitle": "जलस्रोत ऐन 2049",
+          "foldedAliases": [
+            "जलस्रोत ऐन 2049",
+            "जलस्रोत ऐन २०४९",
+            "जलस्रोत",
+            "ऐन",
+            "2049"
+          ],
+          "romanAliases": [
+            "jalasrot",
+            "ain",
+            "2049"
+          ],
+          "totalRows": 26
+        },
+        {
+          "path": "pdfs/२. ऐन/ट्रेड यूनियन (पहिलो संशोधन २०५५) ऐन २०४९, २०४९-८-११-५.pdf",
+          "filename": "ट्रेड यूनियन (पहिलो संशोधन २०५५) ऐन २०४९, २०४९-८-११-५.pdf",
+          "cleanTitle": "ट्रेड यूनियन ऐन २०४९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2049"
+          ],
+          "foldedTitle": "ट्रेड युनियन ऐन 2049",
+          "foldedAliases": [
+            "ट्रेड युनियन ऐन 2049",
+            "ट्रेड युनियन ऐन २०४९",
+            "ट्रेड",
+            "युनियन",
+            "ऐन",
+            "2049"
+          ],
+          "romanAliases": [
+            "tred",
+            "yuniyan",
+            "ain",
+            "2049"
+          ],
+          "totalRows": 36
+        },
+        {
+          "path": "pdfs/२. ऐन/धितोपत्र सम्बन्धी ऐन २०६३, २०६३-०९-३०.pdf",
+          "filename": "धितोपत्र सम्बन्धी ऐन २०६३, २०६३-०९-३०.pdf",
+          "cleanTitle": "धितोपत्र सम्बन्धी ऐन २०६३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "धितोपत्र सम्बन्धि ऐन 2063",
+          "foldedAliases": [
+            "धितोपत्र सम्बन्धि ऐन 2063",
+            "धितोपत्र सम्बन्धि ऐन २०६३",
+            "धितोपत्र",
+            "सम्बन्धि",
+            "ऐन",
+            "2063"
+          ],
+          "romanAliases": [
+            "dhitopatr",
+            "sambandhi",
+            "ain",
+            "2063"
+          ],
+          "totalRows": 117
+        },
+        {
+          "path": "pdfs/२. ऐन/नागरिक लगानी कोष (दोस्रो संशोधन २०७७) ऐन २०४७, २०७७-०४-१३.pdf",
+          "filename": "नागरिक लगानी कोष (दोस्रो संशोधन २०७७) ऐन २०४७, २०७७-०४-१३.pdf",
+          "cleanTitle": "नागरिक लगानी कोष ऐन २०४७",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2047"
+          ],
+          "foldedTitle": "नागरिक लगानि कोस ऐन 2047",
+          "foldedAliases": [
+            "नागरिक लगानि कोस ऐन 2047",
+            "नागरिक लगानि कोस ऐन २०४७",
+            "नागरिक",
+            "लगानि",
+            "कोस",
+            "ऐन",
+            "2047"
+          ],
+          "romanAliases": [
+            "nagarik",
+            "lagani",
+            "kos",
+            "ain",
+            "2047"
+          ],
+          "totalRows": 65
+        },
+        {
           "path": "pdfs/२. ऐन/निजामती सेवा (चौँथो संसोधन) ऐन २०४९ , २०७२-०३-२९.pdf",
           "filename": "निजामती सेवा (चौँथो संसोधन) ऐन २०४९ , २०७२-०३-२९.pdf",
           "cleanTitle": "निजामती सेवा ऐन २०४९",
@@ -345,6 +1040,704 @@
             "2049"
           ],
           "totalRows": 43
+        },
+        {
+          "path": "pdfs/२. ऐन/निवृत्तभरण कोष ऐन २०७५, २०७५-१२-०४.pdf",
+          "filename": "निवृत्तभरण कोष ऐन २०७५, २०७५-१२-०४.pdf",
+          "cleanTitle": "निवृत्तभरण कोष ऐन २०७५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2075"
+          ],
+          "foldedTitle": "निबृत्तभरन कोस ऐन 2075",
+          "foldedAliases": [
+            "निबृत्तभरन कोस ऐन 2075",
+            "निबृत्तभरन कोस ऐन २०७५",
+            "निबृत्तभरन",
+            "कोस",
+            "ऐन",
+            "2075"
+          ],
+          "romanAliases": [
+            "nibrittabharan",
+            "kos",
+            "ain",
+            "2075"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल कानून व्याख्या सम्बन्धी ऐन २०१०, २०११-१०-२५.pdf",
+          "filename": "नेपाल कानून व्याख्या सम्बन्धी ऐन २०१०, २०११-१०-२५.pdf",
+          "cleanTitle": "नेपाल कानून व्याख्या सम्बन्धी ऐन २०१०",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2010"
+          ],
+          "foldedTitle": "नेपाल कानुन ब्याख्या सम्बन्धि ऐन 2010",
+          "foldedAliases": [
+            "नेपाल कानुन ब्याख्या सम्बन्धि ऐन 2010",
+            "नेपाल कानुन ब्याख्या सम्बन्धि ऐन २०१०",
+            "नेपाल",
+            "कानुन",
+            "ब्याख्या",
+            "सम्बन्धि",
+            "ऐन",
+            "2010"
+          ],
+          "romanAliases": [
+            "nepal",
+            "kanun",
+            "byakhya",
+            "sambandhi",
+            "ain",
+            "2010"
+          ],
+          "totalRows": 30
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल नर्सिङ्ग परिषद् (पहिलाे संशोधन २०५८) ऐन २०५२, २०५८-१०-०४  .pdf",
+          "filename": "नेपाल नर्सिङ्ग परिषद् (पहिलाे संशोधन २०५८) ऐन २०५२, २०५८-१०-०४  .pdf",
+          "cleanTitle": "नेपाल नर्सिङ्ग परिषद् ऐन २०५२",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2052"
+          ],
+          "foldedTitle": "नेपाल नर्सिङ्ग परिसद् ऐन 2052",
+          "foldedAliases": [
+            "नेपाल नर्सिङ्ग परिसद् ऐन 2052",
+            "नेपाल नर्सिङ्ग परिसद् ऐन २०५२",
+            "नेपाल",
+            "नर्सिङ्ग",
+            "परिसद्",
+            "ऐन",
+            "2052"
+          ],
+          "romanAliases": [
+            "nepal",
+            "narsingg",
+            "parisad",
+            "ain",
+            "2052"
+          ],
+          "totalRows": 35
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल नागरिकता (दोस्रो संशोधन २०८२) ऐन २०६३, २०८२-०६-०५.pdf",
+          "filename": "नेपाल नागरिकता (दोस्रो संशोधन २०८२) ऐन २०६३, २०८२-०६-०५.pdf",
+          "cleanTitle": "नेपाल नागरिकता ऐन २०६३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "नेपाल नागरिकता ऐन 2063",
+          "foldedAliases": [
+            "नेपाल नागरिकता ऐन 2063",
+            "नेपाल नागरिकता ऐन २०६३",
+            "नेपाल",
+            "नागरिकता",
+            "ऐन",
+            "2063"
+          ],
+          "romanAliases": [
+            "nepal",
+            "nagarikata",
+            "ain",
+            "2063"
+          ],
+          "totalRows": 26
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल पर्यटन बोर्ड ऐन २०५३, २०५३-१०-२३.pdf",
+          "filename": "नेपाल पर्यटन बोर्ड ऐन २०५३, २०५३-१०-२३.pdf",
+          "cleanTitle": "नेपाल पर्यटन बोर्ड ऐन २०५३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2053"
+          ],
+          "foldedTitle": "नेपाल पर्यटन बोर्ड ऐन 2053",
+          "foldedAliases": [
+            "नेपाल पर्यटन बोर्ड ऐन 2053",
+            "नेपाल पर्यटन बोर्ड ऐन २०५३",
+            "नेपाल",
+            "पर्यटन",
+            "बोर्ड",
+            "ऐन",
+            "2053"
+          ],
+          "romanAliases": [
+            "nepal",
+            "paryatan",
+            "bord",
+            "ain",
+            "2053"
+          ],
+          "totalRows": 23
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल प्रज्ञा प्रतिष्ठान ऐन २०६४, २०६४-०५-३१.pdf",
+          "filename": "नेपाल प्रज्ञा प्रतिष्ठान ऐन २०६४, २०६४-०५-३१.pdf",
+          "cleanTitle": "नेपाल प्रज्ञा प्रतिष्ठान ऐन २०६४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "नेपाल प्रज्ञा प्रतिस्ठान ऐन 2064",
+          "foldedAliases": [
+            "नेपाल प्रज्ञा प्रतिस्ठान ऐन 2064",
+            "नेपाल प्रज्ञा प्रतिस्ठान ऐन २०६४",
+            "नेपाल",
+            "प्रज्ञा",
+            "प्रतिस्ठान",
+            "ऐन",
+            "2064"
+          ],
+          "romanAliases": [
+            "nepal",
+            "pragy",
+            "pratisthan",
+            "ain",
+            "2064"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल राष्ट्र बैङ्क (दोस्रो संशोधन २०७३) ऐन २०५८, २०७३-०७-२९.pdf",
+          "filename": "नेपाल राष्ट्र बैङ्क (दोस्रो संशोधन २०७३) ऐन २०५८, २०७३-०७-२९.pdf",
+          "cleanTitle": "नेपाल राष्ट्र बैङ्क ऐन २०५८",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2058"
+          ],
+          "foldedTitle": "नेपाल रास्ट्र बैङ्क ऐन 2058",
+          "foldedAliases": [
+            "नेपाल रास्ट्र बैङ्क ऐन 2058",
+            "नेपाल रास्ट्र बैङ्क ऐन २०५८",
+            "नेपाल",
+            "रास्ट्र",
+            "बैङ्क",
+            "ऐन",
+            "2058"
+          ],
+          "romanAliases": [
+            "nepal",
+            "rastr",
+            "baingk",
+            "ain",
+            "2058"
+          ],
+          "totalRows": 130
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल विद्युत प्राधिकरण (पहिलो संसोधन २०४९) ऐन २०४१, २०४९-०७-०६.pdf",
+          "filename": "नेपाल विद्युत प्राधिकरण (पहिलो संसोधन २०४९) ऐन २०४१, २०४९-०७-०६.pdf",
+          "cleanTitle": "नेपाल विद्युत प्राधिकरण ऐन २०४१",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2041"
+          ],
+          "foldedTitle": "नेपाल बिद्युत प्राधिकरन ऐन 2041",
+          "foldedAliases": [
+            "नेपाल बिद्युत प्राधिकरन ऐन 2041",
+            "नेपाल बिद्युत प्राधिकरन ऐन २०४१",
+            "नेपाल",
+            "बिद्युत",
+            "प्राधिकरन",
+            "ऐन",
+            "2041"
+          ],
+          "romanAliases": [
+            "nepal",
+            "bidyut",
+            "pradhikaran",
+            "ain",
+            "2041"
+          ],
+          "totalRows": 45
+        },
+        {
+          "path": "pdfs/२. ऐन/नेपाल स्वास्थ्य व्यवसायी परिषद् ऐन २०५३, २०५३-११-०३.pdf",
+          "filename": "नेपाल स्वास्थ्य व्यवसायी परिषद् ऐन २०५३, २०५३-११-०३.pdf",
+          "cleanTitle": "नेपाल स्वास्थ्य व्यवसायी परिषद् ऐन २०५३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2053"
+          ],
+          "foldedTitle": "नेपाल स्बास्थ्य ब्यबसायि परिसद् ऐन 2053",
+          "foldedAliases": [
+            "नेपाल स्बास्थ्य ब्यबसायि परिसद् ऐन 2053",
+            "नेपाल स्बास्थ्य ब्यबसायि परिसद् ऐन २०५३",
+            "नेपाल",
+            "स्बास्थ्य",
+            "ब्यबसायि",
+            "परिसद्",
+            "ऐन",
+            "2053"
+          ],
+          "romanAliases": [
+            "nepal",
+            "sbasthy",
+            "byabasayi",
+            "parisad",
+            "ain",
+            "2053"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/२. ऐन/न्याय परिषद ऐन २०७३, २०७३-०५-२७.pdf",
+          "filename": "न्याय परिषद ऐन २०७३, २०७३-०५-२७.pdf",
+          "cleanTitle": "न्याय परिषद ऐन २०७३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "न्याय परिसद ऐन 2073",
+          "foldedAliases": [
+            "न्याय परिसद ऐन 2073",
+            "न्याय परिसद ऐन २०७३",
+            "न्याय",
+            "परिसद",
+            "ऐन",
+            "2073"
+          ],
+          "romanAliases": [
+            "nyay",
+            "parisad",
+            "ain",
+            "2073"
+          ],
+          "totalRows": 43
+        },
+        {
+          "path": "pdfs/२. ऐन/न्याय प्रशासन ऐन २०७३, २०७३-०५-२७.pdf",
+          "filename": "न्याय प्रशासन ऐन २०७३, २०७३-०५-२७.pdf",
+          "cleanTitle": "न्याय प्रशासन ऐन २०७३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "न्याय प्रसासन ऐन 2073",
+          "foldedAliases": [
+            "न्याय प्रसासन ऐन 2073",
+            "न्याय प्रसासन ऐन २०७३",
+            "न्याय",
+            "प्रसासन",
+            "ऐन",
+            "2073"
+          ],
+          "romanAliases": [
+            "nyay",
+            "prasasan",
+            "ain",
+            "2073"
+          ],
+          "totalRows": 35
+        },
+        {
+          "path": "pdfs/२. ऐन/पर्यटन (दोस्रो संशोधन २०५३) ऐन २०३५,२०५३-१०-२३.pdf",
+          "filename": "पर्यटन (दोस्रो संशोधन २०५३) ऐन २०३५,२०५३-१०-२३.pdf",
+          "cleanTitle": "पर्यटन ऐन २०३५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2035"
+          ],
+          "foldedTitle": "पर्यटन ऐन 2035",
+          "foldedAliases": [
+            "पर्यटन ऐन 2035",
+            "पर्यटन ऐन २०३५",
+            "पर्यटन",
+            "ऐन",
+            "2035"
+          ],
+          "romanAliases": [
+            "paryatan",
+            "ain",
+            "2035"
+          ],
+          "totalRows": 75
+        },
+        {
+          "path": "pdfs/२. ऐन/प्रतिलिपि अधिकार ऐन २०५९, २०५९-०४-३०.pdf",
+          "filename": "प्रतिलिपि अधिकार ऐन २०५९, २०५९-०४-३०.pdf",
+          "cleanTitle": "प्रतिलिपि अधिकार ऐन २०५९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2059"
+          ],
+          "foldedTitle": "प्रतिलिपि अधिकार ऐन 2059",
+          "foldedAliases": [
+            "प्रतिलिपि अधिकार ऐन 2059",
+            "प्रतिलिपि अधिकार ऐन २०५९",
+            "प्रतिलिपि",
+            "अधिकार",
+            "ऐन",
+            "2059"
+          ],
+          "romanAliases": [
+            "pratilipi",
+            "adhikar",
+            "ain",
+            "2059"
+          ],
+          "totalRows": 41
+        },
+        {
+          "path": "pdfs/२. ऐन/प्रमाण (पहिलो संशोधन २०३४) ऐन २०३१, २०३४-०५-२७.pdf",
+          "filename": "प्रमाण (पहिलो संशोधन २०३४) ऐन २०३१, २०३४-०५-२७.pdf",
+          "cleanTitle": "प्रमाण ऐन २०३१",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2031"
+          ],
+          "foldedTitle": "प्रमान ऐन 2031",
+          "foldedAliases": [
+            "प्रमान ऐन 2031",
+            "प्रमान ऐन २०३१",
+            "प्रमान",
+            "ऐन",
+            "2031"
+          ],
+          "romanAliases": [
+            "praman",
+            "ain",
+            "2031"
+          ],
+          "totalRows": 58
+        },
+        {
+          "path": "pdfs/२. ऐन/प्रहरी (पाँचौं संशोधन २०४८) ऐन २०१२, २०४८_०८_०४.pdf",
+          "filename": "प्रहरी (पाँचौं संशोधन २०४८) ऐन २०१२, २०४८_०८_०४.pdf",
+          "cleanTitle": "प्रहरी ऐन २०१२, २०४८_०८_०४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2012"
+          ],
+          "foldedTitle": "प्रहरि ऐन 2012 2048 08 04",
+          "foldedAliases": [
+            "प्रहरि ऐन 2012 2048 08 04",
+            "प्रहरि ऐन २०१२ २०४८ ०८ ०४",
+            "प्रहरि",
+            "ऐन",
+            "2012",
+            "2048",
+            "08",
+            "04"
+          ],
+          "romanAliases": [
+            "prahari",
+            "ain",
+            "2012",
+            "20480804"
+          ],
+          "totalRows": 46
+        },
+        {
+          "path": "pdfs/२. ऐन/प्रहरी कर्मचारी समायोजन ऐन २०७६, २०७६-१०-२८.pdf",
+          "filename": "प्रहरी कर्मचारी समायोजन ऐन २०७६, २०७६-१०-२८.pdf",
+          "cleanTitle": "प्रहरी कर्मचारी समायोजन ऐन २०७६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "प्रहरि कर्मचारि समायोजन ऐन 2076",
+          "foldedAliases": [
+            "प्रहरि कर्मचारि समायोजन ऐन 2076",
+            "प्रहरि कर्मचारि समायोजन ऐन २०७६",
+            "प्रहरि",
+            "कर्मचारि",
+            "समायोजन",
+            "ऐन",
+            "2076"
+          ],
+          "romanAliases": [
+            "prahari",
+            "karmachari",
+            "samayojan",
+            "ain",
+            "2076"
+          ],
+          "totalRows": 23
+        },
+        {
+          "path": "pdfs/२. ऐन/प्रेस काउन्सिल ऐन २०४८, २०४८_०७_२८.pdf",
+          "filename": "प्रेस काउन्सिल ऐन २०४८, २०४८_०७_२८.pdf",
+          "cleanTitle": "प्रेस काउन्सिल ऐन २०४८, २०४८_०७_२८",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2048"
+          ],
+          "foldedTitle": "प्रेस काउन्सिल ऐन 2048 2048 07 28",
+          "foldedAliases": [
+            "प्रेस काउन्सिल ऐन 2048 2048 07 28",
+            "प्रेस काउन्सिल ऐन २०४८ २०४८ ०७ २८",
+            "प्रेस",
+            "काउन्सिल",
+            "ऐन",
+            "2048",
+            "07",
+            "28"
+          ],
+          "romanAliases": [
+            "pres",
+            "kaunsil",
+            "ain",
+            "2048",
+            "20480728"
+          ],
+          "totalRows": 13
+        },
+        {
+          "path": "pdfs/२. ऐन/फौजदारी कसूर (सजाय निर्धारण तथा कार्यानवयन ) ऐन २०७४, २०७४-०६-३०.pdf",
+          "filename": "फौजदारी कसूर (सजाय निर्धारण तथा कार्यानवयन ) ऐन २०७४, २०७४-०६-३०.pdf",
+          "cleanTitle": "फौजदारी कसूर ऐन २०७४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "फौजदारि कसुर ऐन 2074",
+          "foldedAliases": [
+            "फौजदारि कसुर ऐन 2074",
+            "फौजदारि कसुर ऐन २०७४",
+            "फौजदारि",
+            "कसुर",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "phaujadari",
+            "kasur",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 45
+        },
+        {
+          "path": "pdfs/२. ऐन/बालबालिका सम्बन्धी ऐन २०७५, २०७५-०६-०२.pdf",
+          "filename": "बालबालिका सम्बन्धी ऐन २०७५, २०७५-०६-०२.pdf",
+          "cleanTitle": "बालबालिका सम्बन्धी ऐन २०७५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2075"
+          ],
+          "foldedTitle": "बालबालिका सम्बन्धि ऐन 2075",
+          "foldedAliases": [
+            "बालबालिका सम्बन्धि ऐन 2075",
+            "बालबालिका सम्बन्धि ऐन २०७५",
+            "बालबालिका",
+            "सम्बन्धि",
+            "ऐन",
+            "2075"
+          ],
+          "romanAliases": [
+            "balabalika",
+            "sambandhi",
+            "ain",
+            "2075"
+          ],
+          "totalRows": 85
+        },
+        {
+          "path": "pdfs/२. ऐन/बिर्ता उन्मूलन (तेस्रो संशोधन २०४९) ऐन २०१६, २०४९-०५-२९.pdf",
+          "filename": "बिर्ता उन्मूलन (तेस्रो संशोधन २०४९) ऐन २०१६, २०४९-०५-२९.pdf",
+          "cleanTitle": "बिर्ता उन्मूलन ऐन २०१६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2016"
+          ],
+          "foldedTitle": "बिर्ता उन्मुलन ऐन 2016",
+          "foldedAliases": [
+            "बिर्ता उन्मुलन ऐन 2016",
+            "बिर्ता उन्मुलन ऐन २०१६",
+            "बिर्ता",
+            "उन्मुलन",
+            "ऐन",
+            "2016"
+          ],
+          "romanAliases": [
+            "birta",
+            "unmulan",
+            "ain",
+            "2016"
+          ],
+          "totalRows": 17
+        },
+        {
+          "path": "pdfs/२. ऐन/बैङ्क तथा वित्तीय संस्था सम्बन्धी ऐन २०७३, २०७४-०१-१०.pdf",
+          "filename": "बैङ्क तथा वित्तीय संस्था सम्बन्धी ऐन २०७३, २०७४-०१-१०.pdf",
+          "cleanTitle": "बैङ्क तथा वित्तीय संस्था सम्बन्धी ऐन २०७३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "बैङ्क तथा बित्तिय संस्था सम्बन्धि ऐन 2073",
+          "foldedAliases": [
+            "बैङ्क तथा बित्तिय संस्था सम्बन्धि ऐन 2073",
+            "बैङ्क तथा बित्तिय संस्था सम्बन्धि ऐन २०७३",
+            "बैङ्क",
+            "तथा",
+            "बित्तिय",
+            "संस्था",
+            "सम्बन्धि",
+            "ऐन",
+            "2073"
+          ],
+          "romanAliases": [
+            "baingk",
+            "tatha",
+            "bittiy",
+            "snstha",
+            "sambandhi",
+            "ain",
+            "2073"
+          ],
+          "totalRows": 136
+        },
+        {
+          "path": "pdfs/२. ऐन/बैङ्किङ्ग कसूर तथा सजाय (दोस्रो संशोधन २०८२) ऐन २०६४, २०८२-०१-२४.pdf",
+          "filename": "बैङ्किङ्ग कसूर तथा सजाय (दोस्रो संशोधन २०८२) ऐन २०६४, २०८२-०१-२४.pdf",
+          "cleanTitle": "बैङ्किङ्ग कसूर तथा सजाय ऐन २०६४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "बैङ्किङ्ग कसुर तथा सजाय ऐन 2064",
+          "foldedAliases": [
+            "बैङ्किङ्ग कसुर तथा सजाय ऐन 2064",
+            "बैङ्किङ्ग कसुर तथा सजाय ऐन २०६४",
+            "बैङ्किङ्ग",
+            "कसुर",
+            "तथा",
+            "सजाय",
+            "ऐन",
+            "2064"
+          ],
+          "romanAliases": [
+            "baingkingg",
+            "kasur",
+            "tatha",
+            "sajay",
+            "ain",
+            "2064"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/२. ऐन/बोक्सीको आरोप (कसूर र सजाय) ऐन २०७२, २०७२-०४-१८.pdf",
+          "filename": "बोक्सीको आरोप (कसूर र सजाय) ऐन २०७२, २०७२-०४-१८.pdf",
+          "cleanTitle": "बोक्सीको आरोप ऐन २०७२",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2072"
+          ],
+          "foldedTitle": "बोक्सिको आरोप ऐन 2072",
+          "foldedAliases": [
+            "बोक्सिको आरोप ऐन 2072",
+            "बोक्सिको आरोप ऐन २०७२",
+            "बोक्सिको",
+            "आरोप",
+            "ऐन",
+            "2072"
+          ],
+          "romanAliases": [
+            "boksiko",
+            "aarop",
+            "ain",
+            "2072"
+          ],
+          "totalRows": 19
         },
         {
           "path": "pdfs/२. ऐन/भुमि सम्बन्धि (आठौ संसोधन) ऐन २०२१, २०७६-१०-२८.pdf",
@@ -401,6 +1794,39 @@
             "2076"
           ],
           "totalRows": 34
+        },
+        {
+          "path": "pdfs/२. ऐन/मानव बेचबिखन तथा ओसारपसार (नियन्त्रण) ऐन २०६४, २०६४-०४-०८.pdf",
+          "filename": "मानव बेचबिखन तथा ओसारपसार (नियन्त्रण) ऐन २०६४, २०६४-०४-०८.pdf",
+          "cleanTitle": "मानव बेचबिखन तथा ओसारपसार ऐन २०६४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "मानब बेचबिखन तथा ओसारपसार ऐन 2064",
+          "foldedAliases": [
+            "मानब बेचबिखन तथा ओसारपसार ऐन 2064",
+            "मानब बेचबिखन तथा ओसारपसार ऐन २०६४",
+            "मानब",
+            "बेचबिखन",
+            "तथा",
+            "ओसारपसार",
+            "ऐन",
+            "2064"
+          ],
+          "romanAliases": [
+            "manab",
+            "bechabikhan",
+            "tatha",
+            "osarapasar",
+            "ain",
+            "2064"
+          ],
+          "totalRows": 32
         },
         {
           "path": "pdfs/२. ऐन/मालपोत (पाँचौ संसोधन २०५४) ऐन २०३४, २०५४-०८-२६.pdf",
@@ -465,6 +1891,93 @@
           "totalRows": 18
         },
         {
+          "path": "pdfs/२. ऐन/राहदानी ऐन २०७६, २०७६-०६-२७.pdf",
+          "filename": "राहदानी ऐन २०७६, २०७६-०६-२७.pdf",
+          "cleanTitle": "राहदानी ऐन २०७६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "राहदानि ऐन 2076",
+          "foldedAliases": [
+            "राहदानि ऐन 2076",
+            "राहदानि ऐन २०७६",
+            "राहदानि",
+            "ऐन",
+            "2076"
+          ],
+          "romanAliases": [
+            "rahadani",
+            "ain",
+            "2076"
+          ],
+          "totalRows": 29
+        },
+        {
+          "path": "pdfs/२. ऐन/लागू औषध (नियन्त्रण) (तेस्रो संशोधन २०४९)ऐन २०३३, २०५०-०२-३२.pdf",
+          "filename": "लागू औषध (नियन्त्रण) (तेस्रो संशोधन २०४९)ऐन २०३३, २०५०-०२-३२.pdf",
+          "cleanTitle": "लागू औषध ऐन २०३३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2033"
+          ],
+          "foldedTitle": "लागु औसध ऐन 2033",
+          "foldedAliases": [
+            "लागु औसध ऐन 2033",
+            "लागु औसध ऐन २०३३",
+            "लागु",
+            "औसध",
+            "ऐन",
+            "2033"
+          ],
+          "romanAliases": [
+            "lagu",
+            "ausadh",
+            "ain",
+            "2033"
+          ],
+          "totalRows": 48
+        },
+        {
+          "path": "pdfs/२. ऐन/लिखतहरूको गोप्यता सम्बन्धी ऐन २०३९, २०३९-०८-०६.pdf",
+          "filename": "लिखतहरूको गोप्यता सम्बन्धी ऐन २०३९, २०३९-०८-०६.pdf",
+          "cleanTitle": "लिखतहरूको गोप्यता सम्बन्धी ऐन २०३९",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2039"
+          ],
+          "foldedTitle": "लिखतहरुको गोप्यता सम्बन्धि ऐन 2039",
+          "foldedAliases": [
+            "लिखतहरुको गोप्यता सम्बन्धि ऐन 2039",
+            "लिखतहरुको गोप्यता सम्बन्धि ऐन २०३९",
+            "लिखतहरुको",
+            "गोप्यता",
+            "सम्बन्धि",
+            "ऐन",
+            "2039"
+          ],
+          "romanAliases": [
+            "likhataharuko",
+            "gopyata",
+            "sambandhi",
+            "ain",
+            "2039"
+          ],
+          "totalRows": 19
+        },
+        {
           "path": "pdfs/२. ऐन/वन ऐन २०७६, २०७६-०६-२७.pdf",
           "filename": "वन ऐन २०७६, २०७६-०६-२७.pdf",
           "cleanTitle": "वन ऐन २०७६",
@@ -490,6 +2003,626 @@
             "2076"
           ],
           "totalRows": 87
+        },
+        {
+          "path": "pdfs/२. ऐन/वातावरण संरक्षण ऐन २०७६, २०७६-०६-२४.pdf",
+          "filename": "वातावरण संरक्षण ऐन २०७६, २०७६-०६-२४.pdf",
+          "cleanTitle": "वातावरण संरक्षण ऐन २०७६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "बाताबरन संरक्सन ऐन 2076",
+          "foldedAliases": [
+            "बाताबरन संरक्सन ऐन 2076",
+            "बाताबरन संरक्सन ऐन २०७६",
+            "बाताबरन",
+            "संरक्सन",
+            "ऐन",
+            "2076"
+          ],
+          "romanAliases": [
+            "batabaran",
+            "snrakshn",
+            "ain",
+            "2076"
+          ],
+          "totalRows": 47
+        },
+        {
+          "path": "pdfs/२. ऐन/विद्युतीय (इलेक्ट्रोनिक) कारोबार ऐन २०६३, २०६३-०८-२२.pdf",
+          "filename": "विद्युतीय (इलेक्ट्रोनिक) कारोबार ऐन २०६३, २०६३-०८-२२.pdf",
+          "cleanTitle": "विद्युतीय कारोबार ऐन २०६३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "बिद्युतिय कारोबार ऐन 2063",
+          "foldedAliases": [
+            "बिद्युतिय कारोबार ऐन 2063",
+            "बिद्युतिय कारोबार ऐन २०६३",
+            "बिद्युतिय",
+            "कारोबार",
+            "ऐन",
+            "2063"
+          ],
+          "romanAliases": [
+            "bidyutiy",
+            "karobar",
+            "ain",
+            "2063"
+          ],
+          "totalRows": 79
+        },
+        {
+          "path": "pdfs/२. ऐन/विद्युतीय व्यापार (इ-कमर्स) ऐन २०८१, २०८१-१२-०३.pdf",
+          "filename": "विद्युतीय व्यापार (इ-कमर्स) ऐन २०८१, २०८१-१२-०३.pdf",
+          "cleanTitle": "विद्युतीय व्यापार ऐन २०८१",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2081"
+          ],
+          "foldedTitle": "बिद्युतिय ब्यापार ऐन 2081",
+          "foldedAliases": [
+            "बिद्युतिय ब्यापार ऐन 2081",
+            "बिद्युतिय ब्यापार ऐन २०८१",
+            "बिद्युतिय",
+            "ब्यापार",
+            "ऐन",
+            "2081"
+          ],
+          "romanAliases": [
+            "bidyutiy",
+            "byapar",
+            "ain",
+            "2081"
+          ],
+          "totalRows": 38
+        },
+        {
+          "path": "pdfs/२. ऐन/विधायन ऐन २०८१, २०८१_१२_०३.pdf",
+          "filename": "विधायन ऐन २०८१, २०८१_१२_०३.pdf",
+          "cleanTitle": "विधायन ऐन २०८१, २०८१_१२_०३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2081"
+          ],
+          "foldedTitle": "बिधायन ऐन 2081 2081 12 03",
+          "foldedAliases": [
+            "बिधायन ऐन 2081 2081 12 03",
+            "बिधायन ऐन २०८१ २०८१ १२ ०३",
+            "बिधायन",
+            "ऐन",
+            "2081",
+            "12",
+            "03"
+          ],
+          "romanAliases": [
+            "bidhayan",
+            "ain",
+            "2081",
+            "20811203"
+          ],
+          "totalRows": 37
+        },
+        {
+          "path": "pdfs/२. ऐन/विपद् जोखिम न्यूनीकरण तथा व्यवस्थापन ऐन २०७४, २०७४-०७-०५.pdf",
+          "filename": "विपद् जोखिम न्यूनीकरण तथा व्यवस्थापन ऐन २०७४, २०७४-०७-०५.pdf",
+          "cleanTitle": "विपद् जोखिम न्यूनीकरण तथा व्यवस्थापन ऐन २०७४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "बिपद् जोखिम न्युनिकरन तथा ब्यबस्थापन ऐन 2074",
+          "foldedAliases": [
+            "बिपद् जोखिम न्युनिकरन तथा ब्यबस्थापन ऐन 2074",
+            "बिपद् जोखिम न्युनिकरन तथा ब्यबस्थापन ऐन २०७४",
+            "बिपद्",
+            "जोखिम",
+            "न्युनिकरन",
+            "तथा",
+            "ब्यबस्थापन",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "bipad",
+            "jokhim",
+            "nyunikaran",
+            "tatha",
+            "byabasthapan",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 46
+        },
+        {
+          "path": "pdfs/२. ऐन/वैदेशिक रोजगार ऐन २०६४, २०६४-०५-१९.pdf",
+          "filename": "वैदेशिक रोजगार ऐन २०६४, २०६४-०५-१९.pdf",
+          "cleanTitle": "वैदेशिक रोजगार ऐन २०६४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "बैदेसिक रोजगार ऐन 2064",
+          "foldedAliases": [
+            "बैदेसिक रोजगार ऐन 2064",
+            "बैदेसिक रोजगार ऐन २०६४",
+            "बैदेसिक",
+            "रोजगार",
+            "ऐन",
+            "2064"
+          ],
+          "romanAliases": [
+            "baidesik",
+            "rojagar",
+            "ain",
+            "2064"
+          ],
+          "totalRows": 89
+        },
+        {
+          "path": "pdfs/२. ऐन/वैयक्तिक गोपनीयता सम्बन्धी ऐन २०७५, २०७५-०६-०२.pdf",
+          "filename": "वैयक्तिक गोपनीयता सम्बन्धी ऐन २०७५, २०७५-०६-०२.pdf",
+          "cleanTitle": "वैयक्तिक गोपनीयता सम्बन्धी ऐन २०७५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2075"
+          ],
+          "foldedTitle": "बैयक्तिक गोपनियता सम्बन्धि ऐन 2075",
+          "foldedAliases": [
+            "बैयक्तिक गोपनियता सम्बन्धि ऐन 2075",
+            "बैयक्तिक गोपनियता सम्बन्धि ऐन २०७५",
+            "बैयक्तिक",
+            "गोपनियता",
+            "सम्बन्धि",
+            "ऐन",
+            "2075"
+          ],
+          "romanAliases": [
+            "baiyaktik",
+            "gopaniyata",
+            "sambandhi",
+            "ain",
+            "2075"
+          ],
+          "totalRows": 36
+        },
+        {
+          "path": "pdfs/२. ऐन/शिक्षा (नवौं संशोधन २०७४) ऐन २०२८, २०७४-०७-०६.pdf",
+          "filename": "शिक्षा (नवौं संशोधन २०७४) ऐन २०२८, २०७४-०७-०६.pdf",
+          "cleanTitle": "शिक्षा ऐन २०२८",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2028"
+          ],
+          "foldedTitle": "सिक्सा ऐन 2028",
+          "foldedAliases": [
+            "सिक्सा ऐन 2028",
+            "सिक्सा ऐन २०२८",
+            "सिक्सा",
+            "ऐन",
+            "2028"
+          ],
+          "romanAliases": [
+            "siksh",
+            "ain",
+            "2028"
+          ],
+          "totalRows": 77
+        },
+        {
+          "path": "pdfs/२. ऐन/श्रम ऐन २०७४, २०७४-०५-१९.pdf",
+          "filename": "श्रम ऐन २०७४, २०७४-०५-१९.pdf",
+          "cleanTitle": "श्रम ऐन २०७४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "स्रम ऐन 2074",
+          "foldedAliases": [
+            "स्रम ऐन 2074",
+            "स्रम ऐन २०७४",
+            "स्रम",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "sram",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 184
+        },
+        {
+          "path": "pdfs/२. ऐन/संक्रामक रोग (पहिलो संशोधन २०२९) ऐन २०२०, २०२९-०६-०५.pdf",
+          "filename": "संक्रामक रोग (पहिलो संशोधन २०२९) ऐन २०२०, २०२९-०६-०५.pdf",
+          "cleanTitle": "संक्रामक रोग ऐन २०२०",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2020"
+          ],
+          "foldedTitle": "संक्रामक रोग ऐन 2020",
+          "foldedAliases": [
+            "संक्रामक रोग ऐन 2020",
+            "संक्रामक रोग ऐन २०२०",
+            "संक्रामक",
+            "रोग",
+            "ऐन",
+            "2020"
+          ],
+          "romanAliases": [
+            "snkramak",
+            "rog",
+            "ain",
+            "2020"
+          ],
+          "totalRows": 4
+        },
+        {
+          "path": "pdfs/२. ऐन/संगठित अपराध निवारण ऐन २०७०, २०७०-१२-१२.pdf",
+          "filename": "संगठित अपराध निवारण ऐन २०७०, २०७०-१२-१२.pdf",
+          "cleanTitle": "संगठित अपराध निवारण ऐन २०७०",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2070"
+          ],
+          "foldedTitle": "संगठित अपराध निबारन ऐन 2070",
+          "foldedAliases": [
+            "संगठित अपराध निबारन ऐन 2070",
+            "संगठित अपराध निबारन ऐन २०७०",
+            "संगठित",
+            "अपराध",
+            "निबारन",
+            "ऐन",
+            "2070"
+          ],
+          "romanAliases": [
+            "sngathit",
+            "aparadh",
+            "nibaran",
+            "ain",
+            "2070"
+          ],
+          "totalRows": 59
+        },
+        {
+          "path": "pdfs/२. ऐन/संवैधानिक परिषद्, (काम, कर्तव्य, अधिकार र कार्यविधि) सम्बन्धी ऐन २०६६, २०६६-०९-२२.pdf",
+          "filename": "संवैधानिक परिषद्, (काम, कर्तव्य, अधिकार र कार्यविधि) सम्बन्धी ऐन २०६६, २०६६-०९-२२.pdf",
+          "cleanTitle": "संवैधानिक परिषद्, सम्बन्धी ऐन २०६६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2066"
+          ],
+          "foldedTitle": "संबैधानिक परिसद् सम्बन्धि ऐन 2066",
+          "foldedAliases": [
+            "संबैधानिक परिसद् सम्बन्धि ऐन 2066",
+            "संबैधानिक परिसद् सम्बन्धि ऐन २०६६",
+            "संबैधानिक",
+            "परिसद्",
+            "सम्बन्धि",
+            "ऐन",
+            "2066"
+          ],
+          "romanAliases": [
+            "snbaidhanik",
+            "parisad",
+            "sambandhi",
+            "ain",
+            "2066"
+          ],
+          "totalRows": 14
+        },
+        {
+          "path": "pdfs/२. ऐन/सशस्त्र प्रहरी ऐन २०५८, २०५८-०५-०६.pdf",
+          "filename": "सशस्त्र प्रहरी ऐन २०५८, २०५८-०५-०६.pdf",
+          "cleanTitle": "सशस्त्र प्रहरी ऐन २०५८",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2058"
+          ],
+          "foldedTitle": "ससस्त्र प्रहरि ऐन 2058",
+          "foldedAliases": [
+            "ससस्त्र प्रहरि ऐन 2058",
+            "ससस्त्र प्रहरि ऐन २०५८",
+            "ससस्त्र",
+            "प्रहरि",
+            "ऐन",
+            "2058"
+          ],
+          "romanAliases": [
+            "sasastr",
+            "prahari",
+            "ain",
+            "2058"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/२. ऐन/संस्था दर्ता ऐन २०३४, २०३४-०५-२७.pdf",
+          "filename": "संस्था दर्ता ऐन २०३४, २०३४-०५-२७.pdf",
+          "cleanTitle": "संस्था दर्ता ऐन २०३४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2034"
+          ],
+          "foldedTitle": "संस्था दर्ता ऐन 2034",
+          "foldedAliases": [
+            "संस्था दर्ता ऐन 2034",
+            "संस्था दर्ता ऐन २०३४",
+            "संस्था",
+            "दर्ता",
+            "ऐन",
+            "2034"
+          ],
+          "romanAliases": [
+            "snstha",
+            "darta",
+            "ain",
+            "2034"
+          ],
+          "totalRows": 13
+        },
+        {
+          "path": "pdfs/२. ऐन/सामाजिक सुरक्षा ऐन २०७५, २०७५-०६-०२.pdf",
+          "filename": "सामाजिक सुरक्षा ऐन २०७५, २०७५-०६-०२.pdf",
+          "cleanTitle": "सामाजिक सुरक्षा ऐन २०७५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2075"
+          ],
+          "foldedTitle": "सामाजिक सुरक्सा ऐन 2075",
+          "foldedAliases": [
+            "सामाजिक सुरक्सा ऐन 2075",
+            "सामाजिक सुरक्सा ऐन २०७५",
+            "सामाजिक",
+            "सुरक्सा",
+            "ऐन",
+            "2075"
+          ],
+          "romanAliases": [
+            "samajik",
+            "suraksh",
+            "ain",
+            "2075"
+          ],
+          "totalRows": 34
+        },
+        {
+          "path": "pdfs/२. ऐन/सार्वजनिक खरिद (दोस्रो संशोधन २०८३) ऐन २०६३, २०८३-०३_२५.pdf",
+          "filename": "सार्वजनिक खरिद (दोस्रो संशोधन २०८३) ऐन २०६३, २०८३-०३_२५.pdf",
+          "cleanTitle": "सार्वजनिक खरिद ऐन २०६३, २०८३-०३_२५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063",
+            "2083"
+          ],
+          "foldedTitle": "सार्बजनिक खरिद ऐन 2063 2083 03 25",
+          "foldedAliases": [
+            "सार्बजनिक खरिद ऐन 2063 2083 03 25",
+            "सार्बजनिक खरिद ऐन २०६३ २०८३ ०३ २५",
+            "सार्बजनिक",
+            "खरिद",
+            "ऐन",
+            "2063",
+            "2083",
+            "03",
+            "25"
+          ],
+          "romanAliases": [
+            "sarbajanik",
+            "kharid",
+            "ain",
+            "2063",
+            "2083",
+            "0325"
+          ],
+          "totalRows": 92
+        },
+        {
+          "path": "pdfs/२. ऐन/सार्वजनिक सुरक्षा ऐन २०४६, २०४६-०६-११.pdf",
+          "filename": "सार्वजनिक सुरक्षा ऐन २०४६, २०४६-०६-११.pdf",
+          "cleanTitle": "सार्वजनिक सुरक्षा ऐन २०४६",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2046"
+          ],
+          "foldedTitle": "सार्बजनिक सुरक्सा ऐन 2046",
+          "foldedAliases": [
+            "सार्बजनिक सुरक्सा ऐन 2046",
+            "सार्बजनिक सुरक्सा ऐन २०४६",
+            "सार्बजनिक",
+            "सुरक्सा",
+            "ऐन",
+            "2046"
+          ],
+          "romanAliases": [
+            "sarbajanik",
+            "suraksh",
+            "ain",
+            "2046"
+          ],
+          "totalRows": 16
+        },
+        {
+          "path": "pdfs/२. ऐन/सुशासन (व्यवस्थापन तथा सञ्चालन) (तेस्रो संशोधन २०८१)_नियमावली २०६५, २०८१-१०-२४.pdf",
+          "filename": "सुशासन (व्यवस्थापन तथा सञ्चालन) (तेस्रो संशोधन २०८१)_नियमावली २०६५, २०८१-१०-२४.pdf",
+          "cleanTitle": "सुशासन _नियमावली २०६५",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2065"
+          ],
+          "foldedTitle": "सुसासन नियमाबलि 2065",
+          "foldedAliases": [
+            "सुसासन नियमाबलि 2065",
+            "सुसासन नियमाबलि २०६५",
+            "सुसासन",
+            "नियमाबलि",
+            "2065"
+          ],
+          "romanAliases": [
+            "susasan",
+            "niyamabali",
+            "2065"
+          ],
+          "totalRows": 46
+        },
+        {
+          "path": "pdfs/२. ऐन/सुशासन (व्यवस्थापन तथा सञ्चालन) ऐन २०६४, २०६४-१०-२३.pdf",
+          "filename": "सुशासन (व्यवस्थापन तथा सञ्चालन) ऐन २०६४, २०६४-१०-२३.pdf",
+          "cleanTitle": "सुशासन ऐन २०६४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "सुसासन ऐन 2064",
+          "foldedAliases": [
+            "सुसासन ऐन 2064",
+            "सुसासन ऐन २०६४",
+            "सुसासन",
+            "ऐन",
+            "2064"
+          ],
+          "romanAliases": [
+            "susasan",
+            "ain",
+            "2064"
+          ],
+          "totalRows": 50
+        },
+        {
+          "path": "pdfs/२. ऐन/सूचनाको हक सम्बन्धी ऐन २०६४, २०६४-०४-०५.pdf",
+          "filename": "सूचनाको हक सम्बन्धी ऐन २०६४, २०६४-०४-०५.pdf",
+          "cleanTitle": "सूचनाको हक सम्बन्धी ऐन २०६४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "सुचनाको हक सम्बन्धि ऐन 2064",
+          "foldedAliases": [
+            "सुचनाको हक सम्बन्धि ऐन 2064",
+            "सुचनाको हक सम्बन्धि ऐन २०६४",
+            "सुचनाको",
+            "हक",
+            "सम्बन्धि",
+            "ऐन",
+            "2064"
+          ],
+          "romanAliases": [
+            "suchanako",
+            "hak",
+            "sambandhi",
+            "ain",
+            "2064"
+          ],
+          "totalRows": 37
+        },
+        {
+          "path": "pdfs/२. ऐन/सैनिक ऐन २०६३, २०६३-०६-१२.pdf",
+          "filename": "सैनिक ऐन २०६३, २०६३-०६-१२.pdf",
+          "cleanTitle": "सैनिक ऐन २०६३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "सैनिक ऐन 2063",
+          "foldedAliases": [
+            "सैनिक ऐन 2063",
+            "सैनिक ऐन २०६३",
+            "सैनिक",
+            "ऐन",
+            "2063"
+          ],
+          "romanAliases": [
+            "sainik",
+            "ain",
+            "2063"
+          ],
+          "totalRows": 140
         },
         {
           "path": "pdfs/२. ऐन/स्थानीय सरकार संचालन ऐन २०७४,२०७४-०६-२९.pdf",
@@ -521,6 +2654,72 @@
             "2074"
           ],
           "totalRows": 126
+        },
+        {
+          "path": "pdfs/२. ऐन/स्वास्थ्य बीमा ऐन २०७४, २०७४-०७-०१.pdf",
+          "filename": "स्वास्थ्य बीमा ऐन २०७४, २०७४-०७-०१.pdf",
+          "cleanTitle": "स्वास्थ्य बीमा ऐन २०७४",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "स्बास्थ्य बिमा ऐन 2074",
+          "foldedAliases": [
+            "स्बास्थ्य बिमा ऐन 2074",
+            "स्बास्थ्य बिमा ऐन २०७४",
+            "स्बास्थ्य",
+            "बिमा",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "sbasthy",
+            "bima",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 41
+        },
+        {
+          "path": "pdfs/२. ऐन/होटेल व्यवस्था तथा मदिराको बिक्री वितरण (नियन्त्रण) ऐन २०२३,२०२३-०६-०९.pdf",
+          "filename": "होटेल व्यवस्था तथा मदिराको बिक्री वितरण (नियन्त्रण) ऐन २०२३,२०२३-०६-०९.pdf",
+          "cleanTitle": "होटेल व्यवस्था तथा मदिराको बिक्री वितरण ऐन २०२३",
+          "folderId": "२.",
+          "folderName": "२. ऐन",
+          "folderNum": 2,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2023"
+          ],
+          "foldedTitle": "होटेल ब्यबस्था तथा मदिराको बिक्रि बितरन ऐन 2023",
+          "foldedAliases": [
+            "होटेल ब्यबस्था तथा मदिराको बिक्रि बितरन ऐन 2023",
+            "होटेल ब्यबस्था तथा मदिराको बिक्रि बितरन ऐन २०२३",
+            "होटेल",
+            "ब्यबस्था",
+            "तथा",
+            "मदिराको",
+            "बिक्रि",
+            "बितरन",
+            "ऐन",
+            "2023"
+          ],
+          "romanAliases": [
+            "hotel",
+            "byabastha",
+            "tatha",
+            "madirako",
+            "bikri",
+            "bitaran",
+            "ain",
+            "2023"
+          ],
+          "totalRows": 13
         }
       ]
     },
@@ -698,6 +2897,64 @@
       ],
       "pdfs": [
         {
+          "path": "pdfs/४. नियमावली/अचल सम्पत्ति अधिग्रहण नियमहरू २०१६, २०१६-१२-२२.pdf",
+          "filename": "अचल सम्पत्ति अधिग्रहण नियमहरू २०१६, २०१६-१२-२२.pdf",
+          "cleanTitle": "अचल सम्पत्ति अधिग्रहण नियमहरू २०१६",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2016"
+          ],
+          "foldedTitle": "अचल सम्पत्ति अधिग्रहन नियमहरु 2016",
+          "foldedAliases": [
+            "अचल सम्पत्ति अधिग्रहन नियमहरु 2016",
+            "अचल सम्पत्ति अधिग्रहन नियमहरु २०१६",
+            "अचल",
+            "सम्पत्ति",
+            "अधिग्रहन",
+            "नियमहरु",
+            "2016"
+          ],
+          "romanAliases": [
+            "achal",
+            "sampatti",
+            "adhigrahan",
+            "niyamaharu",
+            "2016"
+          ],
+          "totalRows": 2
+        },
+        {
+          "path": "pdfs/४. नियमावली/आयकर (तेह्रौँ संशोधन २०७९) नियमावली २०५९, २०७९-०२-१५.pdf",
+          "filename": "आयकर (तेह्रौँ संशोधन २०७९) नियमावली २०५९, २०७९-०२-१५.pdf",
+          "cleanTitle": "आयकर नियमावली २०५९",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2059"
+          ],
+          "foldedTitle": "आयकर नियमाबलि 2059",
+          "foldedAliases": [
+            "आयकर नियमाबलि 2059",
+            "आयकर नियमाबलि २०५९",
+            "आयकर",
+            "नियमाबलि",
+            "2059"
+          ],
+          "romanAliases": [
+            "aayakar",
+            "niyamabali",
+            "2059"
+          ],
+          "totalRows": 40
+        },
+        {
           "path": "pdfs/४. नियमावली/उखडा सम्बन्धी (चौथौ संसोधन २०४२ )नियमहरू २०२१, २०४२-०९-२२.pdf",
           "filename": "उखडा सम्बन्धी (चौथौ संसोधन २०४२ )नियमहरू २०२१, २०४२-०९-२२.pdf",
           "cleanTitle": "उखडा सम्बन्धी नियमहरू २०२१",
@@ -725,6 +2982,339 @@
             "2021"
           ],
           "totalRows": 19
+        },
+        {
+          "path": "pdfs/४. नियमावली/औषधि जाँचबुझ तथा निरीक्षण (पहिलो संशोधन २०४७) नियमावली २०४०, २०४७-१०-२८.pdf",
+          "filename": "औषधि जाँचबुझ तथा निरीक्षण (पहिलो संशोधन २०४७) नियमावली २०४०, २०४७-१०-२८.pdf",
+          "cleanTitle": "औषधि जाँचबुझ तथा निरीक्षण नियमावली २०४०",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2040"
+          ],
+          "foldedTitle": "औसधि जांचबुझ तथा निरिक्सन नियमाबलि 2040",
+          "foldedAliases": [
+            "औसधि जांचबुझ तथा निरिक्सन नियमाबलि 2040",
+            "औसधि जांचबुझ तथा निरिक्सन नियमाबलि २०४०",
+            "औसधि",
+            "जांचबुझ",
+            "तथा",
+            "निरिक्सन",
+            "नियमाबलि",
+            "2040"
+          ],
+          "romanAliases": [
+            "ausadhi",
+            "janchabujh",
+            "tatha",
+            "nirikshn",
+            "niyamabali",
+            "2040"
+          ],
+          "totalRows": 21
+        },
+        {
+          "path": "pdfs/४. नियमावली/औषधि स्तर नियमावली २०४३, २०४३-०४-२७.pdf",
+          "filename": "औषधि स्तर नियमावली २०४३, २०४३-०४-२७.pdf",
+          "cleanTitle": "औषधि स्तर नियमावली २०४३",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2043"
+          ],
+          "foldedTitle": "औसधि स्तर नियमाबलि 2043",
+          "foldedAliases": [
+            "औसधि स्तर नियमाबलि 2043",
+            "औसधि स्तर नियमाबलि २०४३",
+            "औसधि",
+            "स्तर",
+            "नियमाबलि",
+            "2043"
+          ],
+          "romanAliases": [
+            "ausadhi",
+            "star",
+            "niyamabali",
+            "2043"
+          ],
+          "totalRows": 18
+        },
+        {
+          "path": "pdfs/४. नियमावली/कर्मचारी समायोजन नियमावली २०७४, २०७४-११-२८.pdf",
+          "filename": "कर्मचारी समायोजन नियमावली २०७४, २०७४-११-२८.pdf",
+          "cleanTitle": "कर्मचारी समायोजन नियमावली २०७४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "कर्मचारि समायोजन नियमाबलि 2074",
+          "foldedAliases": [
+            "कर्मचारि समायोजन नियमाबलि 2074",
+            "कर्मचारि समायोजन नियमाबलि २०७४",
+            "कर्मचारि",
+            "समायोजन",
+            "नियमाबलि",
+            "2074"
+          ],
+          "romanAliases": [
+            "karmachari",
+            "samayojan",
+            "niyamabali",
+            "2074"
+          ],
+          "totalRows": 13
+        },
+        {
+          "path": "pdfs/४. नियमावली/कसूरजन्य सम्पत्ति तथा साधन (रोक्का, नियन्त्रण र जफत २०८३) नियमावली २०७७, २०८३-०६-०१.pdf",
+          "filename": "कसूरजन्य सम्पत्ति तथा साधन (रोक्का, नियन्त्रण र जफत २०८३) नियमावली २०७७, २०८३-०६-०१.pdf",
+          "cleanTitle": "कसूरजन्य सम्पत्ति तथा साधन नियमावली २०७७",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2077"
+          ],
+          "foldedTitle": "कसुरजन्य सम्पत्ति तथा साधन नियमाबलि 2077",
+          "foldedAliases": [
+            "कसुरजन्य सम्पत्ति तथा साधन नियमाबलि 2077",
+            "कसुरजन्य सम्पत्ति तथा साधन नियमाबलि २०७७",
+            "कसुरजन्य",
+            "सम्पत्ति",
+            "तथा",
+            "साधन",
+            "नियमाबलि",
+            "2077"
+          ],
+          "romanAliases": [
+            "kasurajany",
+            "sampatti",
+            "tatha",
+            "sadhan",
+            "niyamabali",
+            "2077"
+          ],
+          "totalRows": 51
+        },
+        {
+          "path": "pdfs/४. नियमावली/कानूनी सहायता सम्बन्धी नियमावली २०५५, २०५५-०७-२३.pdf",
+          "filename": "कानूनी सहायता सम्बन्धी नियमावली २०५५, २०५५-०७-२३.pdf",
+          "cleanTitle": "कानूनी सहायता सम्बन्धी नियमावली २०५५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2055"
+          ],
+          "foldedTitle": "कानुनि सहायता सम्बन्धि नियमाबलि 2055",
+          "foldedAliases": [
+            "कानुनि सहायता सम्बन्धि नियमाबलि 2055",
+            "कानुनि सहायता सम्बन्धि नियमाबलि २०५५",
+            "कानुनि",
+            "सहायता",
+            "सम्बन्धि",
+            "नियमाबलि",
+            "2055"
+          ],
+          "romanAliases": [
+            "kanuni",
+            "sahayata",
+            "sambandhi",
+            "niyamabali",
+            "2055"
+          ],
+          "totalRows": 16
+        },
+        {
+          "path": "pdfs/४. नियमावली/कारागार नियमावली २०८३, २०८३-०३-३२.pdf",
+          "filename": "कारागार नियमावली २०८३, २०८३-०३-३२.pdf",
+          "cleanTitle": "कारागार नियमावली २०८३",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2083"
+          ],
+          "foldedTitle": "कारागार नियमाबलि 2083",
+          "foldedAliases": [
+            "कारागार नियमाबलि 2083",
+            "कारागार नियमाबलि २०८३",
+            "कारागार",
+            "नियमाबलि",
+            "2083"
+          ],
+          "romanAliases": [
+            "karagar",
+            "niyamabali",
+            "2083"
+          ],
+          "totalRows": 69
+        },
+        {
+          "path": "pdfs/४. नियमावली/केही सार्वजनिक लिखत प्रमाणीकरण (पहिलो संसोधन २०६४) नियमावली २०६३, २०६४-०४-२८.pdf",
+          "filename": "केही सार्वजनिक लिखत प्रमाणीकरण (पहिलो संसोधन २०६४) नियमावली २०६३, २०६४-०४-२८.pdf",
+          "cleanTitle": "केही सार्वजनिक लिखत प्रमाणीकरण नियमावली २०६३",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "केहि सार्बजनिक लिखत प्रमानिकरन नियमाबलि 2063",
+          "foldedAliases": [
+            "केहि सार्बजनिक लिखत प्रमानिकरन नियमाबलि 2063",
+            "केहि सार्बजनिक लिखत प्रमानिकरन नियमाबलि २०६३",
+            "केहि",
+            "सार्बजनिक",
+            "लिखत",
+            "प्रमानिकरन",
+            "नियमाबलि",
+            "2063"
+          ],
+          "romanAliases": [
+            "kehi",
+            "sarbajanik",
+            "likhat",
+            "pramanikaran",
+            "niyamabali",
+            "2063"
+          ],
+          "totalRows": 8
+        },
+        {
+          "path": "pdfs/४. नियमावली/क्यासिनो (पहिलो संशोधन २०८३) नियमावली २०८२, २०८३-०६-२२.pdf",
+          "filename": "क्यासिनो (पहिलो संशोधन २०८३) नियमावली २०८२, २०८३-०६-२२.pdf",
+          "cleanTitle": "क्यासिनो नियमावली २०८२",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2082"
+          ],
+          "foldedTitle": "क्यासिनो नियमाबलि 2082",
+          "foldedAliases": [
+            "क्यासिनो नियमाबलि 2082",
+            "क्यासिनो नियमाबलि २०८२",
+            "क्यासिनो",
+            "नियमाबलि",
+            "2082"
+          ],
+          "romanAliases": [
+            "kyasino",
+            "niyamabali",
+            "2082"
+          ],
+          "totalRows": 34
+        },
+        {
+          "path": "pdfs/४. नियमावली/गैर सैनिक हवाई उडान (दुर्घटना जाँच) नियमावली २०७१, २०७१-०२-१२.pdf",
+          "filename": "गैर सैनिक हवाई उडान (दुर्घटना जाँच) नियमावली २०७१, २०७१-०२-१२.pdf",
+          "cleanTitle": "गैर सैनिक हवाई उडान नियमावली २०७१",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2071"
+          ],
+          "foldedTitle": "गैर सैनिक हबाई उडान नियमाबलि 2071",
+          "foldedAliases": [
+            "गैर सैनिक हबाई उडान नियमाबलि 2071",
+            "गैर सैनिक हबाई उडान नियमाबलि २०७१",
+            "गैर",
+            "सैनिक",
+            "हबाई",
+            "उडान",
+            "नियमाबलि",
+            "2071"
+          ],
+          "romanAliases": [
+            "gair",
+            "sainik",
+            "habai",
+            "udan",
+            "niyamabali",
+            "2071"
+          ],
+          "totalRows": 29
+        },
+        {
+          "path": "pdfs/४. नियमावली/गोरखापत्र कर्पोरेशन  नियमहरू २०२१, २०२१-१२-१६.pdf",
+          "filename": "गोरखापत्र कर्पोरेशन  नियमहरू २०२१, २०२१-१२-१६.pdf",
+          "cleanTitle": "गोरखापत्र कर्पोरेशन नियमहरू २०२१",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2021"
+          ],
+          "foldedTitle": "गोरखापत्र कर्पोरेसन नियमहरु 2021",
+          "foldedAliases": [
+            "गोरखापत्र कर्पोरेसन नियमहरु 2021",
+            "गोरखापत्र कर्पोरेसन नियमहरु २०२१",
+            "गोरखापत्र",
+            "कर्पोरेसन",
+            "नियमहरु",
+            "2021"
+          ],
+          "romanAliases": [
+            "gorakhapatr",
+            "karporesan",
+            "niyamaharu",
+            "2021"
+          ],
+          "totalRows": 106
+        },
+        {
+          "path": "pdfs/४. नियमावली/घरेलु हिंसा (कसूर र सजाय) नियमावली २०६७, २०६७-०५-२१.pdf",
+          "filename": "घरेलु हिंसा (कसूर र सजाय) नियमावली २०६७, २०६७-०५-२१.pdf",
+          "cleanTitle": "घरेलु हिंसा नियमावली २०६७",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2067"
+          ],
+          "foldedTitle": "घरेलु हिंसा नियमाबलि 2067",
+          "foldedAliases": [
+            "घरेलु हिंसा नियमाबलि 2067",
+            "घरेलु हिंसा नियमाबलि २०६७",
+            "घरेलु",
+            "हिंसा",
+            "नियमाबलि",
+            "2067"
+          ],
+          "romanAliases": [
+            "gharelu",
+            "hinsa",
+            "niyamabali",
+            "2067"
+          ],
+          "totalRows": 20
         },
         {
           "path": "pdfs/४. नियमावली/जग्गा नाप जाँच ( दोस्रो संसोधन २०८३) नियमावली २०५८, २०८३-०२-२८.pdf",
@@ -758,6 +3348,155 @@
           "totalRows": 55
         },
         {
+          "path": "pdfs/४. नियमावली/जग्गा प्राप्ति (तेस्रो संशोधन २०७०) नियमहरु २०२६, २०७०-०१-३०.pdf",
+          "filename": "जग्गा प्राप्ति (तेस्रो संशोधन २०७०) नियमहरु २०२६, २०७०-०१-३०.pdf",
+          "cleanTitle": "जग्गा प्राप्ति नियमहरु २०२६",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2026"
+          ],
+          "foldedTitle": "जग्गा प्राप्ति नियमहरु 2026",
+          "foldedAliases": [
+            "जग्गा प्राप्ति नियमहरु 2026",
+            "जग्गा प्राप्ति नियमहरु २०२६",
+            "जग्गा",
+            "प्राप्ति",
+            "नियमहरु",
+            "2026"
+          ],
+          "romanAliases": [
+            "jagga",
+            "prapti",
+            "niyamaharu",
+            "2026"
+          ],
+          "totalRows": 7
+        },
+        {
+          "path": "pdfs/४. नियमावली/जनस्वास्थ्य सेवा नियमावली २०७७, २०७७-०६-०५.pdf",
+          "filename": "जनस्वास्थ्य सेवा नियमावली २०७७, २०७७-०६-०५.pdf",
+          "cleanTitle": "जनस्वास्थ्य सेवा नियमावली २०७७",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2077"
+          ],
+          "foldedTitle": "जनस्बास्थ्य सेबा नियमाबलि 2077",
+          "foldedAliases": [
+            "जनस्बास्थ्य सेबा नियमाबलि 2077",
+            "जनस्बास्थ्य सेबा नियमाबलि २०७७",
+            "जनस्बास्थ्य",
+            "सेबा",
+            "नियमाबलि",
+            "2077"
+          ],
+          "romanAliases": [
+            "janasbasthy",
+            "seba",
+            "niyamabali",
+            "2077"
+          ],
+          "totalRows": 44
+        },
+        {
+          "path": "pdfs/४. नियमावली/जातीय भेदभाव तथा छुवाछुत (कसुर र सजाय) नियमावली २०७४, २०७४-०३-०५.pdf",
+          "filename": "जातीय भेदभाव तथा छुवाछुत (कसुर र सजाय) नियमावली २०७४, २०७४-०३-०५.pdf",
+          "cleanTitle": "जातीय भेदभाव तथा छुवाछुत नियमावली २०७४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "जातिय भेदभाब तथा छुबाछुत नियमाबलि 2074",
+          "foldedAliases": [
+            "जातिय भेदभाब तथा छुबाछुत नियमाबलि 2074",
+            "जातिय भेदभाब तथा छुबाछुत नियमाबलि २०७४",
+            "जातिय",
+            "भेदभाब",
+            "तथा",
+            "छुबाछुत",
+            "नियमाबलि",
+            "2074"
+          ],
+          "romanAliases": [
+            "jatiy",
+            "bhedabhab",
+            "tatha",
+            "chhubachhut",
+            "niyamabali",
+            "2074"
+          ],
+          "totalRows": 9
+        },
+        {
+          "path": "pdfs/४. नियमावली/दूरसञ्चार (दसौँ संशोधन २०८१) नियमावली २०५४,२०८१-०७-१२.pdf",
+          "filename": "दूरसञ्चार (दसौँ संशोधन २०८१) नियमावली २०५४,२०८१-०७-१२.pdf",
+          "cleanTitle": "दूरसञ्चार नियमावली २०५४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2054"
+          ],
+          "foldedTitle": "दुरसञ्चार नियमाबलि 2054",
+          "foldedAliases": [
+            "दुरसञ्चार नियमाबलि 2054",
+            "दुरसञ्चार नियमाबलि २०५४",
+            "दुरसञ्चार",
+            "नियमाबलि",
+            "2054"
+          ],
+          "romanAliases": [
+            "durasaynchar",
+            "niyamabali",
+            "2054"
+          ],
+          "totalRows": 40
+        },
+        {
+          "path": "pdfs/४. नियमावली/नागरिक उड्डयन सुरक्षा (पहिलो संशोधन २०७६) नियमावली २०७३, २०७६-०८-२३.pdf",
+          "filename": "नागरिक उड्डयन सुरक्षा (पहिलो संशोधन २०७६) नियमावली २०७३, २०७६-०८-२३.pdf",
+          "cleanTitle": "नागरिक उड्डयन सुरक्षा नियमावली २०७३",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "नागरिक उड्डयन सुरक्सा नियमाबलि 2073",
+          "foldedAliases": [
+            "नागरिक उड्डयन सुरक्सा नियमाबलि 2073",
+            "नागरिक उड्डयन सुरक्सा नियमाबलि २०७३",
+            "नागरिक",
+            "उड्डयन",
+            "सुरक्सा",
+            "नियमाबलि",
+            "2073"
+          ],
+          "romanAliases": [
+            "nagarik",
+            "uddayan",
+            "suraksh",
+            "niyamabali",
+            "2073"
+          ],
+          "totalRows": 58
+        },
+        {
           "path": "pdfs/४. नियमावली/निजामती सेवा (पन्ध्रौँ संसोधन) नियमावली, २०५०,२०७६-०१-३०.pdf",
           "filename": "निजामती सेवा (पन्ध्रौँ संसोधन) नियमावली, २०५०,२०७६-०१-३०.pdf",
           "cleanTitle": "निजामती सेवा नियमावली, २०५०",
@@ -785,6 +3524,360 @@
             "2050"
           ],
           "totalRows": 209
+        },
+        {
+          "path": "pdfs/४. नियमावली/निजामती सेवाका कर्मचारीको आचरण सम्बन्धी नियमावली २०६५, २०६५-११-१९.pdf",
+          "filename": "निजामती सेवाका कर्मचारीको आचरण सम्बन्धी नियमावली २०६५, २०६५-११-१९.pdf",
+          "cleanTitle": "निजामती सेवाका कर्मचारीको आचरण सम्बन्धी नियमावली २०६५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2065"
+          ],
+          "foldedTitle": "निजामति सेबाका कर्मचारिको आचरन सम्बन्धि नियमाबलि 2065",
+          "foldedAliases": [
+            "निजामति सेबाका कर्मचारिको आचरन सम्बन्धि नियमाबलि 2065",
+            "निजामति सेबाका कर्मचारिको आचरन सम्बन्धि नियमाबलि २०६५",
+            "निजामति",
+            "सेबाका",
+            "कर्मचारिको",
+            "आचरन",
+            "सम्बन्धि",
+            "नियमाबलि",
+            "2065"
+          ],
+          "romanAliases": [
+            "nijamati",
+            "sebaka",
+            "karmachariko",
+            "aacharan",
+            "sambandhi",
+            "niyamabali",
+            "2065"
+          ],
+          "totalRows": 30
+        },
+        {
+          "path": "pdfs/४. नियमावली/नेपाल नागरिकता (पाँचौं संशोधन २०८३) नियमावली २०६३, २०८३-०६-१५.pdf",
+          "filename": "नेपाल नागरिकता (पाँचौं संशोधन २०८३) नियमावली २०६३, २०८३-०६-१५.pdf",
+          "cleanTitle": "नेपाल नागरिकता नियमावली २०६३",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "नेपाल नागरिकता नियमाबलि 2063",
+          "foldedAliases": [
+            "नेपाल नागरिकता नियमाबलि 2063",
+            "नेपाल नागरिकता नियमाबलि २०६३",
+            "नेपाल",
+            "नागरिकता",
+            "नियमाबलि",
+            "2063"
+          ],
+          "romanAliases": [
+            "nepal",
+            "nagarikata",
+            "niyamabali",
+            "2063"
+          ],
+          "totalRows": 39
+        },
+        {
+          "path": "pdfs/४. नियमावली/नेपाल मेडिकल काउन्सिल (पाँचौं संशोधन २०७८) नियमावली २०२४, २०७८-११-१६.pdf",
+          "filename": "नेपाल मेडिकल काउन्सिल (पाँचौं संशोधन २०७८) नियमावली २०२४, २०७८-११-१६.pdf",
+          "cleanTitle": "नेपाल मेडिकल काउन्सिल नियमावली २०२४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2024"
+          ],
+          "foldedTitle": "नेपाल मेडिकल काउन्सिल नियमाबलि 2024",
+          "foldedAliases": [
+            "नेपाल मेडिकल काउन्सिल नियमाबलि 2024",
+            "नेपाल मेडिकल काउन्सिल नियमाबलि २०२४",
+            "नेपाल",
+            "मेडिकल",
+            "काउन्सिल",
+            "नियमाबलि",
+            "2024"
+          ],
+          "romanAliases": [
+            "nepal",
+            "medikal",
+            "kaunsil",
+            "niyamabali",
+            "2024"
+          ],
+          "totalRows": 37
+        },
+        {
+          "path": "pdfs/४. नियमावली/नेपाल स्वास्थ्य सेवा (चौथौ संशोधन २०७०) नियमावली २०५५, २०७०-०१-३०.pdf",
+          "filename": "नेपाल स्वास्थ्य सेवा (चौथौ संशोधन २०७०) नियमावली २०५५, २०७०-०१-३०.pdf",
+          "cleanTitle": "नेपाल स्वास्थ्य सेवा नियमावली २०५५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2055"
+          ],
+          "foldedTitle": "नेपाल स्बास्थ्य सेबा नियमाबलि 2055",
+          "foldedAliases": [
+            "नेपाल स्बास्थ्य सेबा नियमाबलि 2055",
+            "नेपाल स्बास्थ्य सेबा नियमाबलि २०५५",
+            "नेपाल",
+            "स्बास्थ्य",
+            "सेबा",
+            "नियमाबलि",
+            "2055"
+          ],
+          "romanAliases": [
+            "nepal",
+            "sbasthy",
+            "seba",
+            "niyamabali",
+            "2055"
+          ],
+          "totalRows": 165
+        },
+        {
+          "path": "pdfs/४. नियमावली/न्याय परिषद् (दोस्रो संशोधन २०८२) नियमावली २०७४, २०८२-०९-१४.pdf",
+          "filename": "न्याय परिषद् (दोस्रो संशोधन २०८२) नियमावली २०७४, २०८२-०९-१४.pdf",
+          "cleanTitle": "न्याय परिषद् नियमावली २०७४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "न्याय परिसद् नियमाबलि 2074",
+          "foldedAliases": [
+            "न्याय परिसद् नियमाबलि 2074",
+            "न्याय परिसद् नियमाबलि २०७४",
+            "न्याय",
+            "परिसद्",
+            "नियमाबलि",
+            "2074"
+          ],
+          "romanAliases": [
+            "nyay",
+            "parisad",
+            "niyamabali",
+            "2074"
+          ],
+          "totalRows": 29
+        },
+        {
+          "path": "pdfs/४. नियमावली/प्रतिलिपि अधिकार (पहिलो संशोधन २०६९) नियमावली २०६१, २०६९-०९-२३.pdf",
+          "filename": "प्रतिलिपि अधिकार (पहिलो संशोधन २०६९) नियमावली २०६१, २०६९-०९-२३.pdf",
+          "cleanTitle": "प्रतिलिपि अधिकार नियमावली २०६१",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2061"
+          ],
+          "foldedTitle": "प्रतिलिपि अधिकार नियमाबलि 2061",
+          "foldedAliases": [
+            "प्रतिलिपि अधिकार नियमाबलि 2061",
+            "प्रतिलिपि अधिकार नियमाबलि २०६१",
+            "प्रतिलिपि",
+            "अधिकार",
+            "नियमाबलि",
+            "2061"
+          ],
+          "romanAliases": [
+            "pratilipi",
+            "adhikar",
+            "niyamabali",
+            "2061"
+          ],
+          "totalRows": 16
+        },
+        {
+          "path": "pdfs/४. नियमावली/प्रेस काउन्सिल (कार्य व्यवस्था ) (तेस्रो संशोधन २०७७) नियमावली २०४९, २०७७-०५-०१.pdf",
+          "filename": "प्रेस काउन्सिल (कार्य व्यवस्था ) (तेस्रो संशोधन २०७७) नियमावली २०४९, २०७७-०५-०१.pdf",
+          "cleanTitle": "प्रेस काउन्सिल नियमावली २०४९",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2049"
+          ],
+          "foldedTitle": "प्रेस काउन्सिल नियमाबलि 2049",
+          "foldedAliases": [
+            "प्रेस काउन्सिल नियमाबलि 2049",
+            "प्रेस काउन्सिल नियमाबलि २०४९",
+            "प्रेस",
+            "काउन्सिल",
+            "नियमाबलि",
+            "2049"
+          ],
+          "romanAliases": [
+            "pres",
+            "kaunsil",
+            "niyamabali",
+            "2049"
+          ],
+          "totalRows": 12
+        },
+        {
+          "path": "pdfs/४. नियमावली/फोहरमैला व्यवस्थापन नियमावली २०७०, २०७०-०३-१०.pdf",
+          "filename": "फोहरमैला व्यवस्थापन नियमावली २०७०, २०७०-०३-१०.pdf",
+          "cleanTitle": "फोहरमैला व्यवस्थापन नियमावली २०७०",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2070"
+          ],
+          "foldedTitle": "फोहरमैला ब्यबस्थापन नियमाबलि 2070",
+          "foldedAliases": [
+            "फोहरमैला ब्यबस्थापन नियमाबलि 2070",
+            "फोहरमैला ब्यबस्थापन नियमाबलि २०७०",
+            "फोहरमैला",
+            "ब्यबस्थापन",
+            "नियमाबलि",
+            "2070"
+          ],
+          "romanAliases": [
+            "phoharamaila",
+            "byabasthapan",
+            "niyamabali",
+            "2070"
+          ],
+          "totalRows": 27
+        },
+        {
+          "path": "pdfs/४. नियमावली/बालबालिका सम्बन्धी (दोस्रो संशोधन २०८३) नियमावली २०७८, २०८३-०६-२९.pdf",
+          "filename": "बालबालिका सम्बन्धी (दोस्रो संशोधन २०८३) नियमावली २०७८, २०८३-०६-२९.pdf",
+          "cleanTitle": "बालबालिका सम्बन्धी नियमावली २०७८",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2078"
+          ],
+          "foldedTitle": "बालबालिका सम्बन्धि नियमाबलि 2078",
+          "foldedAliases": [
+            "बालबालिका सम्बन्धि नियमाबलि 2078",
+            "बालबालिका सम्बन्धि नियमाबलि २०७८",
+            "बालबालिका",
+            "सम्बन्धि",
+            "नियमाबलि",
+            "2078"
+          ],
+          "romanAliases": [
+            "balabalika",
+            "sambandhi",
+            "niyamabali",
+            "2078"
+          ],
+          "totalRows": 94
+        },
+        {
+          "path": "pdfs/४. नियमावली/बिर्ता उन्मूलन (नवौं संशोधन २०८२) नियमावली २०१७, २०८२-०९-२४.pdf",
+          "filename": "बिर्ता उन्मूलन (नवौं संशोधन २०८२) नियमावली २०१७, २०८२-०९-२४.pdf",
+          "cleanTitle": "बिर्ता उन्मूलन नियमावली २०१७",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2017"
+          ],
+          "foldedTitle": "बिर्ता उन्मुलन नियमाबलि 2017",
+          "foldedAliases": [
+            "बिर्ता उन्मुलन नियमाबलि 2017",
+            "बिर्ता उन्मुलन नियमाबलि २०१७",
+            "बिर्ता",
+            "उन्मुलन",
+            "नियमाबलि",
+            "2017"
+          ],
+          "romanAliases": [
+            "birta",
+            "unmulan",
+            "niyamabali",
+            "2017"
+          ],
+          "totalRows": 22
+        },
+        {
+          "path": "pdfs/४. नियमावली/बीमा नियमावली २०८१, २०८१-११-१२.pdf",
+          "filename": "बीमा नियमावली २०८१, २०८१-११-१२.pdf",
+          "cleanTitle": "बीमा नियमावली २०८१",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2081"
+          ],
+          "foldedTitle": "बिमा नियमाबलि 2081",
+          "foldedAliases": [
+            "बिमा नियमाबलि 2081",
+            "बिमा नियमाबलि २०८१",
+            "बिमा",
+            "नियमाबलि",
+            "2081"
+          ],
+          "romanAliases": [
+            "bima",
+            "niyamabali",
+            "2081"
+          ],
+          "totalRows": 114
+        },
+        {
+          "path": "pdfs/४. नियमावली/भन्सार (पहिलो संशोधन २०८३) नियमावली २०८३, २०८३-०२-१५.pdf",
+          "filename": "भन्सार (पहिलो संशोधन २०८३) नियमावली २०८३, २०८३-०२-१५.pdf",
+          "cleanTitle": "भन्सार नियमावली २०८३",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2083"
+          ],
+          "foldedTitle": "भन्सार नियमाबलि 2083",
+          "foldedAliases": [
+            "भन्सार नियमाबलि 2083",
+            "भन्सार नियमाबलि २०८३",
+            "भन्सार",
+            "नियमाबलि",
+            "2083"
+          ],
+          "romanAliases": [
+            "bhansar",
+            "niyamabali",
+            "2083"
+          ],
+          "totalRows": 130
         },
         {
           "path": "pdfs/४. नियमावली/भूउपयोग (तेस्रो संसोधन २०८२ ) नियमावली २०७९, २०८३-०७-२७.pdf",
@@ -840,7 +3933,71 @@
             "niyamaharu",
             "2021"
           ],
-          "totalRows": 357
+          "totalRows": 331
+        },
+        {
+          "path": "pdfs/४. नियमावली/मध्यवर्ति क्षेत्र व्यवस्थापन नियमावली २०५२, २०५२-११-२८.pdf",
+          "filename": "मध्यवर्ति क्षेत्र व्यवस्थापन नियमावली २०५२, २०५२-११-२८.pdf",
+          "cleanTitle": "मध्यवर्ति क्षेत्र व्यवस्थापन नियमावली २०५२",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2052"
+          ],
+          "foldedTitle": "मध्यबर्ति क्सेत्र ब्यबस्थापन नियमाबलि 2052",
+          "foldedAliases": [
+            "मध्यबर्ति क्सेत्र ब्यबस्थापन नियमाबलि 2052",
+            "मध्यबर्ति क्सेत्र ब्यबस्थापन नियमाबलि २०५२",
+            "मध्यबर्ति",
+            "क्सेत्र",
+            "ब्यबस्थापन",
+            "नियमाबलि",
+            "2052"
+          ],
+          "romanAliases": [
+            "madhyabarti",
+            "kshtr",
+            "byabasthapan",
+            "niyamabali",
+            "2052"
+          ],
+          "totalRows": 51
+        },
+        {
+          "path": "pdfs/४. नियमावली/मानव बेचबिखन तथा ओसारपसार (नियन्त्रण) नियमावली २०६५, २०६५-०८-०९.pdf",
+          "filename": "मानव बेचबिखन तथा ओसारपसार (नियन्त्रण) नियमावली २०६५, २०६५-०८-०९.pdf",
+          "cleanTitle": "मानव बेचबिखन तथा ओसारपसार नियमावली २०६५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2065"
+          ],
+          "foldedTitle": "मानब बेचबिखन तथा ओसारपसार नियमाबलि 2065",
+          "foldedAliases": [
+            "मानब बेचबिखन तथा ओसारपसार नियमाबलि 2065",
+            "मानब बेचबिखन तथा ओसारपसार नियमाबलि २०६५",
+            "मानब",
+            "बेचबिखन",
+            "तथा",
+            "ओसारपसार",
+            "नियमाबलि",
+            "2065"
+          ],
+          "romanAliases": [
+            "manab",
+            "bechabikhan",
+            "tatha",
+            "osarapasar",
+            "niyamabali",
+            "2065"
+          ],
+          "totalRows": 24
         },
         {
           "path": "pdfs/४. नियमावली/मालपोत (नवौं संसोधन २०८३) नियमावली २०३६, २०८३-०२-२८.pdf",
@@ -870,6 +4027,130 @@
           "totalRows": 98
         },
         {
+          "path": "pdfs/४. नियमावली/राष्ट्रिय चिकित्सा शिक्षा (दोस्रो संशोधन २०७९) नियमावली २०७७, २०७९-०५-२०.pdf",
+          "filename": "राष्ट्रिय चिकित्सा शिक्षा (दोस्रो संशोधन २०७९) नियमावली २०७७, २०७९-०५-२०.pdf",
+          "cleanTitle": "राष्ट्रिय चिकित्सा शिक्षा नियमावली २०७७",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2077"
+          ],
+          "foldedTitle": "रास्ट्रिय चिकित्सा सिक्सा नियमाबलि 2077",
+          "foldedAliases": [
+            "रास्ट्रिय चिकित्सा सिक्सा नियमाबलि 2077",
+            "रास्ट्रिय चिकित्सा सिक्सा नियमाबलि २०७७",
+            "रास्ट्रिय",
+            "चिकित्सा",
+            "सिक्सा",
+            "नियमाबलि",
+            "2077"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "chikitsa",
+            "siksh",
+            "niyamabali",
+            "2077"
+          ],
+          "totalRows": 25
+        },
+        {
+          "path": "pdfs/४. नियमावली/राष्ट्रिय निकुञ्ज तथा वन्यजन्तु संरक्षण (पाँचौं संशोधन २०७६) नियमावली २०३०, २०७६-०८-२३.pdf",
+          "filename": "राष्ट्रिय निकुञ्ज तथा वन्यजन्तु संरक्षण (पाँचौं संशोधन २०७६) नियमावली २०३०, २०७६-०८-२३.pdf",
+          "cleanTitle": "राष्ट्रिय निकुञ्ज तथा वन्यजन्तु संरक्षण नियमावली २०३०",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2030"
+          ],
+          "foldedTitle": "रास्ट्रिय निकुञ्ज तथा बन्यजन्तु संरक्सन नियमाबलि 2030",
+          "foldedAliases": [
+            "रास्ट्रिय निकुञ्ज तथा बन्यजन्तु संरक्सन नियमाबलि 2030",
+            "रास्ट्रिय निकुञ्ज तथा बन्यजन्तु संरक्सन नियमाबलि २०३०",
+            "रास्ट्रिय",
+            "निकुञ्ज",
+            "तथा",
+            "बन्यजन्तु",
+            "संरक्सन",
+            "नियमाबलि",
+            "2030"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "nikuynj",
+            "tatha",
+            "banyajantu",
+            "snrakshn",
+            "niyamabali",
+            "2030"
+          ],
+          "totalRows": 53
+        },
+        {
+          "path": "pdfs/४. नियमावली/राष्ट्रिय सतर्कता केन्द्र (कार्य सञ्चालन) नियमावली २०६५, २०६५-१२-०४.pdf",
+          "filename": "राष्ट्रिय सतर्कता केन्द्र (कार्य सञ्चालन) नियमावली २०६५, २०६५-१२-०४.pdf",
+          "cleanTitle": "राष्ट्रिय सतर्कता केन्द्र नियमावली २०६५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2065"
+          ],
+          "foldedTitle": "रास्ट्रिय सतर्कता केन्द्र नियमाबलि 2065",
+          "foldedAliases": [
+            "रास्ट्रिय सतर्कता केन्द्र नियमाबलि 2065",
+            "रास्ट्रिय सतर्कता केन्द्र नियमाबलि २०६५",
+            "रास्ट्रिय",
+            "सतर्कता",
+            "केन्द्र",
+            "नियमाबलि",
+            "2065"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "satarkata",
+            "kendr",
+            "niyamabali",
+            "2065"
+          ],
+          "totalRows": 35
+        },
+        {
+          "path": "pdfs/४. नियमावली/राहदानी (दोस्रो संशोधन २०८१) नियमावली २०७७, २०८१-०७-२९.pdf",
+          "filename": "राहदानी (दोस्रो संशोधन २०८१) नियमावली २०७७, २०८१-०७-२९.pdf",
+          "cleanTitle": "राहदानी नियमावली २०७७",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2077"
+          ],
+          "foldedTitle": "राहदानि नियमाबलि 2077",
+          "foldedAliases": [
+            "राहदानि नियमाबलि 2077",
+            "राहदानि नियमाबलि २०७७",
+            "राहदानि",
+            "नियमाबलि",
+            "2077"
+          ],
+          "romanAliases": [
+            "rahadani",
+            "niyamabali",
+            "2077"
+          ],
+          "totalRows": 40
+        },
+        {
           "path": "pdfs/४. नियमावली/वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf",
           "filename": "वन नियमावली (तेस्रो संसोधन २०८२) २०७९, २०८२-१०-०८.pdf",
           "cleanTitle": "वन नियमावली २०७९",
@@ -895,6 +4176,283 @@
             "2079"
           ],
           "totalRows": 17
+        },
+        {
+          "path": "pdfs/४. नियमावली/विद्युतीय कारोवार (पहिलो संशोधन २०८१) नियमावली २०६४, २०८२-०१-०१.pdf",
+          "filename": "विद्युतीय कारोवार (पहिलो संशोधन २०८१) नियमावली २०६४, २०८२-०१-०१.pdf",
+          "cleanTitle": "विद्युतीय कारोवार नियमावली २०६४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "बिद्युतिय कारोबार नियमाबलि 2064",
+          "foldedAliases": [
+            "बिद्युतिय कारोबार नियमाबलि 2064",
+            "बिद्युतिय कारोबार नियमाबलि २०६४",
+            "बिद्युतिय",
+            "कारोबार",
+            "नियमाबलि",
+            "2064"
+          ],
+          "romanAliases": [
+            "bidyutiy",
+            "karobar",
+            "niyamabali",
+            "2064"
+          ],
+          "totalRows": 43
+        },
+        {
+          "path": "pdfs/४. नियमावली/विपद् जोखिम न्यूनीकरण तथा व्यवस्थापन (तेस्रो संशोधन २०८३) नियमावली २०७६, २०८३-०५-१२.pdf",
+          "filename": "विपद् जोखिम न्यूनीकरण तथा व्यवस्थापन (तेस्रो संशोधन २०८३) नियमावली २०७६, २०८३-०५-१२.pdf",
+          "cleanTitle": "विपद् जोखिम न्यूनीकरण तथा व्यवस्थापन नियमावली २०७६",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "बिपद् जोखिम न्युनिकरन तथा ब्यबस्थापन नियमाबलि 2076",
+          "foldedAliases": [
+            "बिपद् जोखिम न्युनिकरन तथा ब्यबस्थापन नियमाबलि 2076",
+            "बिपद् जोखिम न्युनिकरन तथा ब्यबस्थापन नियमाबलि २०७६",
+            "बिपद्",
+            "जोखिम",
+            "न्युनिकरन",
+            "तथा",
+            "ब्यबस्थापन",
+            "नियमाबलि",
+            "2076"
+          ],
+          "romanAliases": [
+            "bipad",
+            "jokhim",
+            "nyunikaran",
+            "tatha",
+            "byabasthapan",
+            "niyamabali",
+            "2076"
+          ],
+          "totalRows": 26
+        },
+        {
+          "path": "pdfs/४. नियमावली/सवारी तथा यातायात व्यवस्था (दसौँ संशोधन २०८१) नियमावली २०५४, २०८१-१०-१०.pdf",
+          "filename": "सवारी तथा यातायात व्यवस्था (दसौँ संशोधन २०८१) नियमावली २०५४, २०८१-१०-१०.pdf",
+          "cleanTitle": "सवारी तथा यातायात व्यवस्था नियमावली २०५४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2054"
+          ],
+          "foldedTitle": "सबारि तथा यातायात ब्यबस्था नियमाबलि 2054",
+          "foldedAliases": [
+            "सबारि तथा यातायात ब्यबस्था नियमाबलि 2054",
+            "सबारि तथा यातायात ब्यबस्था नियमाबलि २०५४",
+            "सबारि",
+            "तथा",
+            "यातायात",
+            "ब्यबस्था",
+            "नियमाबलि",
+            "2054"
+          ],
+          "romanAliases": [
+            "sabari",
+            "tatha",
+            "yatayat",
+            "byabastha",
+            "niyamabali",
+            "2054"
+          ],
+          "totalRows": 74
+        },
+        {
+          "path": "pdfs/४. नियमावली/सवारी साधन कर नियमावली २०३४, २०३४-०२-२४.pdf",
+          "filename": "सवारी साधन कर नियमावली २०३४, २०३४-०२-२४.pdf",
+          "cleanTitle": "सवारी साधन कर नियमावली २०३४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2034"
+          ],
+          "foldedTitle": "सबारि साधन कर नियमाबलि 2034",
+          "foldedAliases": [
+            "सबारि साधन कर नियमाबलि 2034",
+            "सबारि साधन कर नियमाबलि २०३४",
+            "सबारि",
+            "साधन",
+            "कर",
+            "नियमाबलि",
+            "2034"
+          ],
+          "romanAliases": [
+            "sabari",
+            "sadhan",
+            "kar",
+            "niyamabali",
+            "2034"
+          ],
+          "totalRows": 12
+        },
+        {
+          "path": "pdfs/४. नियमावली/सार्वजनिक खरिद (सोह्रौँ संशाेधन २०८२) नियमावली २०६४, २०८३-०५-०३.pdf",
+          "filename": "सार्वजनिक खरिद (सोह्रौँ संशाेधन २०८२) नियमावली २०६४, २०८३-०५-०३.pdf",
+          "cleanTitle": "सार्वजनिक खरिद नियमावली २०६४",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "सार्बजनिक खरिद नियमाबलि 2064",
+          "foldedAliases": [
+            "सार्बजनिक खरिद नियमाबलि 2064",
+            "सार्बजनिक खरिद नियमाबलि २०६४",
+            "सार्बजनिक",
+            "खरिद",
+            "नियमाबलि",
+            "2064"
+          ],
+          "romanAliases": [
+            "sarbajanik",
+            "kharid",
+            "niyamabali",
+            "2064"
+          ],
+          "totalRows": 175
+        },
+        {
+          "path": "pdfs/४. नियमावली/सूचनाको हक सम्बन्धी (तेस्रो संशोधन २०७७) नियमावली २०६५, २०७७-०९-०६.pdf",
+          "filename": "सूचनाको हक सम्बन्धी (तेस्रो संशोधन २०७७) नियमावली २०६५, २०७७-०९-०६.pdf",
+          "cleanTitle": "सूचनाको हक सम्बन्धी नियमावली २०६५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2065"
+          ],
+          "foldedTitle": "सुचनाको हक सम्बन्धि नियमाबलि 2065",
+          "foldedAliases": [
+            "सुचनाको हक सम्बन्धि नियमाबलि 2065",
+            "सुचनाको हक सम्बन्धि नियमाबलि २०६५",
+            "सुचनाको",
+            "हक",
+            "सम्बन्धि",
+            "नियमाबलि",
+            "2065"
+          ],
+          "romanAliases": [
+            "suchanako",
+            "hak",
+            "sambandhi",
+            "niyamabali",
+            "2065"
+          ],
+          "totalRows": 29
+        },
+        {
+          "path": "pdfs/४. नियमावली/सैनिक प्रहरी सम्बन्धी (पहिलो संशोधन २०६०) नियमावली २०५८, २०६०-०७-२४.pdf",
+          "filename": "सैनिक प्रहरी सम्बन्धी (पहिलो संशोधन २०६०) नियमावली २०५८, २०६०-०७-२४.pdf",
+          "cleanTitle": "सैनिक प्रहरी सम्बन्धी नियमावली २०५८",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2058"
+          ],
+          "foldedTitle": "सैनिक प्रहरि सम्बन्धि नियमाबलि 2058",
+          "foldedAliases": [
+            "सैनिक प्रहरि सम्बन्धि नियमाबलि 2058",
+            "सैनिक प्रहरि सम्बन्धि नियमाबलि २०५८",
+            "सैनिक",
+            "प्रहरि",
+            "सम्बन्धि",
+            "नियमाबलि",
+            "2058"
+          ],
+          "romanAliases": [
+            "sainik",
+            "prahari",
+            "sambandhi",
+            "niyamabali",
+            "2058"
+          ],
+          "totalRows": 28
+        },
+        {
+          "path": "pdfs/४. नियमावली/सैनिक सेवा (छैठौं संशोधन २०८३) नियमावली २०६९, २०८३-०२-२१.pdf",
+          "filename": "सैनिक सेवा (छैठौं संशोधन २०८३) नियमावली २०६९, २०८३-०२-२१.pdf",
+          "cleanTitle": "सैनिक सेवा नियमावली २०६९",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2069"
+          ],
+          "foldedTitle": "सैनिक सेबा नियमाबलि 2069",
+          "foldedAliases": [
+            "सैनिक सेबा नियमाबलि 2069",
+            "सैनिक सेबा नियमाबलि २०६९",
+            "सैनिक",
+            "सेबा",
+            "नियमाबलि",
+            "2069"
+          ],
+          "romanAliases": [
+            "sainik",
+            "seba",
+            "niyamabali",
+            "2069"
+          ],
+          "totalRows": 115
+        },
+        {
+          "path": "pdfs/४. नियमावली/स्वास्थ्य बीमा (पहिलो संशोधन २०८२) नियमावली २०७५, २०८२-०२-१५.pdf",
+          "filename": "स्वास्थ्य बीमा (पहिलो संशोधन २०८२) नियमावली २०७५, २०८२-०२-१५.pdf",
+          "cleanTitle": "स्वास्थ्य बीमा नियमावली २०७५",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "folderNum": 4,
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "years": [
+            "2075"
+          ],
+          "foldedTitle": "स्बास्थ्य बिमा नियमाबलि 2075",
+          "foldedAliases": [
+            "स्बास्थ्य बिमा नियमाबलि 2075",
+            "स्बास्थ्य बिमा नियमाबलि २०७५",
+            "स्बास्थ्य",
+            "बिमा",
+            "नियमाबलि",
+            "2075"
+          ],
+          "romanAliases": [
+            "sbasthy",
+            "bima",
+            "niyamabali",
+            "2075"
+          ],
+          "totalRows": 35
         }
       ]
     },
@@ -1008,253 +4566,186 @@
           "totalRows": 85
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१/संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "filename": "संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "cleanTitle": "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१",
+          "path": "pdfs/५. निर्देशिका/५.३. गाँउब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका,२०७७/कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७.pdf.pdf",
+          "filename": "कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७.pdf.pdf",
+          "cleanTitle": "कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७",
           "folderId": "५.",
           "folderName": "५. निर्देशिका",
           "folderNum": 5,
-          "subfolderName": "५.३.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१",
-          "isPrimaryFolder": true,
-          "years": [
-            "2071"
-          ],
-          "foldedTitle": "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका 2071",
-          "foldedAliases": [
-            "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका 2071",
-            "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका २०७१",
-            "द्बन्द्बबाट",
-            "भुमि",
-            "लगत",
-            "क्सति",
-            "भएका",
-            "क्सेत्रको",
-            "नापजांच",
-            "गरि",
-            "पुन",
-            "स्थापना",
-            "गर्ने",
-            "सम्बन्धि",
-            "निर्देसिका",
-            "2071"
-          ],
-          "romanAliases": [
-            "dbandbabat",
-            "bhumi",
-            "lagat",
-            "kshti",
-            "bhaeka",
-            "kshtrako",
-            "napajanch",
-            "gari",
-            "pun",
-            "sthapana",
-            "garne",
-            "sambandhi",
-            "nirdesika",
-            "2071"
-          ],
-          "totalRows": 9
-        },
-        {
-          "path": "pdfs/५. निर्देशिका/५.३.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "filename": "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "cleanTitle": "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "folderNum": 5,
-          "subfolderName": "५.३.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
+          "subfolderName": "५.३. गाँउब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका,२०७७",
           "isPrimaryFolder": true,
           "years": [
             "2077"
           ],
-          "foldedTitle": "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका 2077",
+          "foldedTitle": "कानुनको संगालो+गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निदेसिका 2077",
           "foldedAliases": [
-            "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका 2077",
-            "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका २०७७",
-            "गाउंब्लक",
+            "कानुनको संगालो+गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निदेसिका 2077",
+            "कानुनको संगालो+गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निदेसिका २०७७",
+            "कानुनको",
+            "संगालो+गाउंब्लक",
             "क्सेत्रको",
             "नापजांच",
             "सम्बन्धि",
-            "निर्देसिका",
+            "निदेसिका",
             "2077"
           ],
           "romanAliases": [
-            "gaunblak",
+            "kanunako",
+            "sngalogaunblak",
             "kshtrako",
             "napajanch",
             "sambandhi",
-            "nirdesika",
+            "nidesika",
             "2077"
           ],
-          "totalRows": 10
-        },
+          "totalRows": 124
+        }
+      ]
+    },
+    {
+      "folderNum": 7,
+      "folderId": "७.",
+      "folderName": "७. अदालत",
+      "categoryKey": "folder_7",
+      "spokenLabel": "अदालत",
+      "aliasesNe": [
+        "७. अदालत"
+      ],
+      "aliasesEn": [
+        "folder 7"
+      ],
+      "phoneticAliases": [
+        "७ अदालत",
+        "folder 7"
+      ],
+      "pdfs": [
         {
-          "path": "pdfs/५. निर्देशिका/५.३.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८/संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "filename": "संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "cleanTitle": "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "folderNum": 5,
-          "subfolderName": "५.३.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८",
+          "path": "pdfs/७. अदालत/प्रशासकीय अदालत ऐन २०७६, २०७६-०६-२४.pdf",
+          "filename": "प्रशासकीय अदालत ऐन २०७६, २०७६-०६-२४.pdf",
+          "cleanTitle": "प्रशासकीय अदालत ऐन २०७६",
+          "folderId": "७.",
+          "folderName": "७. अदालत",
+          "folderNum": 7,
+          "subfolderName": "",
           "isPrimaryFolder": true,
           "years": [
-            "2078"
+            "2076"
           ],
-          "foldedTitle": "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका 2078",
+          "foldedTitle": "प्रसासकिय अदालत ऐन 2076",
           "foldedAliases": [
-            "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका 2078",
-            "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका २०७८",
-            "डिजिटल",
-            "प्रनालि",
-            "मार्फत",
-            "जग्गाको",
-            "नापनक्सा",
-            "तथा",
-            "जग्गा",
-            "प्रसासन",
-            "सम्बन्धि",
-            "सेबा",
-            "प्रबाह",
-            "निर्देसिका",
-            "2078"
+            "प्रसासकिय अदालत ऐन 2076",
+            "प्रसासकिय अदालत ऐन २०७६",
+            "प्रसासकिय",
+            "अदालत",
+            "ऐन",
+            "2076"
           ],
           "romanAliases": [
-            "dijital",
-            "pranali",
-            "marphat",
-            "jaggako",
-            "napanaksa",
-            "tatha",
-            "jagga",
-            "prasasan",
-            "sambandhi",
-            "seba",
-            "prabah",
-            "nirdesika",
-            "2078"
+            "prasasakiy",
+            "adalat",
+            "ain",
+            "2076"
           ],
-          "totalRows": 29
+          "totalRows": 27
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२/संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "filename": "संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "cleanTitle": "डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "folderNum": 5,
-          "subfolderName": "५.३.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
+          "path": "pdfs/७. अदालत/राज्य अदालत उन्मूलन ऐन २०१७, २०१७-०२-०२.pdf",
+          "filename": "राज्य अदालत उन्मूलन ऐन २०१७, २०१७-०२-०२.pdf",
+          "cleanTitle": "राज्य अदालत उन्मूलन ऐन २०१७",
+          "folderId": "७.",
+          "folderName": "७. अदालत",
+          "folderNum": 7,
+          "subfolderName": "",
           "isPrimaryFolder": true,
           "years": [
-            "2072"
+            "2017"
           ],
-          "foldedTitle": "डिजिटल कित्तानापि कार्य संचालन बिधि 2072",
+          "foldedTitle": "राज्य अदालत उन्मुलन ऐन 2017",
           "foldedAliases": [
-            "डिजिटल कित्तानापि कार्य संचालन बिधि 2072",
-            "डिजिटल कित्तानापि कार्य संचालन बिधि २०७२",
-            "डिजिटल",
-            "कित्तानापि",
-            "कार्य",
-            "संचालन",
-            "बिधि",
-            "2072"
+            "राज्य अदालत उन्मुलन ऐन 2017",
+            "राज्य अदालत उन्मुलन ऐन २०१७",
+            "राज्य",
+            "अदालत",
+            "उन्मुलन",
+            "ऐन",
+            "2017"
           ],
           "romanAliases": [
-            "dijital",
-            "kittanapi",
-            "kary",
-            "snchalan",
-            "bidhi",
-            "2072"
+            "rajy",
+            "adalat",
+            "unmulan",
+            "ain",
+            "2017"
           ],
-          "totalRows": 30
+          "totalRows": 3
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९/संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "filename": "संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "cleanTitle": "मानवरहित हवाई उपकरण मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "folderNum": 5,
-          "subfolderName": "५.३.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
+          "path": "pdfs/७. अदालत/सर्वोच्च अदालत ऐन २०४८, २०४८_०७_२८.pdf",
+          "filename": "सर्वोच्च अदालत ऐन २०४८, २०४८_०७_२८.pdf",
+          "cleanTitle": "सर्वोच्च अदालत ऐन २०४८, २०४८_०७_२८",
+          "folderId": "७.",
+          "folderName": "७. अदालत",
+          "folderNum": 7,
+          "subfolderName": "",
           "isPrimaryFolder": true,
           "years": [
-            "2079"
+            "2048"
           ],
-          "foldedTitle": "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि 2079",
+          "foldedTitle": "सर्बोच्च अदालत ऐन 2048 2048 07 28",
           "foldedAliases": [
-            "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि 2079",
-            "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि २०७९",
-            "मानबरहित",
-            "हबाई",
-            "उपकरन",
-            "मार्फत",
-            "डिजिटल",
-            "कित्तानापि",
-            "कार्य",
-            "संचालन",
-            "बिधि",
-            "2079"
+            "सर्बोच्च अदालत ऐन 2048 2048 07 28",
+            "सर्बोच्च अदालत ऐन २०४८ २०४८ ०७ २८",
+            "सर्बोच्च",
+            "अदालत",
+            "ऐन",
+            "2048",
+            "07",
+            "28"
           ],
           "romanAliases": [
-            "manabarahit",
-            "habai",
-            "upakaran",
-            "marphat",
-            "dijital",
-            "kittanapi",
-            "kary",
-            "snchalan",
-            "bidhi",
-            "2079"
+            "sarbochch",
+            "adalat",
+            "ain",
+            "2048",
+            "20480728"
           ],
-          "totalRows": 22
+          "totalRows": 12
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९/संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "filename": "संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "cleanTitle": "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "folderNum": 5,
-          "subfolderName": "५.३.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९",
+          "path": "pdfs/७. अदालत/सैनिक अदालत नियमावली २०६४, २०६४-१२-२०.pdf",
+          "filename": "सैनिक अदालत नियमावली २०६४, २०६४-१२-२०.pdf",
+          "cleanTitle": "सैनिक अदालत नियमावली २०६४",
+          "folderId": "७.",
+          "folderName": "७. अदालत",
+          "folderNum": 7,
+          "subfolderName": "",
           "isPrimaryFolder": true,
-          "years": [],
-          "foldedTitle": "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको 19 बुंदे परिपत्र",
+          "years": [
+            "2064"
+          ],
+          "foldedTitle": "सैनिक अदालत नियमाबलि 2064",
           "foldedAliases": [
-            "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको 19 बुंदे परिपत्र",
-            "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको १९ बुंदे परिपत्र",
-            "हालसाबिक",
-            "सम्बन्धि",
-            "तत्कालिन",
-            "भुमिसुधार",
-            "तथा",
-            "ब्यबस्था",
-            "मन्त्रालयको",
-            "19",
-            "बुंदे",
-            "परिपत्र"
+            "सैनिक अदालत नियमाबलि 2064",
+            "सैनिक अदालत नियमाबलि २०६४",
+            "सैनिक",
+            "अदालत",
+            "नियमाबलि",
+            "2064"
           ],
           "romanAliases": [
-            "halasabik",
-            "sambandhi",
-            "tatkalin",
-            "bhumisudhar",
-            "tatha",
-            "byabastha",
-            "mantralayako",
-            "19",
-            "bunde",
-            "paripatr"
+            "sainik",
+            "adalat",
+            "niyamabali",
+            "2064"
           ],
-          "totalRows": 19
+          "totalRows": 45
         }
       ]
     },
     {
       "folderNum": 8,
       "folderId": "८.",
-      "folderName": "८. अख्तियार दुरुपयोग अनुसन्धान आयोग",
+      "folderName": "८. आयोग",
       "categoryKey": "anti_corruption",
       "spokenLabel": "अख्तियार र भ्रष्टाचार निवारण",
       "aliasesNe": [
@@ -1283,33 +4774,837 @@
       ],
       "pdfs": [
         {
-          "path": "pdfs/८. अख्तियार दुरुपयोग अनुसन्धान आयोग/भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
-          "filename": "भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
-          "cleanTitle": "भ्रष्टाचार निवारण ऐन २०५९",
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf",
+          "filename": "अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf",
+          "cleanTitle": "अख्तियार दुरूपयोग अनुसन्धान आयोग नियमावली २०५९",
           "folderId": "८.",
-          "folderName": "८. अख्तियार दुरुपयोग अनुसन्धान आयोग",
+          "folderName": "८. आयोग",
           "folderNum": 8,
-          "subfolderName": "",
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "years": [
             "2059"
           ],
-          "foldedTitle": "भ्रस्टाचार निबारन ऐन 2059",
+          "foldedTitle": "अख्तियार दुरुपयोग अनुसन्धान आयोग नियमाबलि 2059",
           "foldedAliases": [
-            "भ्रस्टाचार निबारन ऐन 2059",
-            "भ्रस्टाचार निबारन ऐन २०५९",
-            "भ्रस्टाचार",
-            "निबारन",
-            "ऐन",
+            "अख्तियार दुरुपयोग अनुसन्धान आयोग नियमाबलि 2059",
+            "अख्तियार दुरुपयोग अनुसन्धान आयोग नियमाबलि २०५९",
+            "अख्तियार",
+            "दुरुपयोग",
+            "अनुसन्धान",
+            "आयोग",
+            "नियमाबलि",
             "2059"
           ],
           "romanAliases": [
-            "bhrastachar",
-            "nibaran",
-            "ain",
+            "akhtiyar",
+            "durupayog",
+            "anusandhan",
+            "aayog",
+            "niyamabali",
             "2059"
           ],
-          "totalRows": 77
+          "totalRows": 62
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/आदिवासी जनजाति आयोग ऐन २०७४, २०७४-०६-२७.pdf",
+          "filename": "आदिवासी जनजाति आयोग ऐन २०७४, २०७४-०६-२७.pdf",
+          "cleanTitle": "आदिवासी जनजाति आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "आदिबासि जनजाति आयोग ऐन 2074",
+          "foldedAliases": [
+            "आदिबासि जनजाति आयोग ऐन 2074",
+            "आदिबासि जनजाति आयोग ऐन २०७४",
+            "आदिबासि",
+            "जनजाति",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "aadibasi",
+            "janajati",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 24
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/थारु आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "filename": "थारु आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "cleanTitle": "थारु आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "थारु आयोग ऐन 2074",
+          "foldedAliases": [
+            "थारु आयोग ऐन 2074",
+            "थारु आयोग ऐन २०७४",
+            "थारु",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "tharu",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 24
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/निर्वाचन आयोग ऐन २०७३, २०७३-१०-२०.pdf",
+          "filename": "निर्वाचन आयोग ऐन २०७३, २०७३-१०-२०.pdf",
+          "cleanTitle": "निर्वाचन आयोग ऐन २०७३",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "निर्बाचन आयोग ऐन 2073",
+          "foldedAliases": [
+            "निर्बाचन आयोग ऐन 2073",
+            "निर्बाचन आयोग ऐन २०७३",
+            "निर्बाचन",
+            "आयोग",
+            "ऐन",
+            "2073"
+          ],
+          "romanAliases": [
+            "nirbachan",
+            "aayog",
+            "ain",
+            "2073"
+          ],
+          "totalRows": 51
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/मधेशी आयोग ऐन २०७४, २०७४-०६-२७.pdf",
+          "filename": "मधेशी आयोग ऐन २०७४, २०७४-०६-२७.pdf",
+          "cleanTitle": "मधेशी आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "मधेसि आयोग ऐन 2074",
+          "foldedAliases": [
+            "मधेसि आयोग ऐन 2074",
+            "मधेसि आयोग ऐन २०७४",
+            "मधेसि",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "madhesi",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 24
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/मुस्लिम आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "filename": "मुस्लिम आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "cleanTitle": "मुस्लिम आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "मुस्लिम आयोग ऐन 2074",
+          "foldedAliases": [
+            "मुस्लिम आयोग ऐन 2074",
+            "मुस्लिम आयोग ऐन २०७४",
+            "मुस्लिम",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "muslim",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 25
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/राष्ट्रिय दलित आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "filename": "राष्ट्रिय दलित आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "cleanTitle": "राष्ट्रिय दलित आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "रास्ट्रिय दलित आयोग ऐन 2074",
+          "foldedAliases": [
+            "रास्ट्रिय दलित आयोग ऐन 2074",
+            "रास्ट्रिय दलित आयोग ऐन २०७४",
+            "रास्ट्रिय",
+            "दलित",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "dalit",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग ऐन २०७४, २०७४-०६-२७.pdf .pdf",
+          "filename": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग ऐन २०७४, २०७४-०६-२७.pdf .pdf",
+          "cleanTitle": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "रास्ट्रिय प्राकृतिक स्रोत तथा बित्त आयोग ऐन 2074",
+          "foldedAliases": [
+            "रास्ट्रिय प्राकृतिक स्रोत तथा बित्त आयोग ऐन 2074",
+            "रास्ट्रिय प्राकृतिक स्रोत तथा बित्त आयोग ऐन २०७४",
+            "रास्ट्रिय",
+            "प्राकृतिक",
+            "स्रोत",
+            "तथा",
+            "बित्त",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "prakritik",
+            "srot",
+            "tatha",
+            "bitt",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 1
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/राष्ट्रिय मष्ट्रिला आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "filename": "राष्ट्रिय मष्ट्रिला आयोग ऐन २०७४, २०७४-०६-२९.pdf",
+          "cleanTitle": "राष्ट्रिय मष्ट्रिला आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "रास्ट्रिय मस्ट्रिला आयोग ऐन 2074",
+          "foldedAliases": [
+            "रास्ट्रिय मस्ट्रिला आयोग ऐन 2074",
+            "रास्ट्रिय मस्ट्रिला आयोग ऐन २०७४",
+            "रास्ट्रिय",
+            "मस्ट्रिला",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "mastrila",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 28
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/राष्ट्रिय मानव अधिकार आयोग ऐन २०६८, २०६८-१०-६-६.pdf",
+          "filename": "राष्ट्रिय मानव अधिकार आयोग ऐन २०६८, २०६८-१०-६-६.pdf",
+          "cleanTitle": "राष्ट्रिय मानव अधिकार आयोग ऐन २०६८",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2068"
+          ],
+          "foldedTitle": "रास्ट्रिय मानब अधिकार आयोग ऐन 2068",
+          "foldedAliases": [
+            "रास्ट्रिय मानब अधिकार आयोग ऐन 2068",
+            "रास्ट्रिय मानब अधिकार आयोग ऐन २०६८",
+            "रास्ट्रिय",
+            "मानब",
+            "अधिकार",
+            "आयोग",
+            "ऐन",
+            "2068"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "manab",
+            "adhikar",
+            "aayog",
+            "ain",
+            "2068"
+          ],
+          "totalRows": 32
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/राष्ट्रिय समावेशी आयोग ऐन २०७४, २०७४-०६-२७.pdf",
+          "filename": "राष्ट्रिय समावेशी आयोग ऐन २०७४, २०७४-०६-२७.pdf",
+          "cleanTitle": "राष्ट्रिय समावेशी आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "रास्ट्रिय समाबेसि आयोग ऐन 2074",
+          "foldedAliases": [
+            "रास्ट्रिय समाबेसि आयोग ऐन 2074",
+            "रास्ट्रिय समाबेसि आयोग ऐन २०७४",
+            "रास्ट्रिय",
+            "समाबेसि",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "samabesi",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 21
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/लोक सेवा आयोग ऐन २०७९, २०७९-०३-३१.pdf",
+          "filename": "लोक सेवा आयोग ऐन २०७९, २०७९-०३-३१.pdf",
+          "cleanTitle": "लोक सेवा आयोग ऐन २०७९",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2079"
+          ],
+          "foldedTitle": "लोक सेबा आयोग ऐन 2079",
+          "foldedAliases": [
+            "लोक सेबा आयोग ऐन 2079",
+            "लोक सेबा आयोग ऐन २०७९",
+            "लोक",
+            "सेबा",
+            "आयोग",
+            "ऐन",
+            "2079"
+          ],
+          "romanAliases": [
+            "lok",
+            "seba",
+            "aayog",
+            "ain",
+            "2079"
+          ],
+          "totalRows": 59
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन/जाँचबुझ आयोग ऐन २०२६, २०२६-०५-१९.pdf",
+          "filename": "जाँचबुझ आयोग ऐन २०२६, २०२६-०५-१९.pdf",
+          "cleanTitle": "जाँचबुझ आयोग ऐन २०२६",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2026"
+          ],
+          "foldedTitle": "जांचबुझ आयोग ऐन 2026",
+          "foldedAliases": [
+            "जांचबुझ आयोग ऐन 2026",
+            "जांचबुझ आयोग ऐन २०२६",
+            "जांचबुझ",
+            "आयोग",
+            "ऐन",
+            "2026"
+          ],
+          "romanAliases": [
+            "janchabujh",
+            "aayog",
+            "ain",
+            "2026"
+          ],
+          "totalRows": 13
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन/नेपाल कानून आयोग ऐन २०६३, २०६३-०९-२३.pdf",
+          "filename": "नेपाल कानून आयोग ऐन २०६३, २०६३-०९-२३.pdf",
+          "cleanTitle": "नेपाल कानून आयोग ऐन २०६३",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2063"
+          ],
+          "foldedTitle": "नेपाल कानुन आयोग ऐन 2063",
+          "foldedAliases": [
+            "नेपाल कानुन आयोग ऐन 2063",
+            "नेपाल कानुन आयोग ऐन २०६३",
+            "नेपाल",
+            "कानुन",
+            "आयोग",
+            "ऐन",
+            "2063"
+          ],
+          "romanAliases": [
+            "nepal",
+            "kanun",
+            "aayog",
+            "ain",
+            "2063"
+          ],
+          "totalRows": 25
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन/न्याय सेवा आयोग ऐन २०७३, २०७३-०५-२७.pdf",
+          "filename": "न्याय सेवा आयोग ऐन २०७३, २०७३-०५-२७.pdf",
+          "cleanTitle": "न्याय सेवा आयोग ऐन २०७३",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "न्याय सेबा आयोग ऐन 2073",
+          "foldedAliases": [
+            "न्याय सेबा आयोग ऐन 2073",
+            "न्याय सेबा आयोग ऐन २०७३",
+            "न्याय",
+            "सेबा",
+            "आयोग",
+            "ऐन",
+            "2073"
+          ],
+          "romanAliases": [
+            "nyay",
+            "seba",
+            "aayog",
+            "ain",
+            "2073"
+          ],
+          "totalRows": 33
+        },
+        {
+          "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन/भाषा आयोग ऐन २०७४, २०७४-०६-३०.pdf",
+          "filename": "भाषा आयोग ऐन २०७४, २०७४-०६-३०.pdf",
+          "cleanTitle": "भाषा आयोग ऐन २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "भासा आयोग ऐन 2074",
+          "foldedAliases": [
+            "भासा आयोग ऐन 2074",
+            "भासा आयोग ऐन २०७४",
+            "भासा",
+            "आयोग",
+            "ऐन",
+            "2074"
+          ],
+          "romanAliases": [
+            "bhasa",
+            "aayog",
+            "ain",
+            "2074"
+          ],
+          "totalRows": 22
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/आदिवासि जनजाति आयोग नियमावली २०७९, २०७९-०४-१६.pdf",
+          "filename": "आदिवासि जनजाति आयोग नियमावली २०७९, २०७९-०४-१६.pdf",
+          "cleanTitle": "आदिवासि जनजाति आयोग नियमावली २०७९",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2079"
+          ],
+          "foldedTitle": "आदिबासि जनजाति आयोग नियमाबलि 2079",
+          "foldedAliases": [
+            "आदिबासि जनजाति आयोग नियमाबलि 2079",
+            "आदिबासि जनजाति आयोग नियमाबलि २०७९",
+            "आदिबासि",
+            "जनजाति",
+            "आयोग",
+            "नियमाबलि",
+            "2079"
+          ],
+          "romanAliases": [
+            "aadibasi",
+            "janajati",
+            "aayog",
+            "niyamabali",
+            "2079"
+          ],
+          "totalRows": 13
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/थारु आयोग नियमावली २०७८, २०७८-०१-२७.pdf",
+          "filename": "थारु आयोग नियमावली २०७८, २०७८-०१-२७.pdf",
+          "cleanTitle": "थारु आयोग नियमावली २०७८",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2078"
+          ],
+          "foldedTitle": "थारु आयोग नियमाबलि 2078",
+          "foldedAliases": [
+            "थारु आयोग नियमाबलि 2078",
+            "थारु आयोग नियमाबलि २०७८",
+            "थारु",
+            "आयोग",
+            "नियमाबलि",
+            "2078"
+          ],
+          "romanAliases": [
+            "tharu",
+            "aayog",
+            "niyamabali",
+            "2078"
+          ],
+          "totalRows": 10
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/निर्वाचन आयोग (पहिलो संशोधन २०७४) नियमावली २०७३, २०७४-०६-२८.pdf",
+          "filename": "निर्वाचन आयोग (पहिलो संशोधन २०७४) नियमावली २०७३, २०७४-०६-२८.pdf",
+          "cleanTitle": "निर्वाचन आयोग नियमावली २०७३",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2073"
+          ],
+          "foldedTitle": "निर्बाचन आयोग नियमाबलि 2073",
+          "foldedAliases": [
+            "निर्बाचन आयोग नियमाबलि 2073",
+            "निर्बाचन आयोग नियमाबलि २०७३",
+            "निर्बाचन",
+            "आयोग",
+            "नियमाबलि",
+            "2073"
+          ],
+          "romanAliases": [
+            "nirbachan",
+            "aayog",
+            "niyamabali",
+            "2073"
+          ],
+          "totalRows": 17
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/मुस्लिम आयोग नियमावली २०८२, २०८२-०४-०८.pdf",
+          "filename": "मुस्लिम आयोग नियमावली २०८२, २०८२-०४-०८.pdf",
+          "cleanTitle": "मुस्लिम आयोग नियमावली २०८२",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2082"
+          ],
+          "foldedTitle": "मुस्लिम आयोग नियमाबलि 2082",
+          "foldedAliases": [
+            "मुस्लिम आयोग नियमाबलि 2082",
+            "मुस्लिम आयोग नियमाबलि २०८२",
+            "मुस्लिम",
+            "आयोग",
+            "नियमाबलि",
+            "2082"
+          ],
+          "romanAliases": [
+            "muslim",
+            "aayog",
+            "niyamabali",
+            "2082"
+          ],
+          "totalRows": 8
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग नियमावली २०७६, २०७६-०८-०२.pdf",
+          "filename": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग नियमावली २०७६, २०७६-०८-०२.pdf",
+          "cleanTitle": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग नियमावली २०७६",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2076"
+          ],
+          "foldedTitle": "रास्ट्रिय प्राकृतिक स्रोत तथा बित्त आयोग नियमाबलि 2076",
+          "foldedAliases": [
+            "रास्ट्रिय प्राकृतिक स्रोत तथा बित्त आयोग नियमाबलि 2076",
+            "रास्ट्रिय प्राकृतिक स्रोत तथा बित्त आयोग नियमाबलि २०७६",
+            "रास्ट्रिय",
+            "प्राकृतिक",
+            "स्रोत",
+            "तथा",
+            "बित्त",
+            "आयोग",
+            "नियमाबलि",
+            "2076"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "prakritik",
+            "srot",
+            "tatha",
+            "bitt",
+            "aayog",
+            "niyamabali",
+            "2076"
+          ],
+          "totalRows": 12
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/राष्ट्रिय महिला आयोग नियमावली २०७८, २०६८-०३-२१.pdf",
+          "filename": "राष्ट्रिय महिला आयोग नियमावली २०७८, २०६८-०३-२१.pdf",
+          "cleanTitle": "राष्ट्रिय महिला आयोग नियमावली २०७८",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2078"
+          ],
+          "foldedTitle": "रास्ट्रिय महिला आयोग नियमाबलि 2078",
+          "foldedAliases": [
+            "रास्ट्रिय महिला आयोग नियमाबलि 2078",
+            "रास्ट्रिय महिला आयोग नियमाबलि २०७८",
+            "रास्ट्रिय",
+            "महिला",
+            "आयोग",
+            "नियमाबलि",
+            "2078"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "mahila",
+            "aayog",
+            "niyamabali",
+            "2078"
+          ],
+          "totalRows": 29
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/राष्ट्रिय समावेशी आयोग नियमावली २०७९, २०७९-०३-२७.pdf",
+          "filename": "राष्ट्रिय समावेशी आयोग नियमावली २०७९, २०७९-०३-२७.pdf",
+          "cleanTitle": "राष्ट्रिय समावेशी आयोग नियमावली २०७९",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2079"
+          ],
+          "foldedTitle": "रास्ट्रिय समाबेसि आयोग नियमाबलि 2079",
+          "foldedAliases": [
+            "रास्ट्रिय समाबेसि आयोग नियमाबलि 2079",
+            "रास्ट्रिय समाबेसि आयोग नियमाबलि २०७९",
+            "रास्ट्रिय",
+            "समाबेसि",
+            "आयोग",
+            "नियमाबलि",
+            "2079"
+          ],
+          "romanAliases": [
+            "rastriy",
+            "samabesi",
+            "aayog",
+            "niyamabali",
+            "2079"
+          ],
+          "totalRows": 24
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/लोक सेवा आयोग (पहिलो संशोधन २०८२) नियमावली २०७९, २०८२-०२-२६.pdf",
+          "filename": "लोक सेवा आयोग (पहिलो संशोधन २०८२) नियमावली २०७९, २०८२-०२-२६.pdf",
+          "cleanTitle": "लोक सेवा आयोग नियमावली २०७९",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2079"
+          ],
+          "foldedTitle": "लोक सेबा आयोग नियमाबलि 2079",
+          "foldedAliases": [
+            "लोक सेबा आयोग नियमाबलि 2079",
+            "लोक सेबा आयोग नियमाबलि २०७९",
+            "लोक",
+            "सेबा",
+            "आयोग",
+            "नियमाबलि",
+            "2079"
+          ],
+          "romanAliases": [
+            "lok",
+            "seba",
+            "aayog",
+            "niyamabali",
+            "2079"
+          ],
+          "totalRows": 78
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली/जाँचबुझ आयोग (सदस्यहरूको सेवाको शर्त) (पहिलो संशोधन २०७०) नियमावली २०५१, २०७०-०१-३०.pdf",
+          "filename": "जाँचबुझ आयोग (सदस्यहरूको सेवाको शर्त) (पहिलो संशोधन २०७०) नियमावली २०५१, २०७०-०१-३०.pdf",
+          "cleanTitle": "जाँचबुझ आयोग नियमावली २०५१",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2051"
+          ],
+          "foldedTitle": "जांचबुझ आयोग नियमाबलि 2051",
+          "foldedAliases": [
+            "जांचबुझ आयोग नियमाबलि 2051",
+            "जांचबुझ आयोग नियमाबलि २०५१",
+            "जांचबुझ",
+            "आयोग",
+            "नियमाबलि",
+            "2051"
+          ],
+          "romanAliases": [
+            "janchabujh",
+            "aayog",
+            "niyamabali",
+            "2051"
+          ],
+          "totalRows": 13
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली/न्याय सेवा आयोग नियमावली २०७४, २०७४-०६-२३.pdf",
+          "filename": "न्याय सेवा आयोग नियमावली २०७४, २०७४-०६-२३.pdf",
+          "cleanTitle": "न्याय सेवा आयोग नियमावली २०७४",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2074"
+          ],
+          "foldedTitle": "न्याय सेबा आयोग नियमाबलि 2074",
+          "foldedAliases": [
+            "न्याय सेबा आयोग नियमाबलि 2074",
+            "न्याय सेबा आयोग नियमाबलि २०७४",
+            "न्याय",
+            "सेबा",
+            "आयोग",
+            "नियमाबलि",
+            "2074"
+          ],
+          "romanAliases": [
+            "nyay",
+            "seba",
+            "aayog",
+            "niyamabali",
+            "2074"
+          ],
+          "totalRows": 36
+        },
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली/शिक्षक सेवा आयोग (एघारौँ संशाेधन २०७८) नियमावली २०५७, २०७८-०९-१९.pdf",
+          "filename": "शिक्षक सेवा आयोग (एघारौँ संशाेधन २०७८) नियमावली २०५७, २०७८-०९-१९.pdf",
+          "cleanTitle": "शिक्षक सेवा आयोग नियमावली २०५७",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "folderNum": 8,
+          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
+          "isPrimaryFolder": true,
+          "years": [
+            "2057"
+          ],
+          "foldedTitle": "सिक्सक सेबा आयोग नियमाबलि 2057",
+          "foldedAliases": [
+            "सिक्सक सेबा आयोग नियमाबलि 2057",
+            "सिक्सक सेबा आयोग नियमाबलि २०५७",
+            "सिक्सक",
+            "सेबा",
+            "आयोग",
+            "नियमाबलि",
+            "2057"
+          ],
+          "romanAliases": [
+            "sikshk",
+            "seba",
+            "aayog",
+            "niyamabali",
+            "2057"
+          ],
+          "totalRows": 65
         }
       ]
     },
@@ -1599,13 +5894,48 @@
           "totalRows": 26
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२. कानुनी सङ्गालो+गाउँब्लक क्षेत्रको नापजाँच निर्देशिका/कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७.pdf.pdf",
+          "filename": "कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७.pdf.pdf",
+          "cleanTitle": "कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७",
+          "folderId": "१०.",
+          "folderName": "१०. कानुनी संगालो",
+          "folderNum": 10,
+          "subfolderName": "१०.२. कानुनी सङ्गालो+गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
+          "isPrimaryFolder": false,
+          "years": [
+            "2077"
+          ],
+          "foldedTitle": "कानुनको संगालो+गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निदेसिका 2077",
+          "foldedAliases": [
+            "कानुनको संगालो+गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निदेसिका 2077",
+            "कानुनको संगालो+गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निदेसिका २०७७",
+            "कानुनको",
+            "संगालो+गाउंब्लक",
+            "क्सेत्रको",
+            "नापजांच",
+            "सम्बन्धि",
+            "निदेसिका",
+            "2077"
+          ],
+          "romanAliases": [
+            "kanunako",
+            "sngalogaunblak",
+            "kshtrako",
+            "napajanch",
+            "sambandhi",
+            "nidesika",
+            "2077"
+          ],
+          "totalRows": 124
+        },
+        {
+          "path": "pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
           "filename": "भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
           "cleanTitle": "भूमि शब्दकोश",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
           "folderNum": 10,
-          "subfolderName": "१०.२. भूमि शब्दकोश २०७७",
+          "subfolderName": "१०.३. भूमि शब्दकोश २०७७",
           "isPrimaryFolder": false,
           "years": [],
           "foldedTitle": "भुमि सब्दकोस",
@@ -1618,249 +5948,36 @@
             "bhumi",
             "sabdakos"
           ],
-          "totalRows": 0
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१/संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "filename": "संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "cleanTitle": "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "folderNum": 10,
-          "subfolderName": "१०.२.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१",
-          "isPrimaryFolder": false,
-          "years": [
-            "2071"
-          ],
-          "foldedTitle": "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका 2071",
-          "foldedAliases": [
-            "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका 2071",
-            "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका २०७१",
-            "द्बन्द्बबाट",
-            "भुमि",
-            "लगत",
-            "क्सति",
-            "भएका",
-            "क्सेत्रको",
-            "नापजांच",
-            "गरि",
-            "पुन",
-            "स्थापना",
-            "गर्ने",
-            "सम्बन्धि",
-            "निर्देसिका",
-            "2071"
-          ],
-          "romanAliases": [
-            "dbandbabat",
-            "bhumi",
-            "lagat",
-            "kshti",
-            "bhaeka",
-            "kshtrako",
-            "napajanch",
-            "gari",
-            "pun",
-            "sthapana",
-            "garne",
-            "sambandhi",
-            "nirdesika",
-            "2071"
-          ],
-          "totalRows": 9
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "filename": "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "cleanTitle": "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "folderNum": 10,
-          "subfolderName": "१०.२.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
-          "isPrimaryFolder": false,
-          "years": [
-            "2077"
-          ],
-          "foldedTitle": "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका 2077",
-          "foldedAliases": [
-            "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका 2077",
-            "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका २०७७",
-            "गाउंब्लक",
-            "क्सेत्रको",
-            "नापजांच",
-            "सम्बन्धि",
-            "निर्देसिका",
-            "2077"
-          ],
-          "romanAliases": [
-            "gaunblak",
-            "kshtrako",
-            "napajanch",
-            "sambandhi",
-            "nirdesika",
-            "2077"
-          ],
           "totalRows": 10
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८/संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "filename": "संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "cleanTitle": "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८",
+          "path": "pdfs/१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf",
+          "filename": "नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf",
+          "cleanTitle": "नेपाली बृहत् शब्दकोश ,२०४०",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
           "folderNum": 10,
-          "subfolderName": "१०.२.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८",
+          "subfolderName": "१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा",
           "isPrimaryFolder": false,
           "years": [
-            "2078"
+            "2040"
           ],
-          "foldedTitle": "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका 2078",
+          "foldedTitle": "नेपालि बृहत् सब्दकोस 2040",
           "foldedAliases": [
-            "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका 2078",
-            "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका २०७८",
-            "डिजिटल",
-            "प्रनालि",
-            "मार्फत",
-            "जग्गाको",
-            "नापनक्सा",
-            "तथा",
-            "जग्गा",
-            "प्रसासन",
-            "सम्बन्धि",
-            "सेबा",
-            "प्रबाह",
-            "निर्देसिका",
-            "2078"
+            "नेपालि बृहत् सब्दकोस 2040",
+            "नेपालि बृहत् सब्दकोस २०४०",
+            "नेपालि",
+            "बृहत्",
+            "सब्दकोस",
+            "2040"
           ],
           "romanAliases": [
-            "dijital",
-            "pranali",
-            "marphat",
-            "jaggako",
-            "napanaksa",
-            "tatha",
-            "jagga",
-            "prasasan",
-            "sambandhi",
-            "seba",
-            "prabah",
-            "nirdesika",
-            "2078"
+            "nepali",
+            "brihat",
+            "sabdakos",
+            "2040"
           ],
-          "totalRows": 29
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२/संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "filename": "संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "cleanTitle": "डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "folderNum": 10,
-          "subfolderName": "१०.२.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
-          "isPrimaryFolder": false,
-          "years": [
-            "2072"
-          ],
-          "foldedTitle": "डिजिटल कित्तानापि कार्य संचालन बिधि 2072",
-          "foldedAliases": [
-            "डिजिटल कित्तानापि कार्य संचालन बिधि 2072",
-            "डिजिटल कित्तानापि कार्य संचालन बिधि २०७२",
-            "डिजिटल",
-            "कित्तानापि",
-            "कार्य",
-            "संचालन",
-            "बिधि",
-            "2072"
-          ],
-          "romanAliases": [
-            "dijital",
-            "kittanapi",
-            "kary",
-            "snchalan",
-            "bidhi",
-            "2072"
-          ],
-          "totalRows": 30
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९/संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "filename": "संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "cleanTitle": "मानवरहित हवाई उपकरण मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "folderNum": 10,
-          "subfolderName": "१०.२.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
-          "isPrimaryFolder": false,
-          "years": [
-            "2079"
-          ],
-          "foldedTitle": "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि 2079",
-          "foldedAliases": [
-            "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि 2079",
-            "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि २०७९",
-            "मानबरहित",
-            "हबाई",
-            "उपकरन",
-            "मार्फत",
-            "डिजिटल",
-            "कित्तानापि",
-            "कार्य",
-            "संचालन",
-            "बिधि",
-            "2079"
-          ],
-          "romanAliases": [
-            "manabarahit",
-            "habai",
-            "upakaran",
-            "marphat",
-            "dijital",
-            "kittanapi",
-            "kary",
-            "snchalan",
-            "bidhi",
-            "2079"
-          ],
-          "totalRows": 22
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९/संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "filename": "संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "cleanTitle": "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "folderNum": 10,
-          "subfolderName": "१०.२.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९",
-          "isPrimaryFolder": false,
-          "years": [],
-          "foldedTitle": "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको 19 बुंदे परिपत्र",
-          "foldedAliases": [
-            "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको 19 बुंदे परिपत्र",
-            "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको १९ बुंदे परिपत्र",
-            "हालसाबिक",
-            "सम्बन्धि",
-            "तत्कालिन",
-            "भुमिसुधार",
-            "तथा",
-            "ब्यबस्था",
-            "मन्त्रालयको",
-            "19",
-            "बुंदे",
-            "परिपत्र"
-          ],
-          "romanAliases": [
-            "halasabik",
-            "sambandhi",
-            "tatkalin",
-            "bhumisudhar",
-            "tatha",
-            "byabastha",
-            "mantralayako",
-            "19",
-            "bunde",
-            "paripatr"
-          ],
-          "totalRows": 19
+          "totalRows": 8
         }
       ]
     },
@@ -1891,35 +6008,6 @@
         "folder 11"
       ],
       "pdfs": [
-        {
-          "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
-          "filename": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
-          "cleanTitle": "भूमि सम्बन्धी नियमहरु २०२१",
-          "folderId": "११.",
-          "folderName": "११. जोड्नु पर्ने कानुन",
-          "folderNum": 11,
-          "subfolderName": "११.१. भुमि आयोग हाल",
-          "isPrimaryFolder": false,
-          "years": [
-            "2021"
-          ],
-          "foldedTitle": "भुमि सम्बन्धि नियमहरु 2021",
-          "foldedAliases": [
-            "भुमि सम्बन्धि नियमहरु 2021",
-            "भुमि सम्बन्धि नियमहरु २०२१",
-            "भुमि",
-            "सम्बन्धि",
-            "नियमहरु",
-            "2021"
-          ],
-          "romanAliases": [
-            "bhumi",
-            "sambandhi",
-            "niyamaharu",
-            "2021"
-          ],
-          "totalRows": 357
-        },
         {
           "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०१-२०.pdf",
           "filename": "केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०१-२०.pdf",
@@ -2177,6 +6265,35 @@
           "totalRows": 500
         },
         {
+          "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+          "filename": "भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf",
+          "cleanTitle": "भूमि सम्बन्धी नियमहरु २०२१",
+          "folderId": "११.",
+          "folderName": "११. जोड्नु पर्ने कानुन",
+          "folderNum": 11,
+          "subfolderName": "११.१. भुमि आयोग हाल",
+          "isPrimaryFolder": false,
+          "years": [
+            "2021"
+          ],
+          "foldedTitle": "भुमि सम्बन्धि नियमहरु 2021",
+          "foldedAliases": [
+            "भुमि सम्बन्धि नियमहरु 2021",
+            "भुमि सम्बन्धि नियमहरु २०२१",
+            "भुमि",
+            "सम्बन्धि",
+            "नियमहरु",
+            "2021"
+          ],
+          "romanAliases": [
+            "bhumi",
+            "sambandhi",
+            "niyamaharu",
+            "2021"
+          ],
+          "totalRows": 331
+        },
+        {
           "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
           "filename": "भूमि सम्बन्धी केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
           "cleanTitle": "भूमि सम्बन्धी केही नेपाल ऐन संशोधन गर्ने अध्यादेश",
@@ -2305,6 +6422,33 @@
             "2034"
           ],
           "totalRows": 36
+        },
+        {
+          "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/मुलुकी ( एघारौं संसोधन २०५८ )ऐन २०२०, २०५९-०६-१०.pdf",
+          "filename": "मुलुकी ( एघारौं संसोधन २०५८ )ऐन २०२०, २०५९-०६-१०.pdf",
+          "cleanTitle": "मुलुकी ऐन २०२०",
+          "folderId": "११.",
+          "folderName": "११. जोड्नु पर्ने कानुन",
+          "folderNum": 11,
+          "subfolderName": "११.१. भुमि आयोग हाल",
+          "isPrimaryFolder": false,
+          "years": [
+            "2020"
+          ],
+          "foldedTitle": "मुलुकि ऐन 2020",
+          "foldedAliases": [
+            "मुलुकि ऐन 2020",
+            "मुलुकि ऐन २०२०",
+            "मुलुकि",
+            "ऐन",
+            "2020"
+          ],
+          "romanAliases": [
+            "muluki",
+            "ain",
+            "2020"
+          ],
+          "totalRows": 14
         },
         {
           "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/राष्ट्रिय निकुञ्ज तथा वन्यजन्तु संरक्षण (चौँथो संसोधन २०४९) ऐन २०२९, २०५०-०२-२७.pdf",
@@ -2589,6 +6733,150 @@
           "totalRows": 21
         },
         {
+          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०. जग्गा नापजाँच सम्बन्धी कानुनहरूको सङ्गालो.pdf",
+          "filename": "१२.१०. जग्गा नापजाँच सम्बन्धी कानुनहरूको सङ्गालो.pdf",
+          "cleanTitle": "जग्गा नापजाँच सम्बन्धी कानुनहरूको सङ्गालो",
+          "folderId": "१२.",
+          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
+          "folderNum": 12,
+          "subfolderName": "",
+          "isPrimaryFolder": false,
+          "years": [],
+          "foldedTitle": "जग्गा नापजांच सम्बन्धि कानुनहरुको सङ्गालो",
+          "foldedAliases": [
+            "जग्गा नापजांच सम्बन्धि कानुनहरुको सङ्गालो",
+            "जग्गा",
+            "नापजांच",
+            "सम्बन्धि",
+            "कानुनहरुको",
+            "सङ्गालो"
+          ],
+          "romanAliases": [
+            "jagga",
+            "napajanch",
+            "sambandhi",
+            "kanunaharuko",
+            "sanggalo"
+          ],
+          "totalRows": 124
+        },
+        {
+          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.११. उखडा सम्बन्धी (चौथौं संशोधन २०४४) ऐन २०२१, २०४४-०५-१४.pdf",
+          "filename": "१२.११. उखडा सम्बन्धी (चौथौं संशोधन २०४४) ऐन २०२१, २०४४-०५-१४.pdf",
+          "cleanTitle": "उखडा सम्बन्धी ऐन २०२१",
+          "folderId": "१२.",
+          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
+          "folderNum": 12,
+          "subfolderName": "",
+          "isPrimaryFolder": false,
+          "years": [
+            "2021"
+          ],
+          "foldedTitle": "उखडा सम्बन्धि ऐन 2021",
+          "foldedAliases": [
+            "उखडा सम्बन्धि ऐन 2021",
+            "उखडा सम्बन्धि ऐन २०२१",
+            "उखडा",
+            "सम्बन्धि",
+            "ऐन",
+            "2021"
+          ],
+          "romanAliases": [
+            "ukhada",
+            "sambandhi",
+            "ain",
+            "2021"
+          ],
+          "totalRows": 11
+        },
+        {
+          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१२. उखडा सम्बन्धी (चौथौ संसोधन २०४२ )नियमहरू २०२१, २०४२-०९-२२.pdf",
+          "filename": "१२.१२. उखडा सम्बन्धी (चौथौ संसोधन २०४२ )नियमहरू २०२१, २०४२-०९-२२.pdf",
+          "cleanTitle": "उखडा सम्बन्धी नियमहरू २०२१",
+          "folderId": "१२.",
+          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
+          "folderNum": 12,
+          "subfolderName": "",
+          "isPrimaryFolder": false,
+          "years": [
+            "2021"
+          ],
+          "foldedTitle": "उखडा सम्बन्धि नियमहरु 2021",
+          "foldedAliases": [
+            "उखडा सम्बन्धि नियमहरु 2021",
+            "उखडा सम्बन्धि नियमहरु २०२१",
+            "उखडा",
+            "सम्बन्धि",
+            "नियमहरु",
+            "2021"
+          ],
+          "romanAliases": [
+            "ukhada",
+            "sambandhi",
+            "niyamaharu",
+            "2021"
+          ],
+          "totalRows": 19
+        },
+        {
+          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१३. बिर्ता उन्मूलन (तेस्रो संशोधन २०४९) ऐन २०१६, २०४९-०५-२९.pdf",
+          "filename": "१२.१३. बिर्ता उन्मूलन (तेस्रो संशोधन २०४९) ऐन २०१६, २०४९-०५-२९.pdf",
+          "cleanTitle": "बिर्ता उन्मूलन ऐन २०१६",
+          "folderId": "१२.",
+          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
+          "folderNum": 12,
+          "subfolderName": "",
+          "isPrimaryFolder": false,
+          "years": [
+            "2016"
+          ],
+          "foldedTitle": "बिर्ता उन्मुलन ऐन 2016",
+          "foldedAliases": [
+            "बिर्ता उन्मुलन ऐन 2016",
+            "बिर्ता उन्मुलन ऐन २०१६",
+            "बिर्ता",
+            "उन्मुलन",
+            "ऐन",
+            "2016"
+          ],
+          "romanAliases": [
+            "birta",
+            "unmulan",
+            "ain",
+            "2016"
+          ],
+          "totalRows": 17
+        },
+        {
+          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१४. बिर्ता उन्मूलन (नवौं संशोधन २०८२) नियमावली २०१७, २०८२-०९-२४.pdf",
+          "filename": "१२.१४. बिर्ता उन्मूलन (नवौं संशोधन २०८२) नियमावली २०१७, २०८२-०९-२४.pdf",
+          "cleanTitle": "बिर्ता उन्मूलन नियमावली २०१७",
+          "folderId": "१२.",
+          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
+          "folderNum": 12,
+          "subfolderName": "",
+          "isPrimaryFolder": false,
+          "years": [
+            "2017"
+          ],
+          "foldedTitle": "बिर्ता उन्मुलन नियमाबलि 2017",
+          "foldedAliases": [
+            "बिर्ता उन्मुलन नियमाबलि 2017",
+            "बिर्ता उन्मुलन नियमाबलि २०१७",
+            "बिर्ता",
+            "उन्मुलन",
+            "नियमाबलि",
+            "2017"
+          ],
+          "romanAliases": [
+            "birta",
+            "unmulan",
+            "niyamabali",
+            "2017"
+          ],
+          "totalRows": 22
+        },
+        {
           "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.२. भुमि सम्बन्धि (आठौ संसोधन) ऐन २०२१, २०७६-१०-२८.pdf",
           "filename": "१२.२. भुमि सम्बन्धि (आठौ संसोधन) ऐन २०२१, २०७६-१०-२८.pdf",
           "cleanTitle": "भुमि सम्बन्धि ऐन २०२१",
@@ -2823,248 +7111,6 @@
             "2081"
           ],
           "totalRows": 500
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.१. संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "filename": "१२.१०.१. संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "cleanTitle": "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "folderNum": 12,
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "years": [
-            "2071"
-          ],
-          "foldedTitle": "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका 2071",
-          "foldedAliases": [
-            "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका 2071",
-            "द्बन्द्बबाट भुमि लगत क्सति भएका क्सेत्रको नापजांच गरि पुन स्थापना गर्ने सम्बन्धि निर्देसिका २०७१",
-            "द्बन्द्बबाट",
-            "भुमि",
-            "लगत",
-            "क्सति",
-            "भएका",
-            "क्सेत्रको",
-            "नापजांच",
-            "गरि",
-            "पुन",
-            "स्थापना",
-            "गर्ने",
-            "सम्बन्धि",
-            "निर्देसिका",
-            "2071"
-          ],
-          "romanAliases": [
-            "dbandbabat",
-            "bhumi",
-            "lagat",
-            "kshti",
-            "bhaeka",
-            "kshtrako",
-            "napajanch",
-            "gari",
-            "pun",
-            "sthapana",
-            "garne",
-            "sambandhi",
-            "nirdesika",
-            "2071"
-          ],
-          "totalRows": 9
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.३. संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "filename": "१२.१०.३. संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "cleanTitle": "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "folderNum": 12,
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "years": [
-            "2077"
-          ],
-          "foldedTitle": "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका 2077",
-          "foldedAliases": [
-            "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका 2077",
-            "गाउंब्लक क्सेत्रको नापजांच सम्बन्धि निर्देसिका २०७७",
-            "गाउंब्लक",
-            "क्सेत्रको",
-            "नापजांच",
-            "सम्बन्धि",
-            "निर्देसिका",
-            "2077"
-          ],
-          "romanAliases": [
-            "gaunblak",
-            "kshtrako",
-            "napajanch",
-            "sambandhi",
-            "nirdesika",
-            "2077"
-          ],
-          "totalRows": 10
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.४. संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "filename": "१२.१०.४. संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "cleanTitle": "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "folderNum": 12,
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "years": [
-            "2078"
-          ],
-          "foldedTitle": "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका 2078",
-          "foldedAliases": [
-            "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका 2078",
-            "डिजिटल प्रनालि मार्फत जग्गाको नापनक्सा तथा जग्गा प्रसासन सम्बन्धि सेबा प्रबाह निर्देसिका २०७८",
-            "डिजिटल",
-            "प्रनालि",
-            "मार्फत",
-            "जग्गाको",
-            "नापनक्सा",
-            "तथा",
-            "जग्गा",
-            "प्रसासन",
-            "सम्बन्धि",
-            "सेबा",
-            "प्रबाह",
-            "निर्देसिका",
-            "2078"
-          ],
-          "romanAliases": [
-            "dijital",
-            "pranali",
-            "marphat",
-            "jaggako",
-            "napanaksa",
-            "tatha",
-            "jagga",
-            "prasasan",
-            "sambandhi",
-            "seba",
-            "prabah",
-            "nirdesika",
-            "2078"
-          ],
-          "totalRows": 29
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.५. संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "filename": "१२.१०.५. संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "cleanTitle": "डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "folderNum": 12,
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "years": [
-            "2072"
-          ],
-          "foldedTitle": "डिजिटल कित्तानापि कार्य संचालन बिधि 2072",
-          "foldedAliases": [
-            "डिजिटल कित्तानापि कार्य संचालन बिधि 2072",
-            "डिजिटल कित्तानापि कार्य संचालन बिधि २०७२",
-            "डिजिटल",
-            "कित्तानापि",
-            "कार्य",
-            "संचालन",
-            "बिधि",
-            "2072"
-          ],
-          "romanAliases": [
-            "dijital",
-            "kittanapi",
-            "kary",
-            "snchalan",
-            "bidhi",
-            "2072"
-          ],
-          "totalRows": 30
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.६. संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "filename": "१२.१०.६. संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "cleanTitle": "मानवरहित हवाई उपकरण मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "folderNum": 12,
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "years": [
-            "2079"
-          ],
-          "foldedTitle": "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि 2079",
-          "foldedAliases": [
-            "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि 2079",
-            "मानबरहित हबाई उपकरन मार्फत डिजिटल कित्तानापि कार्य संचालन बिधि २०७९",
-            "मानबरहित",
-            "हबाई",
-            "उपकरन",
-            "मार्फत",
-            "डिजिटल",
-            "कित्तानापि",
-            "कार्य",
-            "संचालन",
-            "बिधि",
-            "2079"
-          ],
-          "romanAliases": [
-            "manabarahit",
-            "habai",
-            "upakaran",
-            "marphat",
-            "dijital",
-            "kittanapi",
-            "kary",
-            "snchalan",
-            "bidhi",
-            "2079"
-          ],
-          "totalRows": 22
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.७. संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "filename": "१२.१०.७. संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "cleanTitle": "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "folderNum": 12,
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "years": [],
-          "foldedTitle": "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको 19 बुंदे परिपत्र",
-          "foldedAliases": [
-            "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको 19 बुंदे परिपत्र",
-            "हालसाबिक सम्बन्धि तत्कालिन भुमिसुधार तथा ब्यबस्था मन्त्रालयको १९ बुंदे परिपत्र",
-            "हालसाबिक",
-            "सम्बन्धि",
-            "तत्कालिन",
-            "भुमिसुधार",
-            "तथा",
-            "ब्यबस्था",
-            "मन्त्रालयको",
-            "19",
-            "बुंदे",
-            "परिपत्र"
-          ],
-          "romanAliases": [
-            "halasabik",
-            "sambandhi",
-            "tatkalin",
-            "bhumisudhar",
-            "tatha",
-            "byabastha",
-            "mantralayako",
-            "19",
-            "bunde",
-            "paripatr"
-          ],
-          "totalRows": 19
         }
       ]
     }

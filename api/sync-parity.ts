@@ -869,7 +869,7 @@ export default async function handler(req: any, res: any) {
 
   // GitHub remote manifest check (uses resolveGitHubToken() if configured; read-only)
   const ghRepo = stripQuotes(
-    process.env.GITHUB_REPO || process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/Dafa'
+    process.env.GITHUB_REPO || process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/dafa'
   );
   const ghBranch = stripQuotes(
     process.env.GITHUB_BRANCH || process.env.GITHUB_PDF_BRANCH || 'main'

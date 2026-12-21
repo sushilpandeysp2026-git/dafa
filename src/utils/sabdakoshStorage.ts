@@ -4,7 +4,7 @@ export const BRIHAT_SABDAKOSH_CATEGORY = 'नेपाली बृहत् श
 export const BRIHAT_SABDAKOSH_REFERENCE = 'नेपाली बृहत् शब्दकोश (दसौँ संस्करण २०७५)';
 export const BRIHAT_SABDAKOSH_PDF_NAME = 'नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf';
 export const BRIHAT_SABDAKOSH_PDF_PATH =
-  'pdfs/१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf';
+  'pdfs/१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf';
 
 export function hydrateSabdakoshEntry(entry: SabdakoshEntry): SabdakoshEntry {
   if (!entry || !String(entry.id || '').startsWith('bhs_')) return entry;

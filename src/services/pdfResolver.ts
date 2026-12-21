@@ -125,18 +125,39 @@ function buildPathVariants(pdfPath: string): string[] {
     variants.add(p.replace(/^(pdfs\/१२\.[^/]+\/१२\.५\.)\s+/, '$1  '));
     variants.add(p.replace(/\s+\.pdf$/i, '.pdf'));
     variants.add(p.replace(/\.pdf$/i, ' .pdf'));
-    variants.add(
-      p.replace(
-        /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-        'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
-      )
-    );
-    variants.add(
-      p.replace(
-        /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी ऐन\//,
-        'pdfs/१. संबिधान र मुलुकी संहिता/'
-      )
-    );
+    const folder1LegacyRx = /^pdfs\/१\.\s*(?:संबिधान र मुलुकी संहिता|नेपालको संबिधान र मुलुकी ऐन)\//;
+    const folder1CurrentRx = /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी संहिता\//;
+    if (folder1LegacyRx.test(p)) {
+      variants.add(p.replace(folder1LegacyRx, 'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'));
+    }
+    if (folder1CurrentRx.test(p)) {
+      variants.add(p.replace(folder1CurrentRx, 'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'));
+      variants.add(p.replace(folder1CurrentRx, 'pdfs/१. संबिधान र मुलुकी संहिता/'));
+    }
+    if (p.includes('१.१. नेपालको संबिधान (२०७२-०६-०३).pdf')) {
+      variants.add(
+        p.replace(
+          '१.१. नेपालको संबिधान (२०७२-०६-०३).pdf',
+          '१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf'
+        )
+      );
+    }
+    if (p.includes('१.२. मुलुकी देबानी संहिता २०७४.pdf')) {
+      variants.add(
+        p.replace(
+          '१.२. मुलुकी देबानी संहिता २०७४.pdf',
+          '१.२. मुलुकी देवानी संहिता २०७४, २०७५-०५-०१.pdf'
+        )
+      );
+    }
+    if (p.includes('१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४ अनुसूची-१.pdf')) {
+      variants.add(
+        p.replace(
+          '१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४ अनुसूची-१.pdf',
+          '१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf'
+        )
+      );
+    }
   };
 
   for (const base of Array.from(variants)) {
@@ -160,6 +181,21 @@ function buildPathVariants(pdfPath: string): string[] {
     );
     variants.add(
       'pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf'
+    );
+  }
+  if (clean.includes('१०.२. भूमि शब्दकोश') || clean.includes('१०.३. भूमि शब्दकोश')) {
+    variants.add(
+      'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
+    );
+  }
+  if (clean.includes('१०.३. नेपाली बृहत् शब्दकोश') || clean.includes('१०.४. नेपाली बृहत् शब्दकोश')) {
+    variants.add(
+      'pdfs/१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf'
+    );
+  }
+  if (clean.includes('अख्तियार दुरूपयोग अनुसन्धान आयोग') && clean.includes('नियमावली २०५९')) {
+    variants.add(
+      'pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf'
     );
   }
 
@@ -226,15 +262,15 @@ function buildRemoteUrls(pdfPath: string): string[] {
     // ignore malformed config
   }
 
-  const repo = (savedRepo || process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/Dafa').trim();
+  const repo = (savedRepo || process.env.GITHUB_PDF_REPO || 'sushilpandeysp2026-git/dafa').trim();
   const branch = (savedBranch || process.env.GITHUB_PDF_BRANCH || 'main').trim();
 
   const candidatePaths: string[] = [];
   for (const v of rawVariants) {
     candidatePaths.push(v);
     const legacyAlias = v.replace(
-      /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-      'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
+      /^pdfs\/१\.\s*(?:संबिधान र मुलुकी संहिता|नेपालको संबिधान र मुलुकी ऐन)\//,
+      'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'
     );
     if (legacyAlias !== v) {
       candidatePaths.push(legacyAlias);

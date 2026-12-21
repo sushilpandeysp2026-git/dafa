@@ -31,8 +31,8 @@ function normalizeRelPdfPath(raw: string): string {
     .replace(/^public\/pdfs\//, 'pdfs/')
     .replace(/^public\//, '')
     .replace(
-      /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-      'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
+      /^pdfs\/१\.\s*(?:संबिधान र मुलुकी संहिता|नेपालको संबिधान र मुलुकी ऐन)\//,
+      'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'
     )
     .replace(/\s+/g, ' ')
     .trim();
@@ -71,8 +71,8 @@ function inferDocSummaryFromDiskPath(absFilePath: string): DocumentSummary | nul
 
   const rawFolderName = segments[0];
   const canonicalFolderName =
-    rawFolderName === '१. संबिधान र मुलुकी संहिता'
-      ? '१. नेपालको संबिधान र मुलुकी ऐन'
+    rawFolderName === '१. संबिधान र मुलुकी संहिता' || rawFolderName === '१. नेपालको संबिधान र मुलुकी ऐन'
+      ? '१. नेपालको संबिधान र मुलुकी संहिता'
       : rawFolderName;
   const folderIdMatch = canonicalFolderName.match(/^([०-९0-9]+\.)/);
   const folderId = folderIdMatch ? folderIdMatch[1] : '';

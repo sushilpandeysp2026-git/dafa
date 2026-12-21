@@ -1848,7 +1848,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                                 documents?.find(d =>
                                   d.filename.includes('भूमि शब्दकोश') || d.path.includes('भूमि शब्दकोश')
                                 ) || {
-                                  path: 'pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf',
+                                  path: 'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf',
                                 };
                               const targetPdfPath = entry.pdfPath || fallbackDoc.path;
                               onOpenPdf(targetPdfPath, String(entry.page), entry.word);

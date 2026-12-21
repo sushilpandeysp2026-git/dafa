@@ -472,7 +472,7 @@ export async function getActiveGitHubRepoConfig(): Promise<{ repo: string; branc
   const envRepo = (process.env.GITHUB_PDF_REPO || '').trim();
   const envBranch = (process.env.GITHUB_PDF_BRANCH || '').trim();
   return {
-    repo: savedRepo || envRepo || 'sushilpandeysp2026-git/Dafa',
+    repo: savedRepo || envRepo || 'sushilpandeysp2026-git/dafa',
     branch: savedBranch || envBranch || 'main',
   };
 }
@@ -491,7 +491,7 @@ export async function saveActiveGitHubRepoConfig(params: {
     .replace(/\.git$/i, '')
     .replace(/^\/+|\/+$/g, '');
   if (!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(cleanRepo)) {
-    throw new Error('कृपया मान्य GitHub रिपो नाम (जस्तै: sushilpandeysp2026-git/Dafa) लेख्नुहोस्।');
+    throw new Error('कृपया मान्य GitHub रिपो नाम (जस्तै: sushilpandeysp2026-git/dafa) लेख्नुहोस्।');
   }
   const cleanBranch = String(params.branch || 'main').trim() || 'main';
   const prev = await getActiveGitHubRepoConfig();
@@ -1220,8 +1220,8 @@ function normalizeGitHubRelPath(rawPathInput: string): string {
     .replace(/^public\/pdfs\//, 'pdfs/')
     .replace(/^public\//, '')
     .replace(
-      /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-      'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
+      /^pdfs\/१\.\s*(?:संबिधान र मुलुकी संहिता|नेपालको संबिधान र मुलुकी ऐन)\//,
+      'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'
     )
     .replace(/\s+\.pdf$/i, '.pdf')
     .replace(/\s+/g, ' ')
@@ -1251,8 +1251,8 @@ function inferFolderInfoFromGitHubPath(relPath: string): {
   const filename = parts[parts.length - 1] || 'document.pdf';
   const rawFolder = parts.length >= 2 && parts[0] === 'pdfs' ? parts[1] : '';
   const folderName =
-    rawFolder === '१. संबिधान र मुलुकी संहिता'
-      ? '१. नेपालको संबिधान र मुलुकी ऐन'
+    rawFolder === '१. संबिधान र मुलुकी संहिता' || rawFolder === '१. नेपालको संबिधान र मुलुकी ऐन'
+      ? '१. नेपालको संबिधान र मुलुकी संहिता'
       : rawFolder;
   const subfolderName =
     parts.length >= 4 && parts[0] === 'pdfs' ? parts.slice(2, -1).join('/') : '';

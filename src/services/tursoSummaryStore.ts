@@ -2713,7 +2713,7 @@ export async function extractSabdakoshPdfPagesViaServer(params: {
 
   const defaultPdfPath =
     params.pdfPath ||
-    'pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf';
+    'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf';
   const startPage = Math.max(1, Number(params.startPage) || 14);
   const endPage = Math.max(startPage, Number(params.endPage) || startPage + 9);
   const maxPages = Math.min(40, Math.max(1, Number(params.maxPages) || 15));

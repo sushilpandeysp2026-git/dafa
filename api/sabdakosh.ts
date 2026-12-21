@@ -152,7 +152,7 @@ export default async function handler(req: any, res: any) {
       if (action === 'extract-pages') {
         const pdfPath = String(
           body.pdfPath ||
-            'pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
+            'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
         );
         const startPage = parseInt(body.startPage, 10) || 14;
         const endPage = parseInt(body.endPage, 10) || startPage + 9;

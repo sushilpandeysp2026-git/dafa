@@ -2,7 +2,7 @@ import type { LegalRow } from '../types.js';
 import { findSangaloByPdfPathOrName } from '../data/sangaloCatalog.js';
 
 /**
- * Normalizes a relative PDF path for GitHub Raw/Blob URLs inside `sushilpandeysp2026-git/Dafa`.
+ * Normalizes a relative PDF path for GitHub Raw/Blob URLs inside `sushilpandeysp2026-git/dafa`.
  * Encodes each path segment individually while preserving `/` separators.
  */
 export function toGitHubPath(pdfPath: string): string {
@@ -17,11 +17,11 @@ export function toGitHubPath(pdfPath: string): string {
 }
 
 export function toGitHubRawUrl(pdfPath: string): string {
-  return `https://raw.githubusercontent.com/sushilpandeysp2026-git/Dafa/main/${toGitHubPath(pdfPath)}`;
+  return `https://raw.githubusercontent.com/sushilpandeysp2026-git/dafa/main/${toGitHubPath(pdfPath)}`;
 }
 
 export function toGitHubBlobUrl(pdfPath: string): string {
-  return `https://github.com/sushilpandeysp2026-git/Dafa/blob/main/${toGitHubPath(pdfPath)}`;
+  return `https://github.com/sushilpandeysp2026-git/dafa/blob/main/${toGitHubPath(pdfPath)}`;
 }
 
 /**
@@ -61,26 +61,58 @@ export function expandPdfPathAliases(pdfPath: string): string[] {
       'pdfs/४. नियमावली/भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु २०२१, २०८३-०२-११.pdf.pdf'
     );
   }
+  if (clean.includes('१०.२. भूमि शब्दकोश') || clean.includes('१०.३. भूमि शब्दकोश')) {
+    rawSet.add(
+      'pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf'
+    );
+  }
+  if (clean.includes('१०.३. नेपाली बृहत् शब्दकोश') || clean.includes('१०.४. नेपाली बृहत् शब्दकोश')) {
+    rawSet.add(
+      'pdfs/१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf'
+    );
+  }
+  if (clean.includes('अख्तियार दुरूपयोग अनुसन्धान आयोग') && clean.includes('नियमावली २०५९')) {
+    rawSet.add(
+      'pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf'
+    );
+  }
 
   for (const p of Array.from(rawSet)) {
-    if (/^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी ऐन\//.test(p)) {
-      rawSet.add(
-        p.replace(
-          /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी ऐन\//,
-          'pdfs/१. संबिधान र मुलुकी संहिता/'
-        )
-      );
-    } else if (/^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//.test(p)) {
-      rawSet.add(
-        p.replace(
-          /^pdfs\/१\.\s*संबिधान र मुलुकी संहिता\//,
-          'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'
-        )
-      );
+    const folder1LegacyRx = /^pdfs\/१\.\s*(?:नेपालको संबिधान र मुलुकी ऐन|संबिधान र मुलुकी संहिता)\//;
+    const folder1CurrentRx = /^pdfs\/१\.\s*नेपालको संबिधान र मुलुकी संहिता\//;
+    if (folder1LegacyRx.test(p)) {
+      rawSet.add(p.replace(folder1LegacyRx, 'pdfs/१. नेपालको संबिधान र मुलुकी संहिता/'));
+    } else if (folder1CurrentRx.test(p)) {
+      rawSet.add(p.replace(folder1CurrentRx, 'pdfs/१. नेपालको संबिधान र मुलुकी ऐन/'));
+      rawSet.add(p.replace(folder1CurrentRx, 'pdfs/१. संबिधान र मुलुकी संहिता/'));
     }
   }
 
   for (const p of Array.from(rawSet)) {
+    if (p.includes('१.१. नेपालको संबिधान (२०७२-०६-०३).pdf')) {
+      rawSet.add(
+        p.replace(
+          '१.१. नेपालको संबिधान (२०७२-०६-०३).pdf',
+          '१.१. नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf'
+        )
+      );
+    }
+    if (p.includes('१.२. मुलुकी देबानी संहिता २०७४.pdf')) {
+      rawSet.add(
+        p.replace(
+          '१.२. मुलुकी देबानी संहिता २०७४.pdf',
+          '१.२. मुलुकी देवानी संहिता २०७४, २०७५-०५-०१.pdf'
+        )
+      );
+    }
+    if (p.includes('१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४ अनुसूची-१.pdf')) {
+      rawSet.add(
+        p.replace(
+          '१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४ अनुसूची-१.pdf',
+          '१.४.१. मुलुकी फौजदारी कार्यविधि संहिता २०७४,को अनसुूची-१.pdf'
+        )
+      );
+    }
     if (p.includes('अनसुूची-१')) rawSet.add(p.replace(/अनसुूची-१\.pdf$/, 'अनुसूची-१.pdf'));
     if (p.includes('अनुसूची-१')) rawSet.add(p.replace(/अनुसूची-१\.pdf$/, 'अनसुूची-१.pdf'));
     if (/^pdfs\/१२\.[^/]+\/१२\.५\.\s/.test(p)) {
@@ -120,11 +152,17 @@ export function getPdfCandidateUrls(pdfPath: string): string[] {
   const aliases = expandPdfPathAliases(rel);
   const sortedAliases = [...aliases].sort((a, b) => {
     const aDiskLikely =
-      a.includes('१. संबिधान र मुलुकी संहिता/') ||
+      a.includes('१. नेपालको संबिधान र मुलुकी संहिता/') ||
+      a.includes('८. आयोग/') ||
+      a.includes('१०.३. भूमि शब्दकोश') ||
+      a.includes('१०.४. नेपाली बृहत् शब्दकोश') ||
       a.includes('११.१. भुमि आयोग हाल/') ||
       a.includes('५.२. जग्गा नापजाँच');
     const bDiskLikely =
-      b.includes('१. संबिधान र मुलुकी संहिता/') ||
+      b.includes('१. नेपालको संबिधान र मुलुकी संहिता/') ||
+      b.includes('८. आयोग/') ||
+      b.includes('१०.३. भूमि शब्दकोश') ||
+      b.includes('१०.४. नेपाली बृहत् शब्दकोश') ||
       b.includes('११.१. भुमि आयोग हाल/') ||
       b.includes('५.२. जग्गा नापजाँच');
     if (aDiskLikely !== bDiskLikely) return aDiskLikely ? -1 : 1;
