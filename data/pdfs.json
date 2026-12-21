@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:18:44.322Z",
+  "updatedAt": "2026-12-21T15:22:25.793Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2862,11 +2862,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "जग्गा प्राप्ति ऐन २०३४, २०३४-०५-२२.pdf",
-      "size": 765151,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 40,
+      "totalSections": 45,
       "totalSchedules": 0,
-      "totalRows": 40,
+      "totalRows": 45,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2877,7 +2877,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:22:12.780Z",
       "repoSynced": true
     },
     {
