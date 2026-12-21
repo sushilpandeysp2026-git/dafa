@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:53:01.006Z",
+  "updatedAt": "2026-12-21T15:57:49.110Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3037,11 +3037,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "नेपाल कानून व्याख्या सम्बन्धी ऐन २०१०, २०११-१०-२५.pdf",
-      "size": 826222,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 30,
+      "totalSections": 31,
       "totalSchedules": 0,
-      "totalRows": 30,
+      "totalRows": 31,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3052,7 +3052,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:57:33.942Z",
       "repoSynced": true
     },
     {
