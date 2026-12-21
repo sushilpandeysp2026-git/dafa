@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T14:23:46.242Z",
+  "updatedAt": "2026-12-21T14:52:09.033Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2562,11 +2562,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन २०७६, २०७६-०६-२३.pdf",
-      "size": 1159396,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 47,
+      "totalSections": 68,
       "totalSchedules": 0,
-      "totalRows": 47,
+      "totalRows": 68,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2577,7 +2577,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T14:51:54.994Z",
       "repoSynced": true
     },
     {
