@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T15:04:25.770Z",
+  "updatedAt": "2026-12-21T15:08:12.002Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -2712,11 +2712,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "कारागार ऐन २०७९, २०७९-०६-०९.pdf",
-      "size": 932961,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 56,
+      "totalSections": 59,
       "totalSchedules": 0,
-      "totalRows": 56,
+      "totalRows": 59,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -2727,7 +2727,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T15:07:57.682Z",
       "repoSynced": true
     },
     {
