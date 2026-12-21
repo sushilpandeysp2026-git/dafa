@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T17:22:55.974Z",
+  "updatedAt": "2026-12-21T17:34:10.147Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -4237,7 +4237,7 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "होटेल व्यवस्था तथा मदिराको बिक्री वितरण (नियन्त्रण) ऐन २०२३,२०२३-०६-०९.pdf",
-      "size": 472622,
+      "size": 0,
       "category": "२. ऐन",
       "totalSections": 13,
       "totalSchedules": 0,
@@ -4252,7 +4252,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T17:14:37.333Z",
+      "updatedAt": "2026-12-21T17:34:02.081Z",
       "repoSynced": true
     },
     {
