@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T16:59:04.169Z",
+  "updatedAt": "2026-12-21T17:07:11.165Z",
   "source": "Turso LibSQL + Nepal Legal Portal",
   "repo": "sushilpandeysp2026-git/dafa",
   "branch": "main",
@@ -3337,11 +3337,11 @@
       "subfolderId": "",
       "subfolderName": "",
       "filename": "प्रमाण (पहिलो संशोधन २०३४) ऐन २०३१, २०३४-०५-२७.pdf",
-      "size": 1139082,
+      "size": 0,
       "category": "२. ऐन",
-      "totalSections": 58,
+      "totalSections": 63,
       "totalSchedules": 0,
-      "totalRows": 58,
+      "totalRows": 63,
       "description": "",
       "amendmentLabel": "",
       "issueDateBs": "",
@@ -3352,7 +3352,7 @@
       "githubSha": "",
       "updatedByUid": "BRNYdtYBO0XlpyUel7ntQToVxun1",
       "createdAt": "2026-12-21T11:38:36.998Z",
-      "updatedAt": "2026-12-21T11:38:36.998Z",
+      "updatedAt": "2026-12-21T17:06:55.057Z",
       "repoSynced": true
     },
     {
