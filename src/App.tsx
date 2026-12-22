@@ -19,6 +19,7 @@ import {
 } from './components/FloatingAiAssistantWidget';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import { Analytics } from '@vercel/analytics/react';
 
 const JillaSamitiPurjaPrakriyaView = lazyWithRetry(() =>
   import('./components/JillaSamitiPurjaPrakriyaView').then(m => ({
@@ -3572,6 +3573,9 @@ export default function App() {
         onExecuteVoiceAction={handleExecuteVoiceAction}
         getActiveContext={getVoiceActiveContext}
       />
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
 
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 py-5 mt-8 text-xs text-slate-500">
