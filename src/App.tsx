@@ -1244,8 +1244,11 @@ export default function App() {
             if (autoOpenAdmin) {
               switchTab('admin-folder');
             }
-            void checkOfficialSourcesNow(user, true);
-            void scanGithubNow(user, true);
+            window.setTimeout(() => {
+              if (!active) return;
+              void checkOfficialSourcesNow(user, true);
+              void scanGithubNow(user, true);
+            }, 2500);
           }
           void refreshSubmissionsAndApproved(user, authorized);
         }
@@ -1345,26 +1348,28 @@ export default function App() {
     };
   }, [refreshMasterStore]);
 
-  // Turso server queue polling for Admin new PDF alerts (zero Firestore Listen streams)
+  // Calm server queue polling for Admin new PDF alerts (visible tabs only, zero Firestore Listen streams)
   useEffect(() => {
     if (!isAdminOrOwner || !currentUser) return;
 
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void refreshSubmissionsAndApproved(currentUser, true);
-    }, 25000);
+    }, 120000);
 
     return () => {
       clearInterval(timer);
     };
   }, [isAdminOrOwner, currentUser, refreshSubmissionsAndApproved]);
 
-  // Periodic auto-monitor for official Nepal legal sources & GitHub repo diffs (every 3 minutes while Admin is active)
+  // Periodic auto-monitor for official Nepal legal sources & GitHub repo diffs (visible tabs only, every 5 minutes)
   useEffect(() => {
     if (!isAdminOrOwner || !currentUser || !autoMonitorOfficial) return;
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void checkOfficialSourcesNow(currentUser, true);
       void scanGithubNow(currentUser, true);
-    }, 180000);
+    }, 300000);
     return () => clearInterval(timer);
   }, [isAdminOrOwner, currentUser, autoMonitorOfficial, checkOfficialSourcesNow, scanGithubNow]);
 

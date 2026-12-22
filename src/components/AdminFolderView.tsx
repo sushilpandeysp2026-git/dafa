@@ -227,7 +227,9 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
   cachedDafaMap,
   cachedPdfSummaries = [],
 }) => {
-  const [internalSubWindow, setInternalSubWindow] = useState<AdminSubWindow>('new-version');
+  const [internalSubWindow, setInternalSubWindow] = useState<AdminSubWindow>('master-store');
+  const [masterSection, setMasterSection] = useState<'overview' | 'sabdakosh' | 'admins-backup'>('overview');
+  const [repoDocSearch, setRepoDocSearch] = useState<string>('');
   const subWindow = activeSubWindow || internalSubWindow;
   const setSubWindow = (next: AdminSubWindow) => {
     setInternalSubWindow(next);
@@ -676,6 +678,26 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
     () => filterUnsyncedGithubDiffs(githubDiffs, repoManagedDocs, documents),
     [githubDiffs, repoManagedDocs, documents]
   );
+
+  const filteredRepoManagedDocs = useMemo(() => {
+    const q = repoDocSearch.trim().toLowerCase();
+    if (!q) return repoManagedDocs;
+    return repoManagedDocs.filter(
+      doc =>
+        doc.filename.toLowerCase().includes(q) ||
+        (doc.folderName || '').toLowerCase().includes(q) ||
+        (doc.subfolderName || '').toLowerCase().includes(q)
+    );
+  }, [repoManagedDocs, repoDocSearch]);
+
+  const firstOcrNeededDoc = useMemo(() => {
+    return (
+      documents.find(d => {
+        const st = summaryCoverage.docStatusByPath.get(d.path);
+        return st?.updafaScanStatus === 'ocr-needed' || st?.updafaScanStatus === 'partial-ai';
+      }) || documents[0]
+    );
+  }, [documents, summaryCoverage.docStatusByPath]);
 
   // Editable review overrides per submissionId before approving
   const [editDrafts, setEditDrafts] = useState<
@@ -1173,27 +1195,52 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
 
   return (
     <FontSizeScope windowId="admin-folder" className="space-y-4">
-      {/* Unique Admin Folder Header */}
+      {/* Unique Admin Folder Header with Live Smart Status Strip */}
       <div className="rounded-xl border border-amber-300 border-t-4 border-t-amber-600 bg-gradient-to-br from-slate-900 via-slate-900 to-amber-950 text-white p-5 sm:p-6 shadow-sm space-y-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Owner / Admin विशेष फोल्डर विन्डो</span>
+              <span>Owner / Admin विशेष नियन्त्रण केन्द्र</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">
               एडमिन व्यवस्थापन तथा स्वीकृति केन्द्र
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 max-w-3xl">
-              यही छुट्टै एडमिन फोल्डर विन्डोभित्र मास्टर स्टोर, नयाँ संस्करण (संशोधन), र नयाँ थप PDF स्वीकृति तथा रिपो सेभ नियन्त्रण उपलब्ध छ।
+              पोर्टल सामान्यतया छिटो GitHub / CDN शार्डबाट चल्छ; Turso र Firestore सिंक केवल नयाँ PDF थप्दा, हटाउँदा वा म्यानुअल रिफ्रेस गर्दा मात्र प्रयोग हुन्छ।
             </p>
           </div>
           <FontSizeControls variant="dark" />
         </div>
-      </div>
 
-      {/* On-demand 3-Way Data Parity Check (Local/CDN Shards vs Turso vs GitHub vs Firestore) */}
-      <AdminSyncParityCard />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 text-xs">
+          <div className="rounded-lg bg-white/10 border border-white/15 px-3 py-2">
+            <div className="text-[10px] text-amber-200 font-semibold">पूर्ण सारांश PDF</div>
+            <div className="text-base font-extrabold text-white tabular-nums">
+              {toDevaDigits(summaryCoverage.totalCompleteDocs)} / {toDevaDigits(summaryCoverage.totalDocs)}
+            </div>
+          </div>
+          <div className="rounded-lg bg-white/10 border border-white/15 px-3 py-2">
+            <div className="text-[10px] text-emerald-200 font-semibold">पूर्ण हरियो फोल्डर</div>
+            <div className="text-base font-extrabold text-emerald-300 tabular-nums">
+              {toDevaDigits(summaryCoverage.totalCompleteFolders)} / {toDevaDigits(summaryCoverage.totalFolders)}
+            </div>
+          </div>
+          <div className="rounded-lg bg-white/10 border border-white/15 px-3 py-2">
+            <div className="text-[10px] text-sky-200 font-semibold">बाँकी समीक्षा / अपडेट</div>
+            <div className="text-base font-extrabold text-white tabular-nums">
+              {toDevaDigits(pendingNewVersions.length + pendingNewPdfs.length + visibleGithubDiffs.length)}
+            </div>
+          </div>
+          <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/30 px-3 py-2">
+            <div className="text-[10px] text-emerald-200 font-semibold">सक्रिय डेटा मोड</div>
+            <div className="text-xs font-bold text-emerald-300 mt-1 flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>GitHub Static (छिटो)</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div className="rounded-xl border border-amber-300/60 bg-slate-900 text-white p-3 shadow-sm">
 
@@ -1362,6 +1409,51 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
             </button>
           </div>
 
+          {/* Smart Inner Section Tabs inside Master Store */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-amber-200/80 pb-3">
+            <button
+              type="button"
+              onClick={() => setMasterSection('overview')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                masterSection === 'overview'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>सिंहावलोकन र सिंक</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMasterSection('sabdakosh')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                masterSection === 'sabdakosh'
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Book className="w-3.5 h-3.5" />
+              <span>शब्दकोश ({toDevaDigits(sabdakoshEntries.length)})</span>
+            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setMasterSection('admins-backup')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  masterSection === 'admins-backup'
+                    ? 'bg-indigo-700 text-white'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Owner, एडमिन र ब्याकअप</span>
+              </button>
+            )}
+          </div>
+
+          {masterSection === 'overview' && (
+            <div className="space-y-4">
+              <AdminSyncParityCard />
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
             {(() => {
               const allPdfsComplete =
@@ -1531,21 +1623,18 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                     </span>
                   </button>
                 )}
-                {summaryCoverage.ocrNeededDocsCount > 0 && (
+                {summaryCoverage.ocrNeededDocsCount > 0 && firstOcrNeededDoc && (
                   <button
                     type="button"
                     onClick={() => {
-                      const firstDoc = documents[0];
-                      if (firstDoc) {
-                        onOpenExternalAiModal({
-                          pdfName: firstDoc.filename,
-                          pdfPath: firstDoc.path,
-                          folderId: firstDoc.folderId,
-                          folderName: firstDoc.folderName,
-                          subfolderName: firstDoc.subfolderName,
-                          sourceLabel: 'स्क्यान गरिएका छवि PDF',
-                        });
-                      }
+                      onOpenExternalAiModal({
+                        pdfName: firstOcrNeededDoc.filename,
+                        pdfPath: firstOcrNeededDoc.path,
+                        folderId: firstOcrNeededDoc.folderId,
+                        folderName: firstOcrNeededDoc.folderName,
+                        subfolderName: firstOcrNeededDoc.subfolderName,
+                        sourceLabel: 'स्क्यान गरिएका छवि PDF',
+                      });
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shrink-0"
                     title="स्क्यान गरिएका छवि PDF हरूका लागि बाह्य AI मोडल प्रम्प्ट खोली सारांश र उपदफा निकाल्नुहोस्"
@@ -1652,8 +1741,11 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
               </div>
             )}
           </div>
+          </div>
+          )}
 
           {/* Turso & External AI Sabdakosh Dictionary Management */}
+          {masterSection === 'sabdakosh' && (
           <div className="rounded-xl border border-amber-300/80 bg-white p-4 space-y-4 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-amber-100">
               <div className="space-y-0.5">
@@ -1759,7 +1851,6 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                           d.path !==
                             '१०. कानुनी संगालो/१०.४. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf'
                       )
-                      .slice(0, 30)
                       .map(d => (
                         <option key={d.path} value={d.path}>
                           {d.folderId} {d.filename}
@@ -2031,9 +2122,10 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
               </div>
             </div>
           </div>
+          )}
 
           {/* Owner-Only: Single Owner + Admin Accounts Management (Turso + GitHub data/admins.json) */}
-          {isOwner && (
+          {isOwner && masterSection === 'admins-backup' && (
             <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -2145,7 +2237,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
           )}
 
           {/* Owner-Only: Legacy Firestore Migration Tool (Download JSON + Direct Migrate to Turso & GitHub) */}
-          {isOwner && (
+          {isOwner && masterSection === 'admins-backup' && (
             <div className="rounded-xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/40 via-white to-emerald-50/30 p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -2189,8 +2281,8 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   <Database className={`w-3.5 h-3.5 ${migratingLegacy ? 'animate-pulse' : ''}`} />
                   <span>
                     {migratingLegacy
-                      ? legacyProgress || 'Turso + GitHub मा सिंक हुँदैछ...'
-                      : 'Sync All Old Data to Turso & GitHub'}
+                      ? legacyProgress || 'Turso र GitHub मा सिंक हुँदैछ...'
+                      : 'पुरानो सबै डेटा Turso र GitHub मा सिंक गर्नुहोस्'}
                   </span>
                 </button>
 
@@ -2213,7 +2305,7 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
                   title="Turso + Firestore बाट आजको पूर्ण ब्याकअप GitHub backups/daily-backup.json मा तुरुन्त सेभ गर्नुहोस्"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${runningDailyBackup ? 'animate-spin' : ''}`} />
-                  <span>{runningDailyBackup ? 'ब्याकअप हुँदैछ...' : 'Daily Backup अबै चलाउनुहोस्'}</span>
+                  <span>{runningDailyBackup ? 'ब्याकअप हुँदैछ...' : 'दैनिक ब्याकअप अहिले चलाउनुहोस्'}</span>
                 </button>
               </div>
 
@@ -2749,18 +2841,27 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
 
           {/* Repo Added/Changed PDFs Manager: Modify / Remove / External AI 10-Col Update */}
           <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3 shadow-2xs">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
               <div>
                 <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
                   <FolderOpen className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
-                    रिपोमा थपिएका / परिमार्जित PDF व्यवस्थापन ({toDevaDigits(repoManagedDocs.length)})
+                    रिपोमा थपिएका / परिमार्जित PDF व्यवस्थापन ({toDevaDigits(filteredRepoManagedDocs.length)}/{toDevaDigits(repoManagedDocs.length)})
                   </span>
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   आधिकारिक पोर्टल, GitHub वा प्रयोगकर्ता अपलोडबाट रिपोमा सेभ भएका नयाँ PDF को नाम/फोल्डर परिमार्जन गर्न, बाह्य AI बाट १०-स्तम्भ डेटा सेभ गर्न वा हटाउन सक्नुहुन्छ।
                 </p>
               </div>
+              {repoManagedDocs.length > 5 && (
+                <input
+                  type="text"
+                  value={repoDocSearch}
+                  onChange={e => setRepoDocSearch(e.target.value)}
+                  placeholder="PDF नाम वा फोल्डर खोज्नुहोस्..."
+                  className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-amber-500 w-full sm:w-56 shrink-0"
+                />
+              )}
             </div>
 
             {editingRepoDoc && (
@@ -2886,13 +2987,15 @@ export const AdminFolderView: React.FC<AdminFolderViewProps> = ({
               </form>
             )}
 
-            {repoManagedDocs.length === 0 ? (
+            {filteredRepoManagedDocs.length === 0 ? (
               <p className="text-xs text-slate-500">
-                हालसम्म अतिरिक्त रूपमा रिपोमा थपिएको नयाँ PDF छैन। माथिबाट आधिकारिक पोर्टल वा GitHub बाट तान्न सक्नुहुन्छ।
+                {repoDocSearch.trim()
+                  ? 'खोजसँग मिल्ने कुनै PDF भेटिएन।'
+                  : 'हालसम्म अतिरिक्त रूपमा रिपोमा थपिएको नयाँ PDF छैन। माथिबाट आधिकारिक पोर्टल वा GitHub बाट तान्न सक्नुहुन्छ।'}
               </p>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {repoManagedDocs.map(doc => (
+              <div className="divide-y divide-slate-100 max-h-[28rem] overflow-y-auto pr-1">
+                {filteredRepoManagedDocs.map(doc => (
                   <div
                     key={doc.path}
                     className="py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs"

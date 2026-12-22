@@ -144,6 +144,7 @@ export function computeSummaryCoverage(
   const dafaByCanonicalRow = new Map<string, StoredDafaSummaryRecord>();
   const dafaByCanonicalSecOnly = new Map<string, StoredDafaSummaryRecord>();
   const dafaByCanonicalNormSec = new Map<string, StoredDafaSummaryRecord>();
+  const dafaByCanonicalAnuOnly = new Map<string, StoredDafaSummaryRecord>();
   for (const d of cachedDafaSummaries) {
     const prevById = dafaById.get(d.docId);
     if (
@@ -175,7 +176,8 @@ export function computeSummaryCoverage(
         dafaByCanonicalSecOnly.set(secOnlyKey, d);
       }
 
-      const normKey = `${cPdf}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${normalizeSectionLookupKey(d.anusuchiId)}`;
+      const anuNorm = normalizeSectionLookupKey(d.anusuchiId);
+      const normKey = `${cPdf}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${anuNorm}`;
       const prevNorm = dafaByCanonicalNormSec.get(normKey);
       if (
         !prevNorm ||
@@ -183,6 +185,18 @@ export function computeSummaryCoverage(
         (!hasCleanUpdafaSummary(prevNorm) && hasCleanUpdafaSummary(d))
       ) {
         dafaByCanonicalNormSec.set(normKey, d);
+      }
+
+      if (anuNorm) {
+        const anuOnlyKey = `${cPdf}||${anuNorm}`;
+        const prevAnu = dafaByCanonicalAnuOnly.get(anuOnlyKey);
+        if (
+          !prevAnu ||
+          (isDirtyOrIncompleteDafaRecord(prevAnu) && !isDirtyOrIncompleteDafaRecord(d)) ||
+          (!hasCleanUpdafaSummary(prevAnu) && hasCleanUpdafaSummary(d))
+        ) {
+          dafaByCanonicalAnuOnly.set(anuOnlyKey, d);
+        }
       }
     }
   }
@@ -293,14 +307,16 @@ export function computeSummaryCoverage(
     } else {
       for (const r of docRows) {
         const secKey = buildCanonicalSectionKey(r);
+        const rowAnuNorm = normalizeSectionLookupKey(r.anusuchi_id);
         const canonRec =
           dafaByCanonicalRow.get(`${cDocKey}||${secKey}`) ||
           dafaByCanonicalSecOnly.get(
             `${cDocKey}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}`
           ) ||
           dafaByCanonicalNormSec.get(
-            `${cDocKey}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${normalizeSectionLookupKey(r.anusuchi_id)}`
-          );
+            `${cDocKey}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${rowAnuNorm}`
+          ) ||
+          (rowAnuNorm ? dafaByCanonicalAnuOnly.get(`${cDocKey}||${rowAnuNorm}`) : undefined);
         const idRec = dafaById.get(buildDafaSummaryDocId(r));
         const idRecCleanDafa = Boolean(idRec && !isDirtyOrIncompleteDafaRecord(idRec));
         const idRecCleanUp = Boolean(idRec && hasCleanUpdafaSummary(idRec));

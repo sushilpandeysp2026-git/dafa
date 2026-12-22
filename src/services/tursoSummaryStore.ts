@@ -789,15 +789,21 @@ function hydrateAllShardsSilentlyInIdle(
   if (remaining.length === 0) return;
 
   idleHydrationActive = true;
-  const collected: StoredDafaSummaryRecord[] = [...initialDafas];
-  const BATCH_SIZE = 12;
+  // O(1) incremental Map merge avoids O(N^2) array re-merging and UI hangs on mobile
+  const collectedMap = new Map<string, StoredDafaSummaryRecord>();
+  for (const r of initialDafas) {
+    if (r && r.docId) collectedMap.set(r.docId, r);
+  }
+  const BATCH_SIZE = 6;
   let cursor = 0;
 
   const processNextBatch = () => {
     if (cursor >= remaining.length) {
       idleHydrationActive = false;
-      const mergedFinal = smartMergeDafaRecords([], collected);
-      const snapshotIso = manifest.updatedAt || computeMaxUpdatedIso(pdfSummaries, mergedFinal, pdfMetadata);
+      const mergedFinal = Array.from(collectedMap.values());
+      const snapshotIso =
+        manifest.updatedAt ||
+        computeMaxUpdatedIso(pdfSummaries, mergedFinal, pdfMetadata);
       const signature = `manifest:${manifest.contentHash}|d:${mergedFinal.length}|p:${pdfSummaries.length}`;
       try {
         window.dispatchEvent(
@@ -824,33 +830,25 @@ function hydrateAllShardsSilentlyInIdle(
     cursor += BATCH_SIZE;
     void Promise.all(batch.map(entry => fetchSingleSummaryShard(entry, manifest.contentHash)))
       .then(results => {
-        let addedAny = false;
         for (const items of results) {
-          if (items.length > 0) {
-            collected.push(...items);
-            addedAny = true;
-          }
-        }
-        if (addedAny && cursor < remaining.length) {
-          const progressive = smartMergeDafaRecords([], collected);
-          try {
-            window.dispatchEvent(
-              new CustomEvent('nepal_legal_shards_hydrated_v1', {
-                detail: { pdfSummaries, dafaSummaries: progressive, pdfMetadata },
-              })
+          for (const rec of items) {
+            if (!rec || !rec.docId) continue;
+            const prev = collectedMap.get(rec.docId);
+            collectedMap.set(
+              rec.docId,
+              prev ? smartMergeSingleDafaRecord(prev, rec) : rec
             );
-          } catch {
-            // ignore dispatch error
           }
         }
-        scheduleIdleTask(processNextBatch, 25);
+        // Single calm idle tick between batches keeps HTML rendering silky smooth
+        scheduleIdleTask(processNextBatch, 80);
       })
       .catch(() => {
-        scheduleIdleTask(processNextBatch, 150);
+        scheduleIdleTask(processNextBatch, 200);
       });
   };
 
-  scheduleIdleTask(processNextBatch, 25);
+  scheduleIdleTask(processNextBatch, 80);
 }
 
 async function probeStaticSnapshotSignature(): Promise<string | null> {
@@ -1363,17 +1361,7 @@ export async function getCachedPdfSummary(
   } catch {
     // ignore
   }
-  try {
-    const { ok, data } = await safeFetchJson(
-      `/api/get-summaries?type=pdf&docId=${encodeURIComponent(docId)}`
-    );
-    if (ok && data?.success && Array.isArray(data.pdfSummaries) && data.pdfSummaries[0]) {
-      return data.pdfSummaries[0] as StoredPdfSummaryRecord;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export async function getCachedDafaSummary(
@@ -1383,22 +1371,49 @@ export async function getCachedDafaSummary(
   try {
     const cachedIdb = await idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY);
     const localHit = cachedIdb?.records?.find(r => r.docId === dafaId);
-    if (localHit && hasValidUpdafaPayload(localHit)) return localHit;
-
-    // Fetch single item cleanly from Turso if missing locally or missing updafa
-    const { ok, data } = await safeFetchJson(
-      `/api/get-summaries?type=dafa&docId=${encodeURIComponent(dafaId)}`
-    );
-    if (ok && data?.success && Array.isArray(data.dafaSummaries) && data.dafaSummaries[0]) {
-      const serverRec = data.dafaSummaries[0] as StoredDafaSummaryRecord;
-      const merged = localHit ? smartMergeSingleDafaRecord(localHit, serverRec) : serverRec;
-      await upsertCachedCollectionRecords(IDB_DAFA_CACHE_KEY, [merged]).catch(() => null);
-      return merged;
-    }
     return localHit || null;
   } catch {
     return null;
   }
+}
+
+let staticManifestCheckInFlight = false;
+
+function scheduleStaticManifestRefreshIfChanged(
+  prevSignature: string | undefined,
+  cachedDafaCount: number
+): void {
+  if (staticManifestCheckInFlight || typeof window === 'undefined') return;
+  staticManifestCheckInFlight = true;
+  scheduleIdleTask(() => {
+    void fetchSummaryShardManifest(false)
+      .then(manifest => {
+        if (!manifest?.contentHash) return;
+        const expectedPrefix = `manifest:${manifest.contentHash}|`;
+        const hashChanged = !prevSignature || !prevSignature.startsWith(expectedPrefix);
+        const incompleteCache =
+          manifest.totalDafa > 0 &&
+          cachedDafaCount < Math.floor(manifest.totalDafa * 0.92);
+        if (hashChanged || incompleteCache) {
+          void fetchStaticRepoSummariesSnapshot().then(snap => {
+            if (!snap) return;
+            try {
+              window.dispatchEvent(
+                new CustomEvent('nepal_legal_shards_hydrated_v1', {
+                  detail: snap,
+                })
+              );
+            } catch {
+              // ignore
+            }
+          });
+        }
+      })
+      .catch(() => null)
+      .finally(() => {
+        staticManifestCheckInFlight = false;
+      });
+  }, 2000);
 }
 
 export async function listAllCachedPdfSummaries(options?: {
@@ -1410,17 +1425,9 @@ export async function listAllCachedPdfSummaries(options?: {
     idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
   ]);
   const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records) && cachedIdb.records.length > 0);
-  const isFresh = Boolean(
-    hasCached &&
-      cachedIdb &&
-      snapMeta?.snapshotSignature &&
-      Date.now() - cachedIdb.fetchedAt < PDF_CACHE_TTL_MS
-  );
 
+  // Normal page loads stay 100% on static GitHub/CDN shards + IndexedDB (zero automatic Turso/Firestore sync)
   if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
-    if (!isFresh || !snapMeta?.lastStaticCheckAt || Date.now() - snapMeta.lastStaticCheckAt >= DELTA_CHECK_MIN_INTERVAL_MS) {
-      scheduleBackgroundDeltaSync({ onPdfUpdate: options?.onBackgroundUpdate });
-    }
     return cachedIdb.records;
   }
 
@@ -1428,14 +1435,10 @@ export async function listAllCachedPdfSummaries(options?: {
     if (!options?.forceRefresh) {
       const staticSnap = await fetchStaticRepoSummariesSnapshot();
       if (staticSnap && staticSnap.pdfSummaries.length > 0) {
-        scheduleBackgroundDeltaSync({
-          watermarkIso: staticSnap.watermarkIso,
-          onPdfUpdate: options?.onBackgroundUpdate,
-        });
         return staticSnap.pdfSummaries;
       }
-      const core = await fetchCoreSummariesFromServer(false);
-      return core.pdfSummaries;
+      if (hasCached && cachedIdb?.records) return cachedIdb.records;
+      return [];
     }
     const bundle = await fetchSummariesBundleFromServer(true);
     return bundle.pdfSummaries;
@@ -1453,37 +1456,13 @@ export async function listAllCachedDafaSummaries(options?: {
     idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
   ]);
   const hasCached = Boolean(cachedIdb && Array.isArray(cachedIdb.records) && cachedIdb.records.length > 0);
-  const isFresh = Boolean(
-    hasCached &&
-      cachedIdb &&
-      snapMeta?.snapshotSignature &&
-      Date.now() - cachedIdb.fetchedAt < DAFA_CACHE_TTL_MS
-  );
 
+  // Normal page loads stay 100% on static GitHub/CDN shards + IndexedDB (zero automatic Turso/Firestore sync)
   if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
-    // Defer shard completeness check until after initial paint settles
-    if (typeof window !== 'undefined') {
-      window.setTimeout(() => {
-        void fetchSummaryShardManifest(false).then(manifest => {
-          if (manifest && manifest.totalDafa > 0 && cachedIdb.records.length < Math.floor(manifest.totalDafa * 0.92)) {
-            void idbGet<CachedCollectionPayload<StoredPdfSummaryRecord>>(IDB_PDF_CACHE_KEY)
-              .catch(() => null)
-              .then(pdfIdb => {
-                hydrateAllShardsSilentlyInIdle(
-                  manifest,
-                  pdfIdb?.records || [],
-                  [],
-                  cachedIdb.records,
-                  new Set<string>()
-                );
-              });
-          }
-        }).catch(() => null);
-      }, 1400);
-    }
-    if (!isFresh || !snapMeta?.lastStaticCheckAt || Date.now() - snapMeta.lastStaticCheckAt >= DELTA_CHECK_MIN_INTERVAL_MS) {
-      scheduleBackgroundDeltaSync({ onDafaUpdate: options?.onBackgroundUpdate });
-    }
+    scheduleStaticManifestRefreshIfChanged(
+      snapMeta?.snapshotSignature,
+      cachedIdb.records.length
+    );
     return cachedIdb.records;
   }
 
@@ -1491,13 +1470,10 @@ export async function listAllCachedDafaSummaries(options?: {
     if (!options?.forceRefresh) {
       const staticSnap = await fetchStaticRepoSummariesSnapshot();
       if (staticSnap && staticSnap.dafaSummaries.length > 0) {
-        scheduleBackgroundDeltaSync({
-          watermarkIso: staticSnap.watermarkIso,
-          onDafaUpdate: options?.onBackgroundUpdate,
-        });
         return staticSnap.dafaSummaries;
       }
-      return await fetchDafaSummariesFromServer(false);
+      if (hasCached && cachedIdb?.records) return cachedIdb.records;
+      return [];
     }
     const bundle = await fetchSummariesBundleFromServer(true);
     return bundle.dafaSummaries;
@@ -1519,8 +1495,7 @@ export async function listAllCachedPdfMetadata(options?: {
       if (staticSnap && staticSnap.pdfMetadata.length > 0) {
         return staticSnap.pdfMetadata;
       }
-      const core = await fetchCoreSummariesFromServer(false);
-      return core.pdfMetadata;
+      return cachedIdb?.records || [];
     }
     const bundle = await fetchSummariesBundleFromServer(true);
     return bundle.pdfMetadata;
@@ -1561,25 +1536,6 @@ export async function listCachedUpdafaInventory(options?: {
   ).catch(() => null);
 
   if (!options?.forceRefresh && cachedIdb?.records && cachedIdb.records.length > 0) {
-    const isFresh = Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 15;
-    if (!isFresh && typeof window !== 'undefined') {
-      window.setTimeout(() => {
-        void (async () => {
-          const staticInv = await fetchStaticUpdafaInventorySnapshot();
-          if (staticInv && staticInv.length > 0) {
-            options?.onBackgroundUpdate?.(staticInv);
-          }
-          const { ok, data } = await safeFetchJson('/api/updafa-inventory');
-          if (ok && data?.success && Array.isArray(data.records)) {
-            await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
-              IDB_UPDAFA_INV_CACHE_KEY,
-              { records: data.records, fetchedAt: Date.now() }
-            ).catch(() => null);
-            options?.onBackgroundUpdate?.(data.records as PdfUpdafaInventoryRecord[]);
-          }
-        })().catch(() => null);
-      }, 2000);
-    }
     return cachedIdb.records;
   }
 
@@ -1588,13 +1544,11 @@ export async function listCachedUpdafaInventory(options?: {
     if (staticInv && staticInv.length > 0) {
       return staticInv;
     }
+    return cachedIdb?.records || [];
   }
 
   try {
-    const url = options?.forceRefresh
-      ? '/api/updafa-inventory?fresh=1'
-      : '/api/updafa-inventory';
-    const { ok, data } = await safeFetchJson(url);
+    const { ok, data } = await safeFetchJson('/api/updafa-inventory?fresh=1');
     if (ok && data?.success && Array.isArray(data.records)) {
       const records = data.records as PdfUpdafaInventoryRecord[];
       await idbSet<CachedCollectionPayload<PdfUpdafaInventoryRecord>>(
@@ -2385,68 +2339,31 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
     prevSig = '';
   }
 
-  if (
-    !options?.forceRefresh &&
-    cachedIdb?.records &&
-    cachedIdb.records.length >= 60000
-  ) {
-    const hydratedCached = hydrateSabdakoshEntries(cachedIdb.records);
-    const isFresh =
-      prevSig && Date.now() - cachedIdb.fetchedAt < DELTA_CHECK_MIN_INTERVAL_MS * 10;
-    void (async () => {
-      try {
-        let currentBase = hydratedCached;
-        if (!isFresh) {
-          const staticEntries = await fetchStaticSabdakoshSnapshot();
-          if (staticEntries && staticEntries.length > 0) {
-            currentBase = staticEntries;
-            if (staticEntries.length !== hydratedCached.length) {
-              options?.onBackgroundUpdate?.(staticEntries);
-            }
-          }
-
-          const metaResp = await safeFetchJson('/api/sabdakosh?metaOnly=1&tursoOnly=1');
-          const remoteTotal =
-            metaResp.ok && metaResp.data?.success ? Number(metaResp.data.totalEntries || 0) : 0;
-          const remoteUpdated = String(metaResp.data?.latestUpdatedAt || '');
-          const remoteSig = `${remoteTotal}:${remoteUpdated || 'turso'}`;
-
-          if (remoteTotal > 0 && remoteSig !== prevSig) {
-            const fetched = await fetchPaginatedSabdakoshFromServer({ tursoOnly: true });
-            if (fetched.entries.length > 0) {
-              const merged = mergeSabdakoshWithTursoDelta(currentBase, fetched.entries);
-              try {
-                localStorage.setItem(SABDAKOSH_STATIC_SIG_KEY, remoteSig);
-              } catch {
-                // ignore storage quota
-              }
-              await idbSet<CachedCollectionPayload<SabdakoshEntry>>(IDB_SABDAKOSH_CACHE_KEY, {
-                records: merged,
-                fetchedAt: Date.now(),
-              }).catch(() => null);
-              options?.onBackgroundUpdate?.(merged);
-            }
-          }
-        }
-      } catch {
-        // Ignore transient offline/network errors during background sabdakosh refresh
-      }
-    })();
+  // On normal page loads, use static GitHub/CDN /data/sabdakosh.json + IndexedDB cache only (zero automatic Turso calls)
+  if (!options?.forceRefresh) {
+    if (cachedIdb?.records && cachedIdb.records.length > 0) {
+      const hydratedCached = hydrateSabdakoshEntries(cachedIdb.records);
+      return {
+        entries: hydratedCached,
+        source: 'github',
+        totalEntries: hydratedCached.length,
+      };
+    }
+    const staticData = await fetchStaticSabdakoshSnapshot();
+    const entries = staticData || [];
     return {
-      entries: hydratedCached,
+      entries,
       source: 'github',
-      totalEntries: hydratedCached.length,
+      totalEntries: entries.length,
     };
   }
 
-  // 1. First fast paint / full static snapshot from /data/sabdakosh.json (if bundled)
+  // Manual/Admin refresh (forceRefresh: true): fetch from static + Turso delta
   const staticData = await fetchStaticSabdakoshSnapshot();
-
-  // 2. Fetch Turso entries safely in ~1.2MB paginated chunks (never triggers 43MB Failed to fetch)
   try {
     const fetched = await fetchPaginatedSabdakoshFromServer({
       tursoOnly: Boolean(staticData && staticData.length > 0),
-      forceFresh: Boolean(options?.forceRefresh),
+      forceFresh: true,
       onChunk:
         !staticData || staticData.length === 0 ? options?.onBackgroundUpdate : undefined,
     });
