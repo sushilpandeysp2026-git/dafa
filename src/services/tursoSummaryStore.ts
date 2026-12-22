@@ -595,13 +595,33 @@ async function persistBundleToIdb(params: {
     idbGet<CachedCollectionPayload<StoredDafaSummaryRecord>>(IDB_DAFA_CACHE_KEY).catch(() => null),
     idbGet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY).catch(() => null),
   ]);
+  const manifestUpdatedMs = parseIsoTimestampMs(params.watermarkIso);
+  const isManifestChange = Boolean(
+    params.snapshotSignature?.startsWith('manifest:') &&
+      prevMeta?.snapshotSignature !== params.snapshotSignature
+  );
+  const filterStalePreManifest = <T extends { docId: string; updatedAt?: string }>(
+    prevList: T[] | undefined,
+    nextList: T[]
+  ): T[] => {
+    if (!prevList || prevList.length === 0) return [];
+    if (!isManifestChange || !manifestUpdatedMs) return prevList;
+    const nextIds = new Set(nextList.map(r => r.docId));
+    return prevList.filter(
+      r => nextIds.has(r.docId) || parseIsoTimestampMs(r.updatedAt) > manifestUpdatedMs
+    );
+  };
+  const retainedPrevPdfs = filterStalePreManifest(prevPdfIdb?.records, params.pdfSummaries);
   const safePdfs =
-    prevPdfIdb?.records && prevPdfIdb.records.length > params.pdfSummaries.length
-      ? smartMergePdfRecords(prevPdfIdb.records, params.pdfSummaries)
+    retainedPrevPdfs.length > 0 &&
+    (isManifestChange || retainedPrevPdfs.length > params.pdfSummaries.length)
+      ? smartMergePdfRecords(retainedPrevPdfs, params.pdfSummaries)
       : params.pdfSummaries;
+  const retainedPrevDafas = filterStalePreManifest(prevDafaIdb?.records, params.dafaSummaries);
   const safeDafas =
-    prevDafaIdb?.records && prevDafaIdb.records.length > params.dafaSummaries.length
-      ? smartMergeDafaRecords(prevDafaIdb.records, params.dafaSummaries)
+    retainedPrevDafas.length > 0 &&
+    (isManifestChange || retainedPrevDafas.length > params.dafaSummaries.length)
+      ? smartMergeDafaRecords(retainedPrevDafas, params.dafaSummaries)
       : params.dafaSummaries;
   const watermark =
     params.watermarkIso ||
@@ -701,7 +721,7 @@ export async function fetchSummaryShardManifest(force = false): Promise<SummaryS
     try {
       const res = await fetch('/data/summary-shards/manifest.json', {
         headers: { Accept: 'application/json' },
-        cache: force ? 'no-cache' : 'default',
+        cache: 'no-cache',
       });
       if (!res.ok) return null;
       const json = (await res.json()) as SummaryShardManifest;
@@ -903,10 +923,12 @@ async function fetchStaticRepoSummariesSnapshot(): Promise<{
             ? (catalog.pdfMetadata as TursoPdfMetadataRecord[])
             : [];
 
-          // Warm top 3 high-traffic laws immediately (Constitution & Muluki Codes); rest load silently in idle
-          const priorityShards = manifest.shards
-            .filter(s => /संविधान|संबिधान|मुलुकी अपराध|मुलुकी देवानी/.test(s.pdfName))
-            .slice(0, 3);
+          // Warm all Folder 1 priority shards immediately (Constitution & Muluki Codes); rest load silently in idle
+          const priorityShards = manifest.shards.filter(
+            s =>
+              s.pdfPath.startsWith('pdfs/१.') ||
+              /संविधान|संबिधान|मुलुकी/.test(s.pdfName)
+          );
           const initialChunks = await Promise.all(
             priorityShards.map(s => fetchSingleSummaryShard(s, manifest.contentHash))
           );
@@ -1381,7 +1403,8 @@ let staticManifestCheckInFlight = false;
 
 function scheduleStaticManifestRefreshIfChanged(
   prevSignature: string | undefined,
-  cachedDafaCount: number
+  cachedDafaCount?: number,
+  cachedPdfCount?: number
 ): void {
   if (staticManifestCheckInFlight || typeof window === 'undefined') return;
   staticManifestCheckInFlight = true;
@@ -1391,20 +1414,29 @@ function scheduleStaticManifestRefreshIfChanged(
         if (!manifest?.contentHash) return;
         const expectedPrefix = `manifest:${manifest.contentHash}|`;
         const hashChanged = !prevSignature || !prevSignature.startsWith(expectedPrefix);
-        const incompleteCache =
+        const incompleteDafa =
+          typeof cachedDafaCount === 'number' &&
           manifest.totalDafa > 0 &&
           cachedDafaCount < Math.floor(manifest.totalDafa * 0.92);
-        if (hashChanged || incompleteCache) {
+        const incompletePdf =
+          typeof cachedPdfCount === 'number' &&
+          manifest.totalPdf > 0 &&
+          cachedPdfCount < Math.floor(manifest.totalPdf * 0.92);
+        if (hashChanged || incompleteDafa || incompletePdf) {
           void fetchStaticRepoSummariesSnapshot().then(snap => {
             if (!snap) return;
-            try {
-              window.dispatchEvent(
-                new CustomEvent('nepal_legal_shards_hydrated_v1', {
-                  detail: snap,
-                })
-              );
-            } catch {
-              // ignore
+            // Only dispatch immediately if this snapshot already contains full records (e.g. monolithic fallback);
+            // sharded path dispatches the complete merged set once idle shard hydration completes.
+            if (snap.dafaSummaries.length >= Math.floor(manifest.totalDafa * 0.9)) {
+              try {
+                window.dispatchEvent(
+                  new CustomEvent('nepal_legal_shards_hydrated_v1', {
+                    detail: snap,
+                  })
+                );
+              } catch {
+                // ignore
+              }
             }
           });
         }
@@ -1428,6 +1460,11 @@ export async function listAllCachedPdfSummaries(options?: {
 
   // Normal page loads stay 100% on static GitHub/CDN shards + IndexedDB (zero automatic Turso/Firestore sync)
   if (!options?.forceRefresh && hasCached && cachedIdb?.records) {
+    scheduleStaticManifestRefreshIfChanged(
+      snapMeta?.snapshotSignature,
+      undefined,
+      cachedIdb.records.length
+    );
     return cachedIdb.records;
   }
 

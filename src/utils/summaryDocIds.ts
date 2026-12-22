@@ -55,6 +55,25 @@ export function buildCanonicalSectionKey(
   return `${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
 }
 
+export function normalizeAnusuchiLookupKey(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const ascii = String(raw)
+    .replace(/[\u0966-\u096F]/g, ch => String(ch.charCodeAt(0) - 0x0966))
+    .trim()
+    .toLowerCase();
+  if (!ascii) return '';
+  const stripped = ascii
+    .replace(
+      /^(?:अनुसूची|anusuchi|schedule)\s*[:.\-–]?\s*/gi,
+      ''
+    )
+    .replace(/[\s.।,:;\-–_()[\]]+/g, '');
+  if (!stripped) {
+    return /अनुसूची|anusuchi|schedule/i.test(ascii) ? 'anu_generic' : '';
+  }
+  return `anu_${stripped}`;
+}
+
 export function normalizeSectionLookupKey(raw: string | undefined | null): string {
   if (!raw) return '';
   const ascii = String(raw)
@@ -114,6 +133,7 @@ export function buildCanonicalDafaLookupIndex<T extends {
   const secOnlyMap = new Map<string, T>();
   const normMap = new Map<string, T>();
   const anuOnlyMap = new Map<string, T>();
+  const anuRecordsByPdf = new Map<string, T[]>();
   for (const rec of records) {
     if (!rec) continue;
     const pdfKey = canonicalPdfSlugForLookup(rec.pdfName || rec.pdfPath);
@@ -136,7 +156,9 @@ export function buildCanonicalDafaLookupIndex<T extends {
     }
 
     const secNorm = normalizeSectionLookupKey(rec.sectionId || rec.titleName);
-    const anuNorm = normalizeSectionLookupKey(rec.anusuchiId);
+    const anuSource =
+      anuStr || (/^(?:अनुसूची|anusuchi|schedule)/i.test(secStr) ? secStr : '');
+    const anuNorm = normalizeAnusuchiLookupKey(anuSource);
     const normKey = `${pdfKey}||${secNorm}||${anuNorm}`;
     const prevNorm = normMap.get(normKey);
     if (!prevNorm || (!hasRecordUpdafaQuick(prevNorm) && hasRecordUpdafaQuick(rec))) {
@@ -149,6 +171,18 @@ export function buildCanonicalDafaLookupIndex<T extends {
       if (!prevAnu || (!hasRecordUpdafaQuick(prevAnu) && hasRecordUpdafaQuick(rec))) {
         anuOnlyMap.set(anuKey, rec);
       }
+      let list = anuRecordsByPdf.get(pdfKey);
+      if (!list) {
+        list = [];
+        anuRecordsByPdf.set(pdfKey, list);
+      }
+      list.push(rec);
+    }
+  }
+  for (const [pdfKey, list] of anuRecordsByPdf.entries()) {
+    const genericKey = `${pdfKey}||anu_generic`;
+    if (!anuOnlyMap.has(genericKey) && list.length === 1) {
+      anuOnlyMap.set(genericKey, list[0]);
     }
   }
   return { exactMap, secOnlyMap, normMap, anuOnlyMap };
@@ -240,7 +274,9 @@ export function findBestDafaRecordForRow<T extends {
   const secOnlyKey = `${pdfKey}||${secStr}||${anuStr}`;
   const secMatch = canonicalIndex.secOnlyMap.get(secOnlyKey);
 
-  const anuNorm = normalizeSectionLookupKey(row.anusuchi_id);
+  const anuSource =
+    anuStr || (/^(?:अनुसूची|anusuchi|schedule)/i.test(secStr) ? secStr : '');
+  const anuNorm = normalizeAnusuchiLookupKey(anuSource);
   const normKey = `${pdfKey}||${normalizeSectionLookupKey(row.section_id || row.title_name)}||${anuNorm}`;
   const normMatch = canonicalIndex.normMap.get(normKey);
   const anuMatch = anuNorm ? canonicalIndex.anuOnlyMap.get(`${pdfKey}||${anuNorm}`) : undefined;

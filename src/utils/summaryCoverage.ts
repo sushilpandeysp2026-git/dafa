@@ -10,6 +10,7 @@ import {
   buildCanonicalSectionKey,
   buildDafaSummaryDocId,
   buildPdfSummaryDocId,
+  normalizeAnusuchiLookupKey,
   normalizeSectionLookupKey,
 } from './summaryDocIds';
 import {
@@ -145,6 +146,7 @@ export function computeSummaryCoverage(
   const dafaByCanonicalSecOnly = new Map<string, StoredDafaSummaryRecord>();
   const dafaByCanonicalNormSec = new Map<string, StoredDafaSummaryRecord>();
   const dafaByCanonicalAnuOnly = new Map<string, StoredDafaSummaryRecord>();
+  const anuRecsByPdf = new Map<string, StoredDafaSummaryRecord[]>();
   for (const d of cachedDafaSummaries) {
     const prevById = dafaById.get(d.docId);
     if (
@@ -176,7 +178,11 @@ export function computeSummaryCoverage(
         dafaByCanonicalSecOnly.set(secOnlyKey, d);
       }
 
-      const anuNorm = normalizeSectionLookupKey(d.anusuchiId);
+      const secStr = (d.sectionId || '').trim();
+      const anuStr = (d.anusuchiId || '').trim();
+      const anuSource =
+        anuStr || (/^(?:अनुसूची|anusuchi|schedule)/i.test(secStr) ? secStr : '');
+      const anuNorm = normalizeAnusuchiLookupKey(anuSource);
       const normKey = `${cPdf}||${normalizeSectionLookupKey(d.sectionId || d.titleName)}||${anuNorm}`;
       const prevNorm = dafaByCanonicalNormSec.get(normKey);
       if (
@@ -197,7 +203,19 @@ export function computeSummaryCoverage(
         ) {
           dafaByCanonicalAnuOnly.set(anuOnlyKey, d);
         }
+        let list = anuRecsByPdf.get(cPdf);
+        if (!list) {
+          list = [];
+          anuRecsByPdf.set(cPdf, list);
+        }
+        list.push(d);
       }
+    }
+  }
+  for (const [cPdf, list] of anuRecsByPdf.entries()) {
+    const genericKey = `${cPdf}||anu_generic`;
+    if (!dafaByCanonicalAnuOnly.has(genericKey) && list.length === 1) {
+      dafaByCanonicalAnuOnly.set(genericKey, list[0]);
     }
   }
 
@@ -307,11 +325,15 @@ export function computeSummaryCoverage(
     } else {
       for (const r of docRows) {
         const secKey = buildCanonicalSectionKey(r);
-        const rowAnuNorm = normalizeSectionLookupKey(r.anusuchi_id);
+        const rowSecStr = (r.section_id || '').trim();
+        const rowAnuStr = (r.anusuchi_id || '').trim();
+        const rowAnuSource =
+          rowAnuStr || (/^(?:अनुसूची|anusuchi|schedule)/i.test(rowSecStr) ? rowSecStr : '');
+        const rowAnuNorm = normalizeAnusuchiLookupKey(rowAnuSource);
         const canonRec =
           dafaByCanonicalRow.get(`${cDocKey}||${secKey}`) ||
           dafaByCanonicalSecOnly.get(
-            `${cDocKey}||${(r.section_id || '').trim()}||${(r.anusuchi_id || '').trim()}`
+            `${cDocKey}||${rowSecStr}||${rowAnuStr}`
           ) ||
           dafaByCanonicalNormSec.get(
             `${cDocKey}||${normalizeSectionLookupKey(r.section_id || r.title_name)}||${rowAnuNorm}`

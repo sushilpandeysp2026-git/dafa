@@ -24,7 +24,8 @@ import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum } from '../utils/markdownUtils';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
-import { AdSlot } from './AdSlot';
+import { AdsterraBanner } from './AdsterraBanner';
+import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import {
   buildPdfSummaryLookupByRow,
   buildRowSummarySearchText,
@@ -622,7 +623,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
           <div className="flex items-start justify-between gap-3">
             <h2 className={`text-xl sm:text-2xl font-bold tracking-tight flex flex-wrap items-center gap-2 ${styles.titleText}`}>
               <span>{folderName}</span>
-              {isAdminOrOwner && folderStatus?.isFolderComplete && (
+              {folderStatus?.isFolderComplete && (
                 <span
                   title="सारांश तयार (PDF + दफा + उपदफा पूरा)"
                   aria-label="सारांश तयार"
@@ -903,6 +904,9 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
         </div>
       )}
 
+      {/* In-Content Display Banner between Folder Header/Subfolders and Acts List */}
+      {folderDocs.length > 0 && <AdsterraBanner slot="in-content" />}
+
       {/* 3. Clean Document List */}
       <FontSizeScope
         windowId="folder-docs"
@@ -956,7 +960,7 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
                     <div className="font-semibold text-slate-900 text-xs sm:text-sm line-clamp-2 leading-snug" title={doc.filename}>
                       {doc.filename.replace('.pdf', '')}
                     </div>
-                    {isAdminOrOwner && docStatus?.isComplete && (
+                    {docStatus?.isComplete && (
                       <span
                         className="shrink-0 inline-flex items-center"
                         title="सारांश तयार"
@@ -1087,9 +1091,9 @@ export const UnifiedFolderView: React.FC<UnifiedFolderViewProps> = ({
         </div>
       </FontSizeScope>
 
-      {/* Ad Slot #2: Mid-Content Native / Banner between Document Cards and 10-Column Table */}
+      {/* Native Sponsored Banner in the middle between Acts List and Sections Table */}
       {folderDocs.length > 0 && folderRows.length > 0 && (
-        <AdSlot slotId="in-content-banner" />
+        <AdsterraNativeBanner />
       )}
 
       {/* 4. Filter & Search Controls */}

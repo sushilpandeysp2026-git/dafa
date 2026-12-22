@@ -234,7 +234,7 @@ export default async function handler(req: any, res: any) {
       let admins: Awaited<ReturnType<typeof listAdminsFromTurso>> = [];
       let tursoError = '';
       try {
-        admins = await withTimeout(listAdminsFromTurso(), 4500, 'Turso एडमिन सूची जाँच');
+        admins = await withTimeout(listAdminsFromTurso(), 2200, 'Turso एडमिन सूची जाँच');
       } catch (tursoErr: any) {
         tursoError = String(tursoErr?.message || 'Turso जडान त्रुटि');
       }

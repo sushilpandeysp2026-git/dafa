@@ -12,7 +12,7 @@ import type { AdminSubWindow } from './components/AdminFolderView';
 import type { ActiveChatContext } from './components/LegalChatbotDrawer';
 import { LegalDisclaimerNotice } from './components/LegalDisclaimerNotice';
 import { QuickFinderBar } from './components/QuickFinderBar';
-import { AdSlot } from './components/AdSlot';
+import { AdsterraBanner } from './components/AdsterraBanner';
 import {
   FloatingAiAssistantWidget,
   type VoiceActionPayload,
@@ -2786,6 +2786,11 @@ export default function App() {
       {/* Top Official Source & Educational Notice directly beneath Portal Name */}
       <LegalDisclaimerNotice variant="full" />
 
+      {/* Header Adsterra Banner below Top Navigation Bar */}
+      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
+        <AdsterraBanner slot="header" />
+      </div>
+
       {/* Main Container */}
       <main
         className={`flex-1 w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-4 ${
@@ -3050,9 +3055,6 @@ export default function App() {
           }
         >
           <div className="flex-1 min-w-0 space-y-4">
-            {/* Ad Slot #1: Top Horizontal Leaderboard (728x90 / 320x100) */}
-            <AdSlot slotId="top-leaderboard" />
-
             {/* Unified Folder Window: Consistently Renders ANY Selected Folder with Identical Interface & Master Table */}
         {activeFolderConfig && (
           <UnifiedFolderView
@@ -3297,17 +3299,12 @@ export default function App() {
               </ErrorBoundary>
             )}
 
-            {/* Ad Slots #3 & #4: Balanced Bottom Rectangles (336x280 / 300x250) above Footer */}
-            <div className="pt-2 grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl mx-auto">
-              <AdSlot slotId="bottom-rect-primary" />
-              <AdSlot slotId="bottom-rect-secondary" />
-            </div>
           </div>
 
-          {/* Ad Slot #5: Sticky Right Sidebar (300x600) on >=1360px Desktop (hidden in dual-pane views) */}
+          {/* Sticky Right Sidebar (160x600) on >=1360px Desktop (hidden in dual-pane views) */}
           {activeTab !== 'md-sync' && activeTab !== 'compare' && (
-            <div className="hidden min-[1360px]:block w-[300px] shrink-0 sticky top-20 self-start">
-              <AdSlot slotId="desktop-sidebar" />
+            <div className="hidden min-[1360px]:block w-[180px] shrink-0 sticky top-20 self-start">
+              <AdsterraBanner slot="sidebar" className="my-0" />
             </div>
           )}
         </div>
@@ -3577,8 +3574,13 @@ export default function App() {
       {/* Vercel Web Analytics */}
       <Analytics />
 
+      {/* Footer Adsterra Banner just above Footer */}
+      <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <AdsterraBanner slot="footer" />
+      </div>
+
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-5 mt-8 text-xs text-slate-500">
+      <footer className="bg-white border-t border-slate-200 py-5 mt-4 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-1">
             <span className="font-bold text-slate-900">नेपाली कानुनी दस्तावेजहरूको सङ्गालो</span>

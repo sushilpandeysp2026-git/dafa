@@ -21,7 +21,7 @@ import { toPhysicalPdfPage } from '../utils/pdfPageMap';
 import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { FontSizeControls } from './FontSizeControls';
 import { FontSizeScope } from '../context/FontSizeContext';
-import { AdSlot } from './AdSlot';
+import { AdsterraBanner } from './AdsterraBanner';
 import {
   buildRowSummarySearchText,
   deduplicateRowsCanonical,
@@ -1177,8 +1177,8 @@ export const TenColumnTable: React.FC<TenColumnTableProps> = ({
         </div>
       )}
 
-      {/* Ad Slot #2: Mid-Content Banner between Filters and Master Table */}
-      {filteredRows.length > 0 && <AdSlot slotId="in-content-banner" />}
+      {/* In-Content Banner between Filters and Master Table */}
+      {filteredRows.length > 0 && <AdsterraBanner slot="in-content" />}
 
       {/* Main Table Container */}
       <FontSizeScope

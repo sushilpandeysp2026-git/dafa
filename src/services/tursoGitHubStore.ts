@@ -836,79 +836,91 @@ export async function verifyFirebaseTokenAndResolveRole(
   let isAdmin = false;
   let autoClaimedUid = false;
 
-  if (!isOwner && isTursoConfigured()) {
-    try {
-      const lookupAdmin = async () => {
-        const c = await ensureTursoSchema();
-        const r = await c.execute({
-          sql: `SELECT email, uid, role FROM admins WHERE uid = ? OR LOWER(email) = ? LIMIT 2`,
-          args: [uid, email],
+  if (!isOwner) {
+    let tursoLookupFailed = false;
+    if (isTursoConfigured()) {
+      try {
+        const lookupAdmin = async () => {
+          return runTursoRead(client =>
+            client.execute({
+              sql: `SELECT email, uid, role FROM admins WHERE uid = ? OR LOWER(email) = ? LIMIT 2`,
+              args: [uid, email],
+            })
+          );
+        };
+        let timeoutId: ReturnType<typeof setTimeout> | null = null;
+        const rs = await Promise.race([
+          lookupAdmin(),
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(() => reject(new Error('Turso role lookup timeout')), 2500);
+          }),
+        ]).finally(() => {
+          if (timeoutId) clearTimeout(timeoutId);
         });
-        return { client: c, rs: r };
-      };
-      let timeoutId: ReturnType<typeof setTimeout> | null = null;
-      const { client, rs } = await Promise.race([
-        lookupAdmin(),
-        new Promise<never>((_, reject) => {
-          timeoutId = setTimeout(() => reject(new Error('Turso role lookup timeout')), 4500);
-        }),
-      ]).finally(() => {
-        if (timeoutId) clearTimeout(timeoutId);
-      });
 
-      for (const row of rs.rows) {
-        const rowEmail = normalizeEmail(row.email);
-        const rowUid = String(row.uid || '').trim();
+        for (const row of rs.rows) {
+          const rowEmail = normalizeEmail(row.email);
+          const rowUid = String(row.uid || '').trim();
 
-        if (rowUid && rowUid === uid) {
-          isAdmin = true;
-          // Keep email in sync if needed
-          if (rowEmail !== email && email) {
-            await client.execute({
-              sql: `UPDATE admins SET email = ?, updated_at = ? WHERE uid = ?`,
-              args: [email, new Date().toISOString(), uid],
-            });
-            void syncAdminsToGitHub();
+          if (rowUid && rowUid === uid) {
+            isAdmin = true;
+            // Keep email in sync if needed
+            if (rowEmail !== email && email) {
+              void ensureTursoSchema()
+                .then(client =>
+                  client.execute({
+                    sql: `UPDATE admins SET email = ?, updated_at = ? WHERE uid = ?`,
+                    args: [email, new Date().toISOString(), uid],
+                  })
+                )
+                .then(() => syncAdminsToGitHub())
+                .catch(() => null);
+            }
+            break;
           }
-          break;
-        }
 
-        // First-login auto-UID claim when Owner pre-added Admin by Gmail only (empty UID)
-        if (!rowUid && rowEmail === email) {
-          const nowIso = new Date().toISOString();
-          await client.execute({
-            sql: `UPDATE admins SET uid = ?, updated_at = ? WHERE LOWER(email) = ? AND uid = ''`,
-            args: [uid, nowIso, rowEmail],
-          });
-          isAdmin = true;
-          autoClaimedUid = true;
-          // Sync updated data/admins.json to GitHub immediately
-          await syncAdminsToGitHub().catch(() => null);
-          break;
-        }
+          // First-login auto-UID claim when Owner pre-added Admin by Gmail only (empty UID)
+          if (!rowUid && rowEmail === email) {
+            const nowIso = new Date().toISOString();
+            const client = await ensureTursoSchema();
+            await client.execute({
+              sql: `UPDATE admins SET uid = ?, updated_at = ? WHERE LOWER(email) = ? AND uid = ''`,
+              args: [uid, nowIso, rowEmail],
+            });
+            isAdmin = true;
+            autoClaimedUid = true;
+            // Sync updated data/admins.json to GitHub immediately
+            await syncAdminsToGitHub().catch(() => null);
+            break;
+          }
 
-        // Match verified Google email across direct OAuth ('google:sub') and legacy provider UIDs
-        if (
-          rowEmail === email &&
-          rowUid &&
-          rowUid.startsWith('google:') !== uid.startsWith('google:')
-        ) {
-          isAdmin = true;
-          break;
+          // Match verified Google email across direct OAuth ('google:sub') and legacy provider UIDs
+          if (
+            rowEmail === email &&
+            rowUid &&
+            rowUid.startsWith('google:') !== uid.startsWith('google:')
+          ) {
+            isAdmin = true;
+            break;
+          }
         }
+      } catch {
+        tursoLookupFailed = true;
       }
-    } catch {
-      // Non-fatal lookup failure leaves isAdmin = false
     }
-  } else if (!isOwner) {
-    const fallbackAdmins = await readFallbackJsonFromGitHubOrLocal<{
-      admins?: TursoAdminEntry[];
-    }>('data/admins.json');
-    if (Array.isArray(fallbackAdmins?.admins)) {
-      const match = fallbackAdmins.admins.find(
-        a => (a.uid && a.uid === uid) || (!a.uid && normalizeEmail(a.email) === email)
-      );
-      if (match) isAdmin = true;
+
+    if (!isTursoConfigured() || tursoLookupFailed) {
+      const fallbackAdmins = await readFallbackJsonFromGitHubOrLocal<{
+        admins?: TursoAdminEntry[];
+      }>('data/admins.json');
+      if (Array.isArray(fallbackAdmins?.admins)) {
+        const match = fallbackAdmins.admins.find(
+          a =>
+            (a.uid && a.uid === uid) ||
+            (normalizeEmail(a.email) === email && (!a.uid || a.uid.startsWith('google:') !== uid.startsWith('google:')))
+        );
+        if (match) isAdmin = true;
+      }
     }
   }
 
@@ -1121,10 +1133,16 @@ async function readFallbackJsonFromGitHubOrLocal<T>(
 // ============================================================================
 
 export async function listAdminsFromTurso(): Promise<TursoAdminEntry[]> {
-  if (!isTursoConfigured()) return [];
-  const client = await ensureTursoSchema();
-  const rs = await client.execute(
-    `SELECT email, uid, role, added_by_email, created_at, updated_at FROM admins ORDER BY created_at DESC`
+  if (!isTursoConfigured()) {
+    const fallback = await readFallbackJsonFromGitHubOrLocal<{ admins?: TursoAdminEntry[] }>(
+      'data/admins.json'
+    );
+    return Array.isArray(fallback?.admins) ? fallback.admins : [];
+  }
+  const rs = await runTursoRead(client =>
+    client.execute(
+      `SELECT email, uid, role, added_by_email, created_at, updated_at FROM admins ORDER BY created_at DESC`
+    )
   );
   return rs.rows.map(r => ({
     email: normalizeEmail(r.email),

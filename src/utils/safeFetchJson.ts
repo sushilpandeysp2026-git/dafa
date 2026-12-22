@@ -39,7 +39,9 @@ export async function safeFetchJson<T = any>(
     effectiveInit = { ...(init || {}), headers };
   }
 
-  const maxAttempts = 3;
+  const isAuthEndpoint =
+    url.includes('/api/admins') || url.includes('/api/user-gemini-key');
+  const maxAttempts = isAuthEndpoint ? 5 : 3;
   let lastNetworkError: any = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     let res: Response;
@@ -55,7 +57,7 @@ export async function safeFetchJson<T = any>(
       const isOffline =
         typeof navigator !== 'undefined' && navigator.onLine === false;
       if (!isOffline && attempt < maxAttempts) {
-        await new Promise(r => setTimeout(r, attempt * 900));
+        await new Promise(r => setTimeout(r, attempt * (isAuthEndpoint ? 1100 : 900)));
         continue;
       }
       throw new Error(
@@ -89,14 +91,14 @@ export async function safeFetchJson<T = any>(
 
     if (trimmed.startsWith('<') || trimmed.toLowerCase().startsWith('<!doctype')) {
       if (attempt < maxAttempts && !isPermanentClientError && (res.status === 200 || res.status >= 500)) {
-        await new Promise(r => setTimeout(r, attempt * 1200));
+        const delayMs = isAuthEndpoint ? Math.min(2800, 900 + attempt * 500) : attempt * 1200;
+        await new Promise(r => setTimeout(r, delayMs));
         continue;
       }
       if (res.status === 404 || res.status === 405) {
         return { ok: false, status: res.status, data: {} as T };
       }
       if (res.status === 504 || res.status === 502 || res.status === 503) {
-        const isAuthEndpoint = url.includes('/api/admins') || url.includes('/api/user-gemini-key');
         throw new Error(
           isAuthEndpoint
             ? `सर्भर अस्थायी रूपमा व्यस्त वा रिस्टार्ट हुँदैछ (HTTP ${res.status})। कृपया केही क्षणपछि पुनः प्रयास गर्नुहोस्।`
