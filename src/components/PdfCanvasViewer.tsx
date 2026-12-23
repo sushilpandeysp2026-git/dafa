@@ -99,6 +99,9 @@ interface PageAmendmentOverlay {
   topPx: number;
   leftPx: number;
   maxWidthPx: number;
+  topPct: number;
+  leftPct: number;
+  maxWidthPct: number;
   isStruck: boolean;
 }
 
@@ -231,21 +234,29 @@ function locateOrdinanceBlocksOnLines(
       Math.min(Math.max(20, viewportHeight - 64), lastLine.y + lastLine.avgH * 0.45)
     );
 
+    const safeVw = Math.max(1, viewportWidth);
+    const safeVh = Math.max(1, viewportHeight);
     overlays.push({
       amendment: am,
       topPx: rawTop,
       leftPx,
       maxWidthPx,
+      topPct: (rawTop / safeVh) * 100,
+      leftPct: (leftPx / safeVw) * 100,
+      maxWidthPct: Math.min(96, (maxWidthPx / safeVw) * 100),
       isStruck: !isInsertAnchor,
     });
   }
 
   // Cascade overlapping overlay cards cleanly so multiple amendments on one page stay readable
+  const safeVhForCascade = Math.max(1, viewportHeight);
   overlays.sort((a, b) => a.topPx - b.topPx);
   for (let i = 1; i < overlays.length; i++) {
     const prev = overlays[i - 1];
     if (overlays[i].topPx < prev.topPx + 66) {
-      overlays[i].topPx = Math.min(Math.max(20, viewportHeight - 54), prev.topPx + 66);
+      const nextTop = Math.min(Math.max(20, safeVhForCascade - 54), prev.topPx + 66);
+      overlays[i].topPx = nextTop;
+      overlays[i].topPct = (nextTop / safeVhForCascade) * 100;
     }
   }
 
@@ -1332,9 +1343,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                           if (contEl && topPx !== null && !userTouchedScrollRef.current) {
                             const overflowsV = contEl.scrollHeight > contEl.clientHeight + 6;
                             if (overflowsV) {
+                              const canvasRect = canvasRef.current.getBoundingClientRect();
+                              const logicalStyleH = parseFloat(canvasRef.current.style.height || '0') || logicalH;
+                              const visualScale = logicalStyleH > 0 && canvasRect.height > 0 ? canvasRect.height / logicalStyleH : 1;
                               autoScrolledKeyRef.current = `${pdfPath}::${safePage}::${highlightText || ''}`;
                               contEl.scrollTo({
-                                top: Math.max(0, topPx - contEl.clientHeight * 0.25),
+                                top: Math.max(0, topPx * visualScale - contEl.clientHeight * 0.25),
                                 behavior: 'smooth',
                               });
                             }
@@ -1406,9 +1420,6 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
           overflowsVertically &&
           firstHighlightTop !== null &&
           autoScrolledKeyRef.current !== targetKey;
-        const targetScrollTop = shouldAutoScrollHighlight
-          ? Math.max(0, firstHighlightTop! - containerEl.clientHeight * 0.25)
-          : 0;
         if (shouldAutoScrollHighlight) {
           autoScrolledKeyRef.current = targetKey;
         }
@@ -1418,9 +1429,16 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
             0,
             Math.round((containerEl.scrollWidth - containerEl.clientWidth) / 2)
           );
-          if (shouldAutoScrollHighlight) {
+          if (shouldAutoScrollHighlight && firstHighlightTop !== null) {
+            const canvasRect = canvas.getBoundingClientRect();
+            const logicalStyleH = parseFloat(canvas.style.height || '0') || viewport.height;
+            const visualScale =
+              logicalStyleH > 0 && canvasRect.height > 0
+                ? canvasRect.height / logicalStyleH
+                : 1;
+            const scaledTop = Math.max(0, firstHighlightTop * visualScale - containerEl.clientHeight * 0.25);
             containerEl.scrollTo({
-              top: targetScrollTop,
+              top: scaledTop,
               left: centeredLeft,
               behavior: 'smooth',
             });
@@ -1502,13 +1520,15 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
 
   useEffect(() => {
     setLocatingHighlight(false);
-    onHighlightMatchRef.current?.({
-      matched: false,
-      pdfPath,
-      page,
-      highlightText: highlightText || '',
-    });
-  }, [pdfPath, page, highlightText, viewerMode, suspended]);
+    if (suspended || !highlightText) {
+      onHighlightMatchRef.current?.({
+        matched: false,
+        pdfPath,
+        page,
+        highlightText: highlightText || '',
+      });
+    }
+  }, [pdfPath, suspended, highlightText]);
 
   useEffect(() => {
     void renderCurrentPage();
@@ -1955,9 +1975,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
                       <div
                         key={ov.amendment.id}
                         style={{
-                          top: `${ov.topPx}px`,
-                          left: `${ov.leftPx}px`,
-                          maxWidth: `${ov.maxWidthPx}px`,
+                          top: `${ov.topPct}%`,
+                          left: `${ov.leftPct}%`,
+                          maxWidth: `${ov.maxWidthPct}%`,
                         }}
                         className={`absolute z-10 rounded-md border px-2 py-1 shadow-md backdrop-blur-xs text-[9.5px] sm:text-[10.5px] leading-snug ${
                           ov.isStruck

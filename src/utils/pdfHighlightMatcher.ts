@@ -439,13 +439,31 @@ export function selectHeaderItemsOnLine(
 ): PositionedPdfItem[] {
   if (!line || !Array.isArray(line.items) || line.items.length === 0) return [];
 
-  // If the heading line ends with a colon (`:` or `ः`) and body text continues on the same line,
+  // If the heading line ends with a colon (`:` or `ः`) and body text continues on the same line
+  // (either in subsequent items OR merged inside the same text run),
   // highlight ONLY from the start of the line up to and including the colon.
   const colonIdx = line.items.findIndex(it => /[:ः\uF03A]/.test(it.str));
-  if (colonIdx >= 0 && colonIdx < line.items.length - 1) {
-    const upToColon = line.items.slice(0, colonIdx + 1);
-    if (upToColon.length > 0) {
-      return upToColon;
+  if (colonIdx >= 0) {
+    const colonItem = line.items[colonIdx];
+    const colonMatch = colonItem.str.match(/[:ः\uF03A]/);
+    const colonPos = colonMatch?.index ?? -1;
+    const hasTrailingTextInSameItem =
+      colonPos >= 0 && colonItem.str.slice(colonPos + 1).trim().length >= 3;
+    if (colonIdx < line.items.length - 1 || hasTrailingTextInSameItem) {
+      const upToColon = line.items.slice(0, colonIdx + 1).map((it, idx) => {
+        if (idx !== colonIdx || !hasTrailingTextInSameItem || colonItem.str.length === 0) {
+          return it;
+        }
+        const ratio = Math.min(1, Math.max(0.12, (colonPos + 1) / colonItem.str.length));
+        return {
+          ...it,
+          str: colonItem.str.slice(0, colonPos + 1),
+          w: it.w * ratio,
+        };
+      });
+      if (upToColon.length > 0) {
+        return upToColon;
+      }
     }
   }
 

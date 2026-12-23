@@ -55,28 +55,50 @@ export function buildCanonicalSectionKey(
   return `${(row.section_id || '').trim()}||${(row.anusuchi_id || '').trim()}||${(row.title_page || '').trim()}`;
 }
 
+const ANUSUCHI_NORM_CACHE = new Map<string, string>();
+const SECTION_NORM_CACHE = new Map<string, string>();
+const MAX_LOOKUP_NORM_CACHE = 8000;
+
 export function normalizeAnusuchiLookupKey(raw: string | undefined | null): string {
   if (!raw) return '';
-  const ascii = String(raw)
+  const input = String(raw);
+  const hit = ANUSUCHI_NORM_CACHE.get(input);
+  if (hit !== undefined) return hit;
+
+  const ascii = input
     .replace(/[\u0966-\u096F]/g, ch => String(ch.charCodeAt(0) - 0x0966))
     .trim()
     .toLowerCase();
-  if (!ascii) return '';
+  if (!ascii) {
+    ANUSUCHI_NORM_CACHE.set(input, '');
+    return '';
+  }
   const stripped = ascii
     .replace(
       /^(?:अनुसूची|anusuchi|schedule)\s*[:.\-–]?\s*/gi,
       ''
     )
     .replace(/[\s.।,:;\-–_()[\]]+/g, '');
-  if (!stripped) {
-    return /अनुसूची|anusuchi|schedule/i.test(ascii) ? 'anu_generic' : '';
+  const out = !stripped
+    ? /अनुसूची|anusuchi|schedule/i.test(ascii)
+      ? 'anu_generic'
+      : ''
+    : `anu_${stripped}`;
+
+  if (ANUSUCHI_NORM_CACHE.size >= MAX_LOOKUP_NORM_CACHE) {
+    ANUSUCHI_NORM_CACHE.clear();
   }
-  return `anu_${stripped}`;
+  ANUSUCHI_NORM_CACHE.set(input, out);
+  return out;
 }
 
 export function normalizeSectionLookupKey(raw: string | undefined | null): string {
   if (!raw) return '';
-  const ascii = String(raw)
+  const input = String(raw);
+  const hit = SECTION_NORM_CACHE.get(input);
+  if (hit !== undefined) return hit;
+
+  const ascii = input
     .replace(/[\u0966-\u096F]/g, ch => String(ch.charCodeAt(0) - 0x0966))
     .trim()
     .toLowerCase();
@@ -87,8 +109,13 @@ export function normalizeSectionLookupKey(raw: string | undefined | null): strin
       ''
     )
     .replace(/[\s.।,:;\-–_()[\]]+/g, '');
-  if (!stripped) return '';
-  return isAnusuchi ? `anu_${stripped}` : stripped;
+  const out = !stripped ? '' : isAnusuchi ? `anu_${stripped}` : stripped;
+
+  if (SECTION_NORM_CACHE.size >= MAX_LOOKUP_NORM_CACHE) {
+    SECTION_NORM_CACHE.clear();
+  }
+  SECTION_NORM_CACHE.set(input, out);
+  return out;
 }
 
 export function canonicalPdfSlugForLookup(nameOrPath: string | undefined | null): string {

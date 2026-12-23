@@ -27,76 +27,55 @@ for (const envName of ['.env.local', '.env']) {
     // ignore malformed or unreadable .env file
   }
 }
-import { summarizePdfWithGemini, GeminiServiceError } from './src/services/geminiPdfSummaryService.js';
-import { summarizeDafasBatchWithGemini } from './src/services/geminiDafaSummaryService.js';
-import { repairTitlesBatchFromPdf } from './src/services/geminiTitleRepairService.js';
-import {
-  chatWithLegalAssistant,
-  searchLegalUpdatesWithGrounding,
-} from './src/services/geminiChatAndSearchService.js';
-import {
-  transcribeAudioWithGemini,
-  generateSpeechTtsWithGemini,
-  parseVoiceCommandWithGemini,
-  runFolder11ResearchWithGemini,
-} from './src/services/geminiVoiceService.js';
-import { generateFreeMaleNepaliTts } from './src/services/freeEdgeTtsService.js';
-import { getGeminiPoolStatus, verifyAllGeminiKeys } from './src/services/geminiKeyPool.js';
-import {
-  validateUserGeminiKey,
-  runSmartLegalSearchWithUserKey,
-} from './src/services/geminiSmartSearchService.js';
-import {
-  analyzeUploadedDocumentForLaws,
-  generateStructuredLegalReport,
-  locatePdfHighlightInScannedPage,
-} from './src/services/geminiReportAnalyzerService.js';
-import { resolvePdfForProxy } from './src/services/pdfResolver.js';
-import { extractPdfPageTextForCompare } from './src/services/pdfPageTextService.js';
-import { resolveGitHubToken } from './src/services/githubAuthHelper.js';
-import {
-  verifyBearerFirebaseUser,
-  stageUserUploadedPdf,
-  listServerStagingQueue,
-  readApprovedUploadsManifest,
-  resolveStagedPdfPath,
-  resolveStagedScreenshotPath,
-  resolveStagedScreenshotBuffer,
-  reviewPdfSubmissionOnServer,
-  readRepoLiveState,
-  importOfficialPdfToRepo,
-  scanGitHubRepoPdfDiffs,
-  saveActiveGitHubRepoConfig,
-  syncGitHubPdfToPortal,
-  dismissGitHubDiffAlert,
-  modifyRepoPdf,
-  removeRepoPdf,
-  saveCustomLegalRowsForPdf,
-} from './src/services/pdfSubmissionServer.js';
-import {
-  checkOfficialNepalLegalSources,
-  markOfficialSourcesSeen,
-} from './src/services/officialSourcesMonitor.js';
-import adminsApiHandler from './api/admins.js';
-import summariesApiHandler from './api/summaries.js';
-import getSummariesApiHandler from './api/get-summaries.js';
-import saveSummaryApiHandler from './api/save-summary.js';
-import dailyBackupApiHandler from './api/daily-backup.js';
-import userGeminiKeyApiHandler from './api/user-gemini-key.js';
-import updafaInventoryApiHandler from './api/updafa-inventory.js';
-import sabdakoshApiHandler from './api/sabdakosh.js';
-import syncParityApiHandler from './api/sync-parity.js';
-import {
-  getUserSavedGeminiKeySecret,
-  verifyFirebaseTokenAndResolveRole,
-} from './src/services/tursoGitHubStore.js';
-import { scanAllPdfsUpdafaInventory } from './src/services/updafaInventoryService.js';
+const cachedImport = <T>(loader: () => Promise<T>) => {
+  let p: Promise<T> | null = null;
+  return () => (p ??= loader());
+};
+
+const getGeminiPdfSummaryMod = cachedImport(() => import('./src/services/geminiPdfSummaryService.js'));
+const getGeminiDafaSummaryMod = cachedImport(() => import('./src/services/geminiDafaSummaryService.js'));
+const getGeminiTitleRepairMod = cachedImport(() => import('./src/services/geminiTitleRepairService.js'));
+const getGeminiChatSearchMod = cachedImport(() => import('./src/services/geminiChatAndSearchService.js'));
+const getGeminiVoiceMod = cachedImport(() => import('./src/services/geminiVoiceService.js'));
+const getFreeEdgeTtsMod = cachedImport(() => import('./src/services/freeEdgeTtsService.js'));
+const getGeminiKeyPoolMod = cachedImport(() => import('./src/services/geminiKeyPool.js'));
+const getGeminiSmartSearchMod = cachedImport(() => import('./src/services/geminiSmartSearchService.js'));
+const getGeminiReportAnalyzerMod = cachedImport(() => import('./src/services/geminiReportAnalyzerService.js'));
+const getPdfResolverMod = cachedImport(() => import('./src/services/pdfResolver.js'));
+const getPdfPageTextMod = cachedImport(() => import('./src/services/pdfPageTextService.js'));
+const getGithubAuthMod = cachedImport(() => import('./src/services/githubAuthHelper.js'));
+const getPdfSubmissionMod = cachedImport(() => import('./src/services/pdfSubmissionServer.js'));
+const getOfficialSourcesMod = cachedImport(() => import('./src/services/officialSourcesMonitor.js'));
+const getAdminsApiMod = cachedImport(() => import('./api/admins.js'));
+const getSummariesApiMod = cachedImport(() => import('./api/summaries.js'));
+const getGetSummariesApiMod = cachedImport(() => import('./api/get-summaries.js'));
+const getSaveSummaryApiMod = cachedImport(() => import('./api/save-summary.js'));
+const getDailyBackupApiMod = cachedImport(() => import('./api/daily-backup.js'));
+const getUserGeminiKeyApiMod = cachedImport(() => import('./api/user-gemini-key.js'));
+const getUpdafaInventoryApiMod = cachedImport(() => import('./api/updafa-inventory.js'));
+const getSabdakoshApiMod = cachedImport(() => import('./api/sabdakosh.js'));
+const getSyncParityApiMod = cachedImport(() => import('./api/sync-parity.js'));
+const getTursoStoreMod = cachedImport(() => import('./src/services/tursoGitHubStore.js'));
+const getUpdafaInventoryServiceMod = cachedImport(() => import('./src/services/updafaInventoryService.js'));
+
+class HttpServiceError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'GeminiServiceError';
+    this.status = status;
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const port = 3000;
+
+app.get('/api/health', (_req, res) => {
+  res.status(200).json({ ok: true });
+});
 
 // HTTP Brotli / Gzip response compression for JSON, JS, CSS, HTML, and SVG assets
 app.use((req, res, next) => {
@@ -270,6 +249,7 @@ app.use((req, res, next) => {
 // Dedicated large JSON limit ONLY for authenticated PDF upload staging
 app.post('/api/pdf-submissions/upload', express.json({ limit: '38mb' }), async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, stageUserUploadedPdf } = await getPdfSubmissionMod();
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     const {
       folderId,
@@ -302,7 +282,10 @@ app.post('/api/pdf-submissions/upload', express.json({ limit: '38mb' }), async (
 app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, res) => {
   try {
     const body = req.body || {};
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ transcribeAudioWithGemini }, creds] = await Promise.all([
+      getGeminiVoiceMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await transcribeAudioWithGemini(
       String(body.audioBase64 || ''),
       body.mimeType ? String(body.mimeType) : undefined,
@@ -324,7 +307,10 @@ app.post('/api/gemini/transcribe', express.json({ limit: '10mb' }), async (req, 
 app.post('/api/gemini/analyze-document', express.json({ limit: '18mb' }), async (req, res) => {
   try {
     const body = req.body || {};
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ analyzeUploadedDocumentForLaws }, creds] = await Promise.all([
+      getGeminiReportAnalyzerMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await analyzeUploadedDocumentForLaws({
       fileName: String(body.fileName || 'document'),
       mimeType: String(body.mimeType || 'text/plain'),
@@ -347,7 +333,10 @@ app.post('/api/gemini/analyze-document', express.json({ limit: '18mb' }), async 
 app.post('/api/gemini/generate-report', express.json({ limit: '4mb' }), async (req, res) => {
   try {
     const body = req.body || {};
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ generateStructuredLegalReport }, creds] = await Promise.all([
+      getGeminiReportAnalyzerMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const report = await generateStructuredLegalReport({
       topic: String(body.topic || ''),
       templateType: body.templateType,
@@ -370,7 +359,10 @@ app.post('/api/gemini/generate-report', express.json({ limit: '4mb' }), async (r
 app.post('/api/gemini/locate-highlight', express.json({ limit: '4mb' }), async (req, res) => {
   try {
     const body = req.body || {};
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ locatePdfHighlightInScannedPage }, creds] = await Promise.all([
+      getGeminiReportAnalyzerMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await locatePdfHighlightInScannedPage({
       imageBase64: String(body.imageBase64 || ''),
       mimeType: body.mimeType ? String(body.mimeType) : 'image/jpeg',
@@ -389,32 +381,40 @@ app.post('/api/gemini/locate-highlight', express.json({ limit: '4mb' }), async (
 });
 
 // Turso + GitHub Admins, Summaries, Backups & Per-User Gemini Key APIs
-app.all('/api/admins', express.json({ limit: '2mb' }), (req, res) => {
-  void adminsApiHandler(req, res);
+app.all('/api/admins', express.json({ limit: '2mb' }), async (req, res) => {
+  const { default: handler } = await getAdminsApiMod();
+  return handler(req, res);
 });
-app.all('/api/summaries', express.json({ limit: '15mb' }), (req, res) => {
-  void summariesApiHandler(req, res);
+app.all('/api/summaries', express.json({ limit: '15mb' }), async (req, res) => {
+  const { default: handler } = await getSummariesApiMod();
+  return handler(req, res);
 });
-app.all('/api/get-summaries', express.json({ limit: '2mb' }), (req, res) => {
-  void getSummariesApiHandler(req, res);
+app.all('/api/get-summaries', express.json({ limit: '2mb' }), async (req, res) => {
+  const { default: handler } = await getGetSummariesApiMod();
+  return handler(req, res);
 });
-app.all('/api/save-summary', express.json({ limit: '15mb' }), (req, res) => {
-  void saveSummaryApiHandler(req, res);
+app.all('/api/save-summary', express.json({ limit: '15mb' }), async (req, res) => {
+  const { default: handler } = await getSaveSummaryApiMod();
+  return handler(req, res);
 });
-app.all('/api/daily-backup', express.json({ limit: '2mb' }), (req, res) => {
-  void dailyBackupApiHandler(req, res);
+app.all('/api/daily-backup', express.json({ limit: '2mb' }), async (req, res) => {
+  const { default: handler } = await getDailyBackupApiMod();
+  return handler(req, res);
 });
-app.all('/api/sync-parity', express.json({ limit: '1mb' }), (req, res) => {
-  void syncParityApiHandler(req, res);
+app.all('/api/sync-parity', express.json({ limit: '1mb' }), async (req, res) => {
+  const { default: handler } = await getSyncParityApiMod();
+  return handler(req, res);
 });
-app.all('/api/user-gemini-key', express.json({ limit: '64kb' }), (req, res) => {
-  void userGeminiKeyApiHandler(req, res);
+app.all('/api/user-gemini-key', express.json({ limit: '64kb' }), async (req, res) => {
+  const { default: handler } = await getUserGeminiKeyApiMod();
+  return handler(req, res);
 });
 
 app.use(express.json({ limit: '2mb' }));
 
 // 0. Gemini Multi-Key Pool Status (counts only, zero secret values)
-app.get('/api/gemini/pool-status', (_req, res) => {
+app.get('/api/gemini/pool-status', async (_req, res) => {
+  const { getGeminiPoolStatus } = await getGeminiKeyPoolMod();
   res.json({ success: true, ...getGeminiPoolStatus() });
 });
 
@@ -425,6 +425,10 @@ app.get('/api/gemini/verify-keys', async (req, res) => {
       res.status(401).json({ success: false, error: 'Authentication required' });
       return;
     }
+    const [{ verifyFirebaseTokenAndResolveRole }, { verifyAllGeminiKeys }] = await Promise.all([
+      getTursoStoreMod(),
+      getGeminiKeyPoolMod(),
+    ]);
     const caller = await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null);
     if (!caller?.uid) {
       res.status(401).json({ success: false, error: 'Invalid or expired authentication token' });
@@ -447,6 +451,7 @@ app.get('/api/gemini/verify-keys', async (req, res) => {
 app.post('/api/gemini/validate-user-key', async (req, res) => {
   try {
     const { apiKey } = req.body || {};
+    const { validateUserGeminiKey } = await getGeminiSmartSearchMod();
     const result = await validateUserGeminiKey(String(apiKey || ''));
     res.json({ success: result.valid, ...result });
   } catch (err: any) {
@@ -462,7 +467,10 @@ app.post('/api/gemini/validate-user-key', async (req, res) => {
 app.post('/api/gemini/smart-search', async (req, res) => {
   try {
     const body = req.body || {};
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ runSmartLegalSearchWithUserKey }, creds] = await Promise.all([
+      getGeminiSmartSearchMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await runSmartLegalSearchWithUserKey({
       query: String(body.query || ''),
       userApiKey: creds.userApiKey || '',
@@ -507,7 +515,7 @@ function cleanGeminiErrorMessage(raw: string, fallback: string): string {
 }
 
 function sendGeminiErrorJson(res: express.Response, err: any, fallbackMessage: string) {
-  const upstreamStatus = err instanceof GeminiServiceError ? err.status : 500;
+  const upstreamStatus = typeof err?.status === 'number' ? err.status : 500;
   const safeMessage = cleanGeminiErrorMessage(String(err?.message || ''), fallbackMessage);
 
   // AI Studio nginx intercepts 403, 502, 503, 504 with HTML pages (/forbidden.html, /warmup.html).
@@ -552,6 +560,8 @@ async function resolveUserGeminiCredentials(
 
   const authHeader = req.headers.authorization;
   if (authHeader) {
+    const { verifyFirebaseTokenAndResolveRole, getUserSavedGeminiKeySecret } =
+      await getTursoStoreMod();
     let caller: Awaited<ReturnType<typeof verifyFirebaseTokenAndResolveRole>> | null = null;
     try {
       caller = await verifyFirebaseTokenAndResolveRole(authHeader);
@@ -578,14 +588,14 @@ async function resolveUserGeminiCredentials(
           allowServerKey: true,
         };
       }
-      throw new GeminiServiceError(
+      throw new HttpServiceError(
         403,
         'Owner को सर्भर Gemini Key सामान्य प्रयोगकर्ताका लागि प्रयोग हुँदैन। कृपया बाह्य इन्टरनेट वा Gemini AI को लागि आफ्नै व्यक्तिगत Gemini API Key राख्नुहोस्।'
       );
     }
   }
 
-  throw new GeminiServiceError(
+  throw new HttpServiceError(
     403,
     'Owner को सर्भर Gemini Key सार्वजनिक रूपमा प्रयोग हुँदैन। कृपया आफ्नै व्यक्तिगत Gemini API Key राख्नुहोस् (वा Gemini Key बिना नै स्थानीय खोज र आवाज निर्देशन चलाउनुहोस्)।'
   );
@@ -604,7 +614,10 @@ app.post('/api/gemini/summarize-pdf', async (req, res) => {
       customQuestion,
       useFastFallback,
     } = body;
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const [{ summarizePdfWithGemini }, creds] = await Promise.all([
+      getGeminiPdfSummaryMod(),
+      resolveUserGeminiCredentials(req, body),
+    ]);
     const summary = await summarizePdfWithGemini({
       pdfPath: String(pdfPath || ''),
       mode,
@@ -629,7 +642,10 @@ app.post('/api/gemini/summarize-dafas', async (req, res) => {
   try {
     const body = req.body || {};
     const { pdfPath, items, useFastFallback, mode } = body;
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const [{ summarizeDafasBatchWithGemini }, creds] = await Promise.all([
+      getGeminiDafaSummaryMod(),
+      resolveUserGeminiCredentials(req, body),
+    ]);
     const safeMode = mode === 'updafa' || mode === 'dafa' ? mode : 'full';
     const results = await summarizeDafasBatchWithGemini(
       String(pdfPath || ''),
@@ -652,11 +668,13 @@ app.post('/api/gemini/summarize-dafas', async (req, res) => {
 app.post('/api/_maintenance/repair-titles', async (req, res) => {
   try {
     const authHeader = req.headers.authorization;
+    const { verifyFirebaseTokenAndResolveRole } = await getTursoStoreMod();
     const caller = authHeader ? await verifyFirebaseTokenAndResolveRole(authHeader).catch(() => null) : null;
     if (!caller?.isAdminOrOwner) {
       return res.status(403).json({ success: false, error: 'Owner/Admin permission required' });
     }
     const { pdfPath, items, model, omitCorruptedText } = req.body || {};
+    const { repairTitlesBatchFromPdf } = await getGeminiTitleRepairMod();
     const results = await repairTitlesBatchFromPdf(String(pdfPath || ''), items || [], {
       model: model ? String(model) : undefined,
       omitCorruptedText: Boolean(omitCorruptedText),
@@ -672,7 +690,10 @@ app.post('/api/gemini/chat', async (req, res) => {
   try {
     const body = req.body || {};
     const { history, message, taskMode, enableSearch, activeContext } = body;
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ chatWithLegalAssistant }, creds] = await Promise.all([
+      getGeminiChatSearchMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await chatWithLegalAssistant({
       history: Array.isArray(history) ? history : [],
       message: String(message || ''),
@@ -695,7 +716,10 @@ app.post('/api/gemini/search-grounding', async (req, res) => {
   try {
     const body = req.body || {};
     const { query, contextTitle } = body;
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ searchLegalUpdatesWithGrounding }, creds] = await Promise.all([
+      getGeminiChatSearchMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await searchLegalUpdatesWithGrounding({
       query: String(query || ''),
       contextTitle: contextTitle ? String(contextTitle) : undefined,
@@ -715,7 +739,10 @@ app.post('/api/gemini/tts', async (req, res) => {
   try {
     const body = req.body || {};
     const { text, style, language, ttsModel } = body;
-    const ttsCreds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ generateSpeechTtsWithGemini }, ttsCreds] = await Promise.all([
+      getGeminiVoiceMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const safeVoice = 'Sadaltager' as const;
     const safeStyle = 'nepali_documentary' as const;
     const safeTtsModel =
@@ -774,6 +801,7 @@ app.post('/api/free-tts', async (req, res) => {
       res.status(400).json({ success: false, error: 'आवाज निकाल्न पाठ आवश्यक छ।' });
       return;
     }
+    const { generateFreeMaleNepaliTts } = await getFreeEdgeTtsMod();
     const result = await generateFreeMaleNepaliTts(text, { language });
     res.json({ success: true, ...result });
   } catch (err: any) {
@@ -789,7 +817,10 @@ app.post('/api/gemini/voice-command', async (req, res) => {
   try {
     const body = req.body || {};
     const { transcript, activeContext, preferredLanguage } = body;
-    const creds = await resolveUserGeminiCredentials(req, body, false);
+    const [{ parseVoiceCommandWithGemini }, creds] = await Promise.all([
+      getGeminiVoiceMod(),
+      resolveUserGeminiCredentials(req, body, false),
+    ]);
     const result = await parseVoiceCommandWithGemini({
       transcript: String(transcript || ''),
       preferredLanguage:
@@ -811,7 +842,10 @@ app.post('/api/gemini/folder11-research', async (req, res) => {
   try {
     const body = req.body || {};
     const { existingPdfs } = body;
-    const creds = await resolveUserGeminiCredentials(req, body);
+    const [{ runFolder11ResearchWithGemini }, creds] = await Promise.all([
+      getGeminiVoiceMod(),
+      resolveUserGeminiCredentials(req, body),
+    ]);
     const result = await runFolder11ResearchWithGemini(
       creds.userApiKey,
       Array.isArray(existingPdfs) ? existingPdfs.map(x => String(x || '')) : [],
@@ -835,6 +869,7 @@ app.get('/api/pdf-proxy', async (req, res) => {
 
     const isDownload = req.query.download === '1';
 
+    const { resolvePdfForProxy } = await getPdfResolverMod();
     const { filePath, source } = await resolvePdfForProxy(pdfPath);
     const downloadName = path.basename(pdfPath).replace(/["\r\n]/g, '');
 
@@ -886,6 +921,7 @@ app.get('/api/pdf-page-text', async (req, res) => {
     }
     const page = parseInt(String(req.query.page || '1'), 10) || 1;
     const span = parseInt(String(req.query.span || '1'), 10) || 1;
+    const { extractPdfPageTextForCompare } = await getPdfPageTextMod();
     const data = await extractPdfPageTextForCompare(pdfPath, page, span);
     return res.json({ success: true, ...data });
   } catch (err: any) {
@@ -899,6 +935,7 @@ app.get('/api/pdf-page-text', async (req, res) => {
 // 4c. PDF Submission Queue, Staged File Preview, Approved Manifest & Admin/Owner Repo Approval
 app.get('/api/pdf-submissions/approved', async (_req, res) => {
   try {
+    const { readApprovedUploadsManifest } = await getPdfSubmissionMod();
     const items = await readApprovedUploadsManifest();
     return res.json({ success: true, items });
   } catch {
@@ -908,6 +945,7 @@ app.get('/api/pdf-submissions/approved', async (_req, res) => {
 
 app.get('/api/pdf-submissions/pending-queue', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, listServerStagingQueue } = await getPdfSubmissionMod();
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     const all = await listServerStagingQueue();
     const visible = user.isAdminOrOwner
@@ -924,6 +962,8 @@ app.get('/api/pdf-submissions/pending-queue', async (req, res) => {
 
 app.get('/api/pdf-submissions/staging-file/:stagingId', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, listServerStagingQueue, resolveStagedPdfPath } =
+      await getPdfSubmissionMod();
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     const stagingId = String(req.params.stagingId || '').trim();
     const all = await listServerStagingQueue();
@@ -945,6 +985,12 @@ app.get('/api/pdf-submissions/staging-file/:stagingId', async (req, res) => {
 
 app.get('/api/pdf-submissions/screenshot/:stagingId', async (req, res) => {
   try {
+    const {
+      verifyBearerFirebaseUser,
+      listServerStagingQueue,
+      resolveStagedScreenshotBuffer,
+      resolveStagedScreenshotPath,
+    } = await getPdfSubmissionMod();
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     const stagingId = String(req.params.stagingId || '').trim();
     const all = await listServerStagingQueue();
@@ -974,6 +1020,7 @@ app.get('/api/pdf-submissions/screenshot/:stagingId', async (req, res) => {
 
 app.post('/api/pdf-submissions/review', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, reviewPdfSubmissionOnServer } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1019,6 +1066,10 @@ app.post('/api/pdf-submissions/review', async (req, res) => {
 // 4d. Official Nepal Legal Sources (Law Commission, Department of Printing, Supreme Court) New PDF Monitor (Admin/Owner only)
 app.get('/api/official-sources/check-new-pdfs', async (req, res) => {
   try {
+    const [{ verifyBearerFirebaseUser }, { checkOfficialNepalLegalSources }] = await Promise.all([
+      getPdfSubmissionMod(),
+      getOfficialSourcesMod(),
+    ]);
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!user.isAdminOrOwner) {
       return res.status(403).json({
@@ -1037,6 +1088,10 @@ app.get('/api/official-sources/check-new-pdfs', async (req, res) => {
 
 app.post('/api/official-sources/mark-seen', async (req, res) => {
   try {
+    const [{ verifyBearerFirebaseUser }, { markOfficialSourcesSeen }] = await Promise.all([
+      getPdfSubmissionMod(),
+      getOfficialSourcesMod(),
+    ]);
     const user = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!user.isAdminOrOwner) {
       return res.status(403).json({
@@ -1059,6 +1114,10 @@ app.post('/api/official-sources/mark-seen', async (req, res) => {
 // 4e. Direct Official PDF Import to Repo, GitHub Repo Diff Scan/Sync, Modify, Remove & Custom 10-Col Rows
 app.get('/api/repo-pdfs/state', async (_req, res) => {
   try {
+    const [{ readRepoLiveState }, { resolveGitHubToken }] = await Promise.all([
+      getPdfSubmissionMod(),
+      getGithubAuthMod(),
+    ]);
     const state = await readRepoLiveState();
     const gh = resolveGitHubToken();
     return res.json({
@@ -1076,6 +1135,7 @@ app.get('/api/repo-pdfs/state', async (_req, res) => {
 });
 app.post('/api/official-sources/import-to-repo', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, importOfficialPdfToRepo } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1104,6 +1164,7 @@ app.post('/api/official-sources/import-to-repo', async (req, res) => {
 
 app.get('/api/repo-pdfs/scan-github', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, scanGitHubRepoPdfDiffs } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1122,6 +1183,8 @@ app.get('/api/repo-pdfs/scan-github', async (req, res) => {
 
 app.post('/api/repo-pdfs/github-config', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, saveActiveGitHubRepoConfig, scanGitHubRepoPdfDiffs } =
+      await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1150,6 +1213,7 @@ app.post('/api/repo-pdfs/github-config', async (req, res) => {
 
 app.post('/api/repo-pdfs/sync-github', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, syncGitHubPdfToPortal } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1201,6 +1265,7 @@ app.post('/api/repo-pdfs/sync-github', async (req, res) => {
 
 app.post('/api/repo-pdfs/dismiss-github-diff', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, dismissGitHubDiffAlert } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1224,6 +1289,7 @@ app.post('/api/repo-pdfs/dismiss-github-diff', async (req, res) => {
 
 app.post('/api/repo-pdfs/modify', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, modifyRepoPdf } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1262,6 +1328,7 @@ app.post('/api/repo-pdfs/modify', async (req, res) => {
 
 app.post('/api/repo-pdfs/remove', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, removeRepoPdf } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isOwner) {
       return res.status(403).json({
@@ -1285,6 +1352,7 @@ app.post('/api/repo-pdfs/remove', async (req, res) => {
 
 app.post('/api/repo-pdfs/save-rows', async (req, res) => {
   try {
+    const { verifyBearerFirebaseUser, saveCustomLegalRowsForPdf } = await getPdfSubmissionMod();
     const reviewer = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!reviewer.isAdminOrOwner) {
       return res.status(403).json({
@@ -1313,11 +1381,16 @@ app.post('/api/repo-pdfs/save-rows', async (req, res) => {
 
 // 4f. Updafa Inventory Count & Scan Endpoints (Turso + JSON)
 app.all('/api/updafa-inventory', async (req, res) => {
-  return updafaInventoryApiHandler(req, res);
+  const { default: handler } = await getUpdafaInventoryApiMod();
+  return handler(req, res);
 });
 
 app.post('/api/updafa-inventory/scan', async (req, res) => {
   try {
+    const [{ verifyBearerFirebaseUser }, { scanAllPdfsUpdafaInventory }] = await Promise.all([
+      getPdfSubmissionMod(),
+      getUpdafaInventoryServiceMod(),
+    ]);
     const caller = await verifyBearerFirebaseUser(req.headers.authorization);
     if (!caller.isAdminOrOwner) {
       return res.status(403).json({
@@ -1346,10 +1419,12 @@ app.post('/api/updafa-inventory/scan', async (req, res) => {
 
 // 4g. Sabdakosh Dictionary Endpoints (Turso + JSON + GitHub Sync + External AI Extractor)
 app.all('/api/sabdakosh', async (req, res) => {
-  return sabdakoshApiHandler(req, res);
+  const { default: handler } = await getSabdakoshApiMod();
+  return handler(req, res);
 });
 app.all('/api/sabdakosh/*', async (req, res) => {
-  return sabdakoshApiHandler(req, res);
+  const { default: handler } = await getSabdakoshApiMod();
+  return handler(req, res);
 });
 
 // Ensure unmatched /api/* routes never fall back to HTML

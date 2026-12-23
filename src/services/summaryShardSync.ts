@@ -288,6 +288,20 @@ export function writeSummaryShardsToLocalAndPublic(
         // Read-only filesystem on Vercel serverless is expected
       }
     }
+  } else if (options?.alsoWriteMonolithIfSmall) {
+    // Once sharded dataset exceeds monolith threshold, remove stale monolith files so fallbacks never read outdated snapshots
+    for (const rel of [
+      path.resolve(process.cwd(), 'data', 'summaries.json'),
+      path.resolve(process.cwd(), 'public', 'data', 'summaries.json'),
+    ]) {
+      try {
+        if (fs.existsSync(rel)) {
+          fs.unlinkSync(rel);
+        }
+      } catch {
+        // ignore read-only fs
+      }
+    }
   }
 
   return { wroteLocal, wrotePublic };

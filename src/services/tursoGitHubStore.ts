@@ -1557,8 +1557,22 @@ async function readSummariesFallbackFromGitHub(options: {
   };
 }
 
+export interface TursoDeltaHeadInfo {
+  totalPdf: number;
+  maxPdfUpdatedAt: string;
+  totalDafa: number;
+  maxDafaUpdatedAt: string;
+  totalMeta: number;
+  maxMetaUpdatedAt: string;
+  totalUpdafaInventory: number;
+  maxUpdafaUpdatedAt: string;
+  totalSabdakosh: number;
+  maxSabdakoshUpdatedAt: string;
+  maxUpdatedAt: string;
+}
+
 export async function readAllSummariesFromTurso(options?: {
-  type?: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata';
+  type?: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata' | 'delta-head';
   docId?: string;
   pdfPath?: string;
   since?: string;
@@ -1574,6 +1588,7 @@ export async function readAllSummariesFromTurso(options?: {
   totalDafas?: number;
   hasMore?: boolean;
   nextOffset?: number | null;
+  deltaHead?: TursoDeltaHeadInfo;
 }> {
   const type = options?.type || 'all';
   const docId = String(options?.docId || '').trim();
@@ -1588,6 +1603,85 @@ export async function readAllSummariesFromTurso(options?: {
   const rawOffset = Number(options?.offset);
   const offset =
     Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+
+  if (type === 'delta-head') {
+    if (isTursoConfigured()) {
+      try {
+        const deltaHead = await runTursoRead(async client => {
+          const [pdfRs, dafaRs, metaRs, upRs, sabdaRs] = await Promise.all([
+            client.execute(`SELECT COUNT(*) AS cnt, MAX(updated_at) AS max_u FROM pdf_summaries WHERE is_public = 1`),
+            client.execute(`SELECT COUNT(*) AS cnt, MAX(updated_at) AS max_u FROM dafa_summaries WHERE is_public = 1`),
+            client.execute(`SELECT COUNT(*) AS cnt, MAX(updated_at) AS max_u FROM pdf_metadata`),
+            client.execute(`SELECT COUNT(*) AS cnt, MAX(updated_at) AS max_u FROM updafa_inventory`).catch(() => ({ rows: [] as any[] })),
+            client.execute(`SELECT COUNT(*) AS cnt, MAX(updated_at) AS max_u FROM sabdakosh_entries`).catch(() => ({ rows: [] as any[] })),
+          ]);
+          const totalPdf = Number((pdfRs.rows[0] as any)?.cnt ?? 0);
+          const maxPdfUpdatedAt = String((pdfRs.rows[0] as any)?.max_u || '');
+          const totalDafa = Number((dafaRs.rows[0] as any)?.cnt ?? 0);
+          const maxDafaUpdatedAt = String((dafaRs.rows[0] as any)?.max_u || '');
+          const totalMeta = Number((metaRs.rows[0] as any)?.cnt ?? 0);
+          const maxMetaUpdatedAt = String((metaRs.rows[0] as any)?.max_u || '');
+          const totalUpdafaInventory = Number((upRs.rows[0] as any)?.cnt ?? 0);
+          const maxUpdafaUpdatedAt = String((upRs.rows[0] as any)?.max_u || '');
+          const totalSabdakosh = Number((sabdaRs.rows[0] as any)?.cnt ?? 0);
+          const maxSabdakoshUpdatedAt = String((sabdaRs.rows[0] as any)?.max_u || '');
+          const maxUpdatedAt = [maxPdfUpdatedAt, maxDafaUpdatedAt, maxMetaUpdatedAt]
+            .filter(Boolean)
+            .sort()
+            .pop() || '';
+          return {
+            totalPdf,
+            maxPdfUpdatedAt,
+            totalDafa,
+            maxDafaUpdatedAt,
+            totalMeta,
+            maxMetaUpdatedAt,
+            totalUpdafaInventory,
+            maxUpdafaUpdatedAt,
+            totalSabdakosh,
+            maxSabdakoshUpdatedAt,
+            maxUpdatedAt,
+          };
+        });
+        return {
+          tursoConfigured: true,
+          source: 'turso',
+          fallbackUsed: false,
+          pdfSummaries: [],
+          dafaSummaries: [],
+          pdfMetadata: [],
+          deltaHead,
+        };
+      } catch {
+        // fall through to manifest fallback
+      }
+    }
+    const manifest = await readFallbackJsonFromGitHubOrLocal<SummaryShardManifest>(
+      'data/summary-shards/manifest.json'
+    );
+    const maxU = String(manifest?.updatedAt || '');
+    return {
+      tursoConfigured: isTursoConfigured(),
+      source: 'github',
+      fallbackUsed: true,
+      pdfSummaries: [],
+      dafaSummaries: [],
+      pdfMetadata: [],
+      deltaHead: {
+        totalPdf: Number(manifest?.totalPdf ?? 0),
+        maxPdfUpdatedAt: maxU,
+        totalDafa: Number(manifest?.totalDafa ?? 0),
+        maxDafaUpdatedAt: maxU,
+        totalMeta: Number(manifest?.totalMeta ?? 0),
+        maxMetaUpdatedAt: maxU,
+        totalUpdafaInventory: 0,
+        maxUpdafaUpdatedAt: '',
+        totalSabdakosh: 0,
+        maxSabdakoshUpdatedAt: '',
+        maxUpdatedAt: maxU,
+      },
+    };
+  }
 
   if (!isTursoConfigured()) {
     return readSummariesFallbackFromGitHub({

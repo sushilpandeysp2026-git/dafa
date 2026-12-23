@@ -592,12 +592,18 @@ export function sanitizeDafaSummaryItem<T extends DafaSummaryItem>(item: T): T {
   return out;
 }
 
+const SANITIZE_PDF_ITEM_CACHE = new WeakMap<object, PdfSummaryResult>();
+
 export function sanitizePdfSummaryResult(
   result: PdfSummaryResult,
   language: string
 ): PdfSummaryResult {
   if (language === 'en') return result;
-  return {
+  if (result && typeof result === 'object') {
+    const hit = SANITIZE_PDF_ITEM_CACHE.get(result as object);
+    if (hit) return hit;
+  }
+  const out: PdfSummaryResult = {
     ...result,
     documentTitle: sanitizeNepaliSummaryText(result.documentTitle) || result.documentTitle,
     overview: sanitizeNepaliSummaryText(result.overview) || result.overview,
@@ -620,6 +626,10 @@ export function sanitizePdfSummaryResult(
       ? sanitizeNepaliSummaryText(result.customAnswer) || result.customAnswer
       : '',
   };
+  if (result && typeof result === 'object') {
+    SANITIZE_PDF_ITEM_CACHE.set(result as object, out);
+  }
+  return out;
 }
 
 export function mergePdfSummariesWithRepairs(
@@ -628,19 +638,15 @@ export function mergePdfSummariesWithRepairs(
 ): StoredPdfSummaryRecord[] {
   const map = new Map<string, StoredPdfSummaryRecord>();
   for (const rec of firestorePdfs) {
-    const cleaned = {
-      ...rec,
-      ...sanitizePdfSummaryResult(rec, rec.language || 'ne'),
-    };
-    map.set(rec.docId, cleaned);
+    const lang = rec.language || 'ne';
+    const sanitized = sanitizePdfSummaryResult(rec, lang);
+    map.set(rec.docId, sanitized === rec ? rec : { ...rec, ...sanitized });
   }
   for (const rep of repairedPdfs) {
     const existing = map.get(rep.docId);
     if (!existing || isDirtyOrIncompletePdfRecord(existing)) {
-      map.set(rep.docId, {
-        ...rep,
-        ...sanitizePdfSummaryResult(rep, rep.language || 'ne'),
-      });
+      const sanitized = sanitizePdfSummaryResult(rep, rep.language || 'ne');
+      map.set(rep.docId, sanitized === rep ? rep : { ...rep, ...sanitized });
     }
   }
   return Array.from(map.values());
@@ -653,10 +659,7 @@ export function mergeDafaSummariesWithRepairs(
   const map = new Map<string, StoredDafaSummaryRecord>();
   for (const rec of firestoreDafas) {
     const cleaned = sanitizeDafaSummaryItem(rec);
-    map.set(rec.docId, {
-      ...rec,
-      ...cleaned,
-    });
+    map.set(rec.docId, cleaned);
   }
   for (const rep of repairedDafas) {
     const existing = map.get(rep.docId);

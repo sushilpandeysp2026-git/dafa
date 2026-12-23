@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 function copyDirRecursiveSync(
   srcDir: string,
   destDir: string,
-  options?: { excludeSubpaths?: string[] }
+  options?: { excludeSubpaths?: string[]; preferHardlink?: boolean }
 ) {
   if (!fs.existsSync(srcDir)) return;
   fs.mkdirSync(destDir, { recursive: true });
@@ -28,10 +28,28 @@ function copyDirRecursiveSync(
     if (entry.isDirectory()) {
       copyDirRecursiveSync(srcPath, destPath, options);
     } else if (entry.isFile()) {
+      const sStat = fs.statSync(srcPath);
       if (fs.existsSync(destPath)) {
-        const sStat = fs.statSync(srcPath);
         const dStat = fs.statSync(destPath);
+        if (options?.preferHardlink && sStat.ino === dStat.ino && sStat.dev === dStat.dev) {
+          continue;
+        }
         if (sStat.size === dStat.size && sStat.mtimeMs <= dStat.mtimeMs) continue;
+        if (options?.preferHardlink) {
+          try {
+            fs.unlinkSync(destPath);
+          } catch {
+            // fallback below
+          }
+        }
+      }
+      if (options?.preferHardlink) {
+        try {
+          fs.linkSync(srcPath, destPath);
+          continue;
+        } catch {
+          // Cross-device or filesystem does not allow hardlinks; fall back to copy
+        }
       }
       fs.copyFileSync(srcPath, destPath);
     }
@@ -103,6 +121,7 @@ function copyRepoDataToPublicPlugin(): Plugin {
   };
   return {
     name: 'copy-repo-data-to-public',
+    apply: 'build',
     buildStart() {
       syncFiles();
     },
@@ -110,9 +129,10 @@ function copyRepoDataToPublicPlugin(): Plugin {
       const publicDir = path.resolve(__dirname, 'public');
       const distDir = path.resolve(__dirname, 'dist');
       try {
-        // Incrementally sync public/ into dist/ while skipping 96MB workspace-only assets/aistudio
+        // Incrementally link/sync public/ into dist/ while skipping 106MB workspace-only assets/aistudio
         copyDirRecursiveSync(publicDir, distDir, {
           excludeSubpaths: [path.join('assets', 'aistudio')],
+          preferHardlink: true,
         });
         const distDebugAssets = path.resolve(distDir, 'assets', 'aistudio');
         if (fs.existsSync(distDebugAssets)) {

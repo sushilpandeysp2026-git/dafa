@@ -61,7 +61,10 @@ import {
   scorePreparedLegalRowMatch,
   splitTextForHighlight,
 } from '../utils/legalSearch';
-import { buildDafaSummaryDocId } from '../utils/summaryDocIds';
+import {
+  findBestDafaRecordForRow,
+  getCachedCanonicalDafaLookupIndex,
+} from '../utils/summaryDocIds';
 import { toDevaDigits } from '../utils/summaryCoverage';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
@@ -206,9 +209,10 @@ export const MarkdownPdfSyncView: React.FC<MarkdownPdfSyncViewProps> = ({
 
   const activeRowDafaMap = useMemo(() => {
     const m = new Map<LegalRow, StoredDafaSummaryRecord>();
-    if (!cachedDafaMap) return m;
+    if (!cachedDafaMap || cachedDafaMap.size === 0) return m;
+    const canonicalIdx = getCachedCanonicalDafaLookupIndex(cachedDafaMap);
     for (const r of activeDocRows) {
-      const rec = cachedDafaMap.get(buildDafaSummaryDocId(r));
+      const rec = findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx);
       if (rec) m.set(r, rec);
     }
     return m;

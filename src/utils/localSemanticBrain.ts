@@ -82,17 +82,26 @@ export function getCanonicalLegalRowKey(row: LegalRow): string {
   return `${row.folder_id || ''}__${row.subfolder_id || ''}__${row.pdf_path || row.pdf_name || ''}__${sec}__${anu}__${pg}__${title}`;
 }
 
+const PDF_OVERVIEW_INDEX_CACHE = new WeakMap<
+  StoredPdfSummaryRecord[],
+  Map<string, string>
+>();
+const EMPTY_PDF_OVERVIEW_MAP = new Map<string, string>();
+
 function buildPdfSummaryOverviewIndex(
   pdfSummaries?: StoredPdfSummaryRecord[]
 ): Map<string, string> {
+  if (!pdfSummaries || pdfSummaries.length === 0) return EMPTY_PDF_OVERVIEW_MAP;
+  const cached = PDF_OVERVIEW_INDEX_CACHE.get(pdfSummaries);
+  if (cached) return cached;
   const map = new Map<string, string>();
-  if (!pdfSummaries || pdfSummaries.length === 0) return map;
   for (const ps of pdfSummaries) {
     const key = canonicalDedupDocKey(ps.pdfName || ps.pdfPath);
     if (!key || map.has(key)) continue;
     const overview = (ps.overview || '').replace(/\s+/g, ' ').trim();
     if (overview) map.set(key, overview.slice(0, 260));
   }
+  PDF_OVERVIEW_INDEX_CACHE.set(pdfSummaries, map);
   return map;
 }
 
@@ -100,7 +109,8 @@ function pickPreferredSummaryText(
   row: LegalRow,
   dafaMap?: Map<string, StoredDafaSummaryRecord>,
   canonicalIdx?: ReturnType<typeof getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>>,
-  pdfOverviewByDocKey?: Map<string, string>
+  pdfOverviewByDocKey?: Map<string, string>,
+  preResolvedRec?: StoredDafaSummaryRecord
 ): {
   fullSummary: string;
   compactWorkerSummary: string;
@@ -127,10 +137,12 @@ function pickPreferredSummaryText(
     }));
 
   const rec =
-    dafaMap && dafaMap.size > 0
-      ? (canonicalIdx ? findBestDafaRecordForRow(row, dafaMap, canonicalIdx) : undefined) ||
-        dafaMap.get(buildDafaSummaryDocId(row))
-      : undefined;
+    preResolvedRec !== undefined
+      ? preResolvedRec
+      : dafaMap && dafaMap.size > 0
+        ? (canonicalIdx ? findBestDafaRecordForRow(row, dafaMap, canonicalIdx) : undefined) ||
+          dafaMap.get(buildDafaSummaryDocId(row))
+        : undefined;
 
   if (!rec) {
     if (inlineSummary) {
@@ -268,11 +280,15 @@ const scopedBundleByRef = new WeakMap<LegalRow[], { sig: string; bundle: CachedS
 const scopedBundleLru = new Map<string, CachedSemanticBundle>();
 let bm25WarmupTimerId: number | null = null;
 
-let rowEntryCacheDafaSize = -1;
-let rowEntryCachePdfSize = -1;
-let cachedRowEntryByRow = new WeakMap<
+const cachedRowEntryByRow = new WeakMap<
   LegalRow,
-  { entry: FuseRowEntry; workerItem: WorkerLegalItem; workerDedupKey: string }
+  {
+    recRef: StoredDafaSummaryRecord | undefined;
+    overviewText: string;
+    entry: FuseRowEntry;
+    workerItem: WorkerLegalItem;
+    workerDedupKey: string;
+  }
 >();
 
 let cachedWorkerItems: WorkerLegalItem[] = [];
@@ -390,14 +406,11 @@ function ensureIndexesBuilt(
     return lruHit;
   }
 
-  if (rowEntryCacheDafaSize !== dafaSize || rowEntryCachePdfSize !== pdfSummarySize) {
-    cachedRowEntryByRow = new WeakMap();
-    rowEntryCacheDafaSize = dafaSize;
-    rowEntryCachePdfSize = pdfSummarySize;
-  }
-
-  let canonicalIdx: ReturnType<typeof getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>> | undefined;
-  let pdfOverviewByDocKey: Map<string, string> | undefined;
+  const canonicalIdx =
+    cachedDafaMap && cachedDafaMap.size > 0
+      ? getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>(cachedDafaMap)
+      : undefined;
+  const pdfOverviewByDocKey = buildPdfSummaryOverviewIndex(cachedPdfSummaries);
 
   const entries: FuseRowEntry[] = [];
   const entryByKey = new Map<string, FuseRowEntry>();
@@ -407,15 +420,22 @@ function ensureIndexesBuilt(
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    let cachedRowMeta = cachedRowEntryByRow.get(r);
-    if (!cachedRowMeta) {
-      if (!canonicalIdx && cachedDafaMap) {
-        canonicalIdx = getCachedCanonicalDafaLookupIndex<StoredDafaSummaryRecord>(cachedDafaMap);
-      }
-      if (!pdfOverviewByDocKey) {
-        pdfOverviewByDocKey = buildPdfSummaryOverviewIndex(cachedPdfSummaries);
-      }
+    const resolvedRec =
+      cachedDafaMap && cachedDafaMap.size > 0
+        ? findBestDafaRecordForRow(r, cachedDafaMap, canonicalIdx) ||
+          cachedDafaMap.get(buildDafaSummaryDocId(r))
+        : undefined;
+    const overviewText =
+      !resolvedRec && pdfOverviewByDocKey.size > 0
+        ? pdfOverviewByDocKey.get(canonicalDedupDocKey(r.pdf_name || r.pdf_path)) || ''
+        : '';
 
+    let cachedRowMeta = cachedRowEntryByRow.get(r);
+    if (
+      !cachedRowMeta ||
+      cachedRowMeta.recRef !== resolvedRec ||
+      cachedRowMeta.overviewText !== overviewText
+    ) {
       const rowKey = getCanonicalLegalRowKey(r);
       const displaySecId = getDisplaySectionId(r) || r.section_id || '';
       const displayAnuId = formatAnusuchiIdOnly(r.anusuchi_id) || r.anusuchi_id || '';
@@ -425,7 +445,8 @@ function ensureIndexesBuilt(
         r,
         cachedDafaMap,
         canonicalIdx,
-        pdfOverviewByDocKey
+        pdfOverviewByDocKey,
+        resolvedRec
       );
       const isLinking = isLinkingCompendiumFolder(r.folder_id || r.folder_name || r.pdf_path);
 
@@ -477,6 +498,8 @@ function ensureIndexesBuilt(
         .join(' | ');
 
       cachedRowMeta = {
+        recRef: resolvedRec,
+        overviewText,
         entry,
         workerDedupKey,
         workerItem: { id: rowKey, searchText },

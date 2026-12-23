@@ -205,17 +205,31 @@ export function stripDocPrefix(name: string): string {
     .trim();
 }
 
+const CANONICAL_PDF_KEY_CACHE = new Map<string, string>();
+const CANONICAL_DEDUP_KEY_CACHE = new Map<string, string>();
+const MAX_URL_KEY_CACHE = 8000;
+
 /**
  * Canonical normalized key for matching identical/repeated PDFs across folders
  * regardless of folder numeric prefixes (e.g. `१२.१. जग्गा...` === `जग्गा...`).
  */
 export function canonicalPdfKey(nameOrPath: string): string {
-  const base = (nameOrPath || '').split('/').pop() || '';
-  return stripDocPrefix(base.normalize('NFKC'))
+  const input = nameOrPath || '';
+  const hit = CANONICAL_PDF_KEY_CACHE.get(input);
+  if (hit !== undefined) return hit;
+
+  const base = input.split('/').pop() || '';
+  const result = stripDocPrefix(base.normalize('NFKC'))
     .replace(/अनसुूची/g, 'अनुसूची')
     .replace(/संबिधान/g, 'संविधान')
     .replace(/देबानी/g, 'देवानी')
     .toLowerCase();
+
+  if (CANONICAL_PDF_KEY_CACHE.size >= MAX_URL_KEY_CACHE) {
+    CANONICAL_PDF_KEY_CACHE.clear();
+  }
+  CANONICAL_PDF_KEY_CACHE.set(input, result);
+  return result;
 }
 
 /**
@@ -223,7 +237,11 @@ export function canonicalPdfKey(nameOrPath: string): string {
  * (e.g. Folder 5 vs Folder 10/11/12 copies with minor hyphen/spelling/date variations).
  */
 export function canonicalDedupDocKey(nameOrPath: string): string {
-  const base = canonicalPdfKey(nameOrPath || '')
+  const input = nameOrPath || '';
+  const hit = CANONICAL_DEDUP_KEY_CACHE.get(input);
+  if (hit !== undefined) return hit;
+
+  const base = canonicalPdfKey(input)
     .replace(/\.pdf$/i, '')
     .replace(/भुमि/g, 'भूमि')
     .replace(/संबिधान/g, 'संविधान')
@@ -233,6 +251,11 @@ export function canonicalDedupDocKey(nameOrPath: string): string {
     .replace(/(संगालो[-–\s]*[०-९0-9]+)\s*[-–]+\s*/g, '$1 ')
     .replace(/[\s,._\-–()[\]]+/g, ' ')
     .trim();
+
+  if (CANONICAL_DEDUP_KEY_CACHE.size >= MAX_URL_KEY_CACHE) {
+    CANONICAL_DEDUP_KEY_CACHE.clear();
+  }
+  CANONICAL_DEDUP_KEY_CACHE.set(input, base);
   return base;
 }
 

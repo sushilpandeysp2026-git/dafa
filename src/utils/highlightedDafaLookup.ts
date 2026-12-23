@@ -1,8 +1,8 @@
 import type { LegalRow, StoredDafaSummaryRecord, UpdafaSummaryItem } from '../types';
 import {
-  buildCanonicalDafaLookupIndex,
   buildDafaSummaryDocId,
   findBestDafaRecordForRow,
+  getCachedCanonicalDafaLookupIndex,
 } from './summaryDocIds';
 import { devaToNum, toDeva } from './markdownUtils';
 import { toPhysicalPdfPage } from './pdfPageMap';
@@ -128,6 +128,44 @@ function extractRowNormalizedId(row: LegalRow): { isAnu: boolean; idNorm: string
   return { isAnu: false, idNorm: titleM ? titleM[1] : '' };
 }
 
+const ROWS_BY_PDF_CACHE = new WeakMap<
+  LegalRow[],
+  { byPath: Map<string, LegalRow[]>; byCanon: Map<string, LegalRow[]> }
+>();
+
+function getCandidateRowsForPdf(allRows: LegalRow[], pdfPath: string): LegalRow[] {
+  let idx = ROWS_BY_PDF_CACHE.get(allRows);
+  if (!idx) {
+    const byPath = new Map<string, LegalRow[]>();
+    const byCanon = new Map<string, LegalRow[]>();
+    for (const r of allRows) {
+      if (r.pdf_path) {
+        let arr = byPath.get(r.pdf_path);
+        if (!arr) {
+          arr = [];
+          byPath.set(r.pdf_path, arr);
+        }
+        arr.push(r);
+      }
+      const canon = canonicalPdfKey(r.pdf_path || r.pdf_name);
+      if (canon) {
+        let arr = byCanon.get(canon);
+        if (!arr) {
+          arr = [];
+          byCanon.set(canon, arr);
+        }
+        arr.push(r);
+      }
+    }
+    idx = { byPath, byCanon };
+    ROWS_BY_PDF_CACHE.set(allRows, idx);
+  }
+  const direct = idx.byPath.get(pdfPath);
+  if (direct && direct.length > 0) return direct;
+  const canon = canonicalPdfKey(pdfPath);
+  return (canon ? idx.byCanon.get(canon) : undefined) || [];
+}
+
 function findCleanDafaRecord(
   row: LegalRow,
   cachedDafaMap: Map<string, StoredDafaSummaryRecord>
@@ -137,7 +175,7 @@ function findCleanDafaRecord(
     if (hasCleanUpdafaSummary(direct)) return direct;
   }
 
-  const index = buildCanonicalDafaLookupIndex(cachedDafaMap.values());
+  const index = getCachedCanonicalDafaLookupIndex(cachedDafaMap);
   const best = findBestDafaRecordForRow(row, cachedDafaMap, index);
   if (best && (!isDirtyOrIncompleteDafaRecord(best) || hasCleanUpdafaSummary(best))) {
     return best;
@@ -177,13 +215,7 @@ export function findHighlightedDafaSummary(params: {
     return null;
   }
 
-  const directRows = allRows.filter(r => r.pdf_path === pdfPath);
-  const candidateRows =
-    directRows.length > 0
-      ? directRows
-      : allRows.filter(
-          r => canonicalPdfKey(r.pdf_path || r.pdf_name) === canonicalPdfKey(pdfPath)
-        );
+  const candidateRows = getCandidateRowsForPdf(allRows, pdfPath);
   if (candidateRows.length === 0) return null;
 
   let bestRow: LegalRow | null = null;

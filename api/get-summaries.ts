@@ -8,14 +8,18 @@ export default async function handler(req: any, res: any) {
 
   try {
     const rawType = String(req?.query?.type || 'all').trim();
-    const type: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata' =
-      rawType === 'core' || rawType === 'pdf' || rawType === 'dafa' || rawType === 'metadata'
+    const type: 'all' | 'core' | 'pdf' | 'dafa' | 'metadata' | 'delta-head' =
+      rawType === 'core' ||
+      rawType === 'pdf' ||
+      rawType === 'dafa' ||
+      rawType === 'metadata' ||
+      rawType === 'delta-head'
         ? rawType
         : 'all';
     const docId = req?.query?.docId ? String(req.query.docId) : undefined;
     const pdfPath = req?.query?.pdfPath ? String(req.query.pdfPath) : undefined;
     const since = req?.query?.since ? String(req.query.since) : undefined;
-    const fresh = String(req?.query?.fresh || '') === '1';
+    const fresh = String(req?.query?.fresh || '') === '1' || type === 'delta-head';
     const rawLimit = req?.query?.limit !== undefined ? Number(req.query.limit) : undefined;
     const limit =
       rawLimit !== undefined && Number.isFinite(rawLimit) && rawLimit > 0
