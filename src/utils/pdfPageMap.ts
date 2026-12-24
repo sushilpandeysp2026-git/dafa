@@ -41,6 +41,16 @@ const BUILT_IN_RULES: Array<{ match: (key: string) => boolean; rule: PdfPageRule
     },
   })),
   {
+    // Standalone Sangalo-6 (94 PDF pages; book pages 107..200)
+    match: key => key.startsWith('संगालो-६ ') || key.startsWith('संगालो-६-') || key.startsWith('संगालो-६:'),
+    rule: {
+      toPhysicalOffset: -106,
+      printedOffset: 106,
+      frontMatterPages: 0,
+      noteNe: 'स्वतन्त्र संगालो-६ PDF (९४ पृष्ठ): पुस्तक पृष्ठ १०७–२०० क्रमशः PDF पृष्ठ १–९४ सँग मिलान गरिएको छ।',
+    },
+  },
+  {
     // Legacy monolithic Sangalo fallback (293 PDF pages; book p.1 starts at PDF p.6)
     match: key => key.includes('कानुनको संगालो') && key.includes('गाउँब्लक'),
     rule: {

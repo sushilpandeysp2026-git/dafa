@@ -416,6 +416,11 @@ export async function resolvePdfForProxy(
     throw new Error('अमान्य PDF पथ (Invalid path)');
   }
 
+  const localPath = resolvePdfLocalPath(clean);
+  if (localPath) {
+    return { filePath: localPath, source: 'local' };
+  }
+
   const sangaloSpec = findSangaloByPdfPathOrName(clean);
   if (sangaloSpec) {
     return resolveSangaloSliceFile(sangaloSpec);

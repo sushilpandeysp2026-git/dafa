@@ -1,0 +1,36 @@
+{
+  "cardId": "card_bb9396f5639f350d_ne",
+  "pdfName": "आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन २०७६, २०७६-०६-२३.pdf",
+  "pdfPath": "pdfs/२. ऐन/आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन २०७६, २०७६-०६-२३.pdf",
+  "folderId": "२.",
+  "folderName": "२. ऐन",
+  "docId": "pdf_bb9396f5639f350d_executive_ne_full",
+  "documentTitle": "आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व ऐन, २०७६ (पहिलो संशोधन, २०८१ सहित)",
+  "actNumber": "संवत् २०७६ सालको ऐन नं. १०",
+  "authenticationDate": "२०७६।०६।२४",
+  "amendment": "आर्थिक कार्यविधि तथा वित्तीय उत्तरदायित्व (पहिलो संशोधन) ऐन, २०८१ (२०८१।१२।१८)",
+  "totalChapters": 10,
+  "totalSections": 68,
+  "totalPages": 42,
+  "schedules": [],
+  "status": "complete",
+  "badge": "✅",
+  "highlights": [
+    "सङ्घीय सञ्चित कोष सञ्चालन र एकीकृत वित्तीय विवरण (पुस मसान्तभित्र सार्वजनिक)",
+    "बजेट चक्र: स्रोत अनुमान (माघ मसान्त), मार्गदर्शन (फागुन १५), प्रस्तुति (जेठ १५)",
+    "बजेट समर्पण (चैत्र १५), भुक्तानी (१५ दिन), प्रारम्भिक बेरुजु फस्यौट (३५ दिन)",
+    "बरबुझारथ (२१ दिन), ३ वर्षे सरकारी बाँकी, सजाय र १५ दिनभित्र पुनरावेदन"
+  ],
+  "keyDeadlines": {
+    "integratedFinancialStatementPublic": "पुस मसान्तभित्र",
+    "resourceEstimate": "माघ मसान्तभित्र",
+    "resourceReportToMinister": "फागुन ७ गतेभित्र",
+    "budgetCeilingGuidance": "फागुन १५ गतेभित्र",
+    "budgetPresentation": "जेठ १५ गते",
+    "budgetSurrenderDeadline": "चैत्र १५ गतेभित्र (फागुन मसान्तसम्म खर्च नभए)",
+    "paymentAfterValidDocs": "१५ दिनभित्र",
+    "initialAuditArrearsSettlement": "३५ दिनभित्र",
+    "handoverDefault": "२१ दिनभित्र",
+    "appealPeriod": "१५ दिनभित्र (निर्णय ३५ दिनभित्र)"
+  }
+}

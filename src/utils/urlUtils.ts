@@ -151,8 +151,10 @@ export function getPdfCandidateUrls(pdfPath: string): string[] {
   const candidates: string[] = [];
   const proxyUrl = `/api/pdf-proxy?path=${encodeURIComponent(rel)}`;
 
-  // Virtual sliced Sangalo (5-11) standalone PDFs are dynamically sliced via /api/pdf-proxy
-  if (findSangaloByPdfPathOrName(rel)) {
+  // Virtual sliced Sangalo (5-11) standalone PDFs without a physical disk copy slice via /api/pdf-proxy;
+  // physically sliced PDFs (संगालो-N-...) can be served directly via /pdfs/... first.
+  const isPhysicalSlicedSangalo = /\/संगालो-[०-९0-9]+-[^/]+\.pdf$/i.test(rel);
+  if (findSangaloByPdfPathOrName(rel) && !isPhysicalSlicedSangalo) {
     candidates.push(proxyUrl);
     return candidates;
   }
@@ -219,11 +221,21 @@ export function canonicalPdfKey(nameOrPath: string): string {
   if (hit !== undefined) return hit;
 
   const base = input.split('/').pop() || '';
-  const result = stripDocPrefix(base.normalize('NFKC'))
+  let result = stripDocPrefix(base.normalize('NFKC'))
     .replace(/अनसुूची/g, 'अनुसूची')
     .replace(/संबिधान/g, 'संविधान')
     .replace(/देबानी/g, 'देवानी')
     .toLowerCase();
+
+  // Map renamed Folder 1 legacy filenames so saved Turso/GitHub summaries match 100%
+  if (result === 'नेपालको संविधान (२०७२-०६-०३).pdf') {
+    result = 'नेपालको संविधान (दोस्रो संशोधन २०७७) २०७२, २०७७-०३-०४.pdf';
+  } else if (
+    result === 'मुलुकी देवानी संहिता ऐन २०७४, २०७५-०५-०१.pdf' ||
+    result === 'मुलुकी देवानी संहिता २०७४.pdf'
+  ) {
+    result = 'मुलुकी देवानी संहिता २०७४, २०७५-०५-०१.pdf';
+  }
 
   if (CANONICAL_PDF_KEY_CACHE.size >= MAX_URL_KEY_CACHE) {
     CANONICAL_PDF_KEY_CACHE.clear();

@@ -573,11 +573,39 @@ export async function ensureTursoSchema(): Promise<Client> {
   return client;
 }
 
+const TURSO_READ_BLOCKED_COOLDOWN_MS = 10 * 60 * 1000;
+let tursoReadBlockedUntil = 0;
+
+function isTursoReadBlockedError(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown; cause?: { message?: unknown; code?: unknown } } | null;
+  if (!e) return false;
+  const code = String(e.code || e.cause?.code || '').toUpperCase();
+  const msg = `${String(e.message || '')} ${String(e.cause?.message || '')}`.toLowerCase();
+  return (
+    code === 'BLOCKED' ||
+    msg.includes('sql read operations are forbidden') ||
+    msg.includes('reads are blocked') ||
+    msg.includes('operation was blocked')
+  );
+}
+
 async function runTursoRead<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+  if (Date.now() < tursoReadBlockedUntil) {
+    throw Object.assign(new Error('Turso SQL read operations are temporarily paused (quota blocked); serving GitHub/local fallback.'), {
+      code: 'BLOCKED',
+    });
+  }
   const client = schemaInitialized ? getTursoClient() : getTursoClient();
   try {
     return await fn(client);
   } catch (err: any) {
+    if (isTursoReadBlockedError(err)) {
+      if (Date.now() >= tursoReadBlockedUntil) {
+        console.info('[Turso] Read quota blocked — pausing Turso reads for 10m and serving GitHub/local JSON fallback.');
+      }
+      tursoReadBlockedUntil = Date.now() + TURSO_READ_BLOCKED_COOLDOWN_MS;
+      throw err;
+    }
     const msg = String(err?.message || '').toLowerCase();
     if (
       !schemaInitialized &&
@@ -1828,7 +1856,9 @@ export async function readAllSummariesFromTurso(options?: {
       ...(totalDafas !== undefined ? { totalDafas, hasMore, nextOffset } : {}),
     };
   } catch (err) {
-    console.warn('[Turso read failed, falling back to GitHub data/*.json]', err);
+    if (!isTursoReadBlockedError(err)) {
+      console.warn('[Turso read failed, falling back to GitHub data/*.json]', err);
+    }
     return readSummariesFallbackFromGitHub({
       type,
       docId,
@@ -2823,7 +2853,9 @@ export async function readUpdafaInventoryFromTurso(): Promise<{
         return { tursoConfigured: true, source: 'turso', records };
       }
     } catch (err) {
-      console.warn('[Turso updafa_inventory read failed, falling back]', err);
+      if (!isTursoReadBlockedError(err)) {
+        console.warn('[Turso updafa_inventory read failed, falling back]', err);
+      }
     }
   }
 
@@ -3327,7 +3359,9 @@ export async function readSabdakoshFromTurso(options?: {
           };
         }
       } catch (err) {
-        console.warn('[Turso sabdakosh metaOnly read failed]', err);
+        if (!isTursoReadBlockedError(err)) {
+          console.warn('[Turso sabdakosh metaOnly read failed]', err);
+        }
         if (options?.tursoOnly) {
           return {
             tursoConfigured: true,
@@ -3424,7 +3458,9 @@ export async function readSabdakoshFromTurso(options?: {
         entries: tursoEntries,
       };
     } catch (err) {
-      console.warn('[Turso sabdakosh tursoOnly read failed]', err);
+      if (!isTursoReadBlockedError(err)) {
+        console.warn('[Turso sabdakosh tursoOnly read failed]', err);
+      }
       return {
         tursoConfigured: true,
         source: 'turso',
@@ -3468,7 +3504,9 @@ export async function readSabdakoshFromTurso(options?: {
         };
       }
     } catch (err) {
-      console.warn('[Turso sabdakosh paginated read failed, falling back to JSON]', err);
+      if (!isTursoReadBlockedError(err)) {
+        console.warn('[Turso sabdakosh paginated read failed, falling back to JSON]', err);
+      }
     }
   }
 
@@ -3506,7 +3544,9 @@ export async function readSabdakoshFromTurso(options?: {
         };
       }
     } catch (err) {
-      console.warn('[Turso sabdakosh read failed, falling back to JSON]', err);
+      if (!isTursoReadBlockedError(err)) {
+        console.warn('[Turso sabdakosh read failed, falling back to JSON]', err);
+      }
     }
   }
 

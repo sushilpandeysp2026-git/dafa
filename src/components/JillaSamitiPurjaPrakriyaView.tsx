@@ -2614,10 +2614,40 @@ export const JillaSamitiPurjaPrakriyaView: React.FC<JillaSamitiPurjaPrakriyaView
               {renderCitationButton(
                 {
                   id: 'anu23k-cit',
-                  label: 'अनुसूची-२३क (अध्यादेश २०८३: ७%/१२% दस्तुर दर)',
+                  label: 'अनुसूची-२३क (२२औँ संशोधनद्वारा खारेज · अध्यादेश २०८३ सन्दर्भ)',
                   docHint: 'भूमि सम्बन्धी (एक्काइसौ संसोधन) नियमहरु',
                   targetSectionOrAnu: 'अनुसूची - २३क.',
                   fallbackPage: '१३४',
+                },
+                'schedule'
+              )}
+              {renderCitationButton(
+                {
+                  id: 'rule41k13-22nd-cit',
+                  label: 'नियम ४१क१३ (स्थानीय तह पूर्जा वितरण, प्रमाणीकरण र रोक्का — २२औँ संशोधन)',
+                  docHint: 'भूमि सम्बन्धी (बाइसौँ संशोधन २०८३) नियमहरू',
+                  targetSectionOrAnu: '३.',
+                  fallbackPage: '३',
+                },
+                'law'
+              )}
+              {renderCitationButton(
+                {
+                  id: 'rule41b-22nd-cit',
+                  label: 'नियम ४१ब (जग्गा छानबिन समिति · ३० वर्गमिटर नगण्य क्षेत्रफल)',
+                  docHint: 'भूमि सम्बन्धी (बाइसौँ संशोधन २०८३) नियमहरू',
+                  targetSectionOrAnu: '५.',
+                  fallbackPage: '४',
+                },
+                'law'
+              )}
+              {renderCitationButton(
+                {
+                  id: 'anu20g-22nd-cit',
+                  label: 'अनुसूची-२०ग (७७ जिल्ला · १,००० नापी प्राविधिक कोटा)',
+                  docHint: 'भूमि सम्बन्धी (बाइसौँ संशोधन २०८३) नियमहरू',
+                  targetSectionOrAnu: 'अनुसूची-२०ग.',
+                  fallbackPage: '१६',
                 },
                 'schedule'
               )}

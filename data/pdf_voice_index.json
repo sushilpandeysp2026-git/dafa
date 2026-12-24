@@ -1,101 +1,9 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T00:52:58.606Z",
-  "totalFolders": 13,
-  "totalPdfs": 253,
+  "updatedAt": "2026-12-24T10:20:33.986Z",
+  "totalFolders": 11,
+  "totalPdfs": 237,
   "folders": [
-    {
-      "folderId": "१.",
-      "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-      "folderAliases": [
-        "१. नेपालको संबिधान र मुलुकी ऐन",
-        "नेपालको संबिधान र मुलुकी ऐन",
-        "नेपालको संबिधान र मुलुकी ऐन फोल्डर",
-        "फोल्डर 1",
-        "folder 1",
-        "फोल्डर १",
-        "संविधान फोल्डर"
-      ],
-      "pdfCount": 2,
-      "pdfs": [
-        {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
-          "filename": "१.१. नेपालको संबिधान (२०७२-०६-०३).pdf",
-          "cleanTitle": "नेपालको संविधान",
-          "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "constitution",
-          "enactmentYears": [],
-          "issueDateBs": "२०७२-०६-०३",
-          "amendmentNote": "",
-          "coreTokens": [],
-          "romanTokens": [
-            "nepalako",
-            "nepalko",
-            "sanbidan",
-            "snbidan",
-            "constitution"
-          ],
-          "aliases": [
-            "नेपालको संविधान",
-            "नेपालको संबिधान",
-            "nepalko snbidan"
-          ],
-          "uniqueHints": [
-            "नेपालको संबिधान"
-          ]
-        },
-        {
-          "path": "pdfs/१. नेपालको संबिधान र मुलुकी संहिता/१.२. मुलुकी देवानी संहिता ऐन २०७४, २०७५-०५-०१.pdf",
-          "filename": "१.२. मुलुकी देवानी संहिता ऐन २०७४, २०७५-०५-०१.pdf",
-          "cleanTitle": "मुलुकी देवानी संहिता ऐन २०७४",
-          "folderId": "१.",
-          "folderName": "१. नेपालको संबिधान र मुलुकी ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "code",
-          "enactmentYears": [
-            "2074"
-          ],
-          "issueDateBs": "२०७५-०५-०१",
-          "amendmentNote": "",
-          "coreTokens": [
-            "मुलुकी",
-            "देवानी"
-          ],
-          "romanTokens": [
-            "muluki",
-            "debani",
-            "sanhita",
-            "snhita",
-            "ain",
-            "2074",
-            "code"
-          ],
-          "aliases": [
-            "मुलुकी देवानी संहिता ऐन २०७४",
-            "मुलुकी देवानी संहिता ऐन 2074",
-            "संहिता 2074",
-            "संहिता २०७४",
-            "sanhita 2074",
-            "samhita 2074",
-            "code 2074",
-            "मुलुकी संहिता 2074",
-            "muluki sanhita 2074",
-            "मुलुकी देवानी संहिता",
-            "muluki debani sanhita",
-            "muluki sanhita",
-            "muluki samhita",
-            "muluki debani snhita ain 2074"
-          ],
-          "uniqueHints": [
-            "मुलुकी देवानी संहिता ऐन 2074"
-          ]
-        }
-      ]
-    },
     {
       "folderId": "१.",
       "folderName": "१. नेपालको संबिधान र मुलुकी संहिता",
@@ -201,7 +109,9 @@
             "muluki debani snhita 2074"
           ],
           "uniqueHints": [
-            "मुलुकी देवानी संहिता 2074"
+            "मुलुकी देवानी संहिता 2074",
+            "मुलुकी देवानी संहिता",
+            "muluki debani sanhita"
           ]
         },
         {
@@ -457,7 +367,7 @@
         "folder 2",
         "फोल्डर २"
       ],
-      "pdfCount": 84,
+      "pdfCount": 82,
       "pdfs": [
         {
           "path": "pdfs/२. ऐन/अचल सम्पत्ति अधिग्रहण ऐन २०१३, २०१३-०५-२२.pdf",
@@ -3714,62 +3624,6 @@
           ]
         },
         {
-          "path": "pdfs/२. ऐन/राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन २०७६, २०७६-०२-२८.pdf",
-          "filename": "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन २०७६, २०७६-०२-२८.pdf",
-          "cleanTitle": "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन २०७६",
-          "folderId": "२.",
-          "folderName": "२. ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "act",
-          "enactmentYears": [
-            "2076"
-          ],
-          "issueDateBs": "२०७६-०२-२८",
-          "amendmentNote": "",
-          "coreTokens": [
-            "राष्ट्रिय",
-            "परिचयपत्र",
-            "पञ्जीकरण"
-          ],
-          "romanTokens": [
-            "rastriy",
-            "parichayapatr",
-            "prichyptr",
-            "tata",
-            "ta",
-            "panjikaran",
-            "pnjikrn",
-            "ain",
-            "2076",
-            "aen",
-            "act"
-          ],
-          "aliases": [
-            "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन २०७६",
-            "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन 2076",
-            "ऐन 2076",
-            "ऐन २०७६",
-            "ain 2076",
-            "aen 2076",
-            "act 2076",
-            "राष्ट्रिय ऐन 2076",
-            "rastriy ain 2076",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण ऐन",
-            "rastriy prichyptr pnjikrn ain",
-            "rastriy ain",
-            "rastriy aen",
-            "rastriy prichyptr ta pnjikrn ain 2076"
-          ],
-          "uniqueHints": [
-            "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण ऐन 2076",
-            "राष्ट्रिय ऐन 2076",
-            "rastriy ain 2076",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण ऐन",
-            "rastriy prichyptr pnjikrn ain"
-          ]
-        },
-        {
           "path": "pdfs/२. ऐन/राहदानी ऐन २०७६, २०७६-०६-२७.pdf",
           "filename": "राहदानी ऐन २०७६, २०७६-०६-२७.pdf",
           "cleanTitle": "राहदानी ऐन २०७६",
@@ -4561,6 +4415,10 @@
           ],
           "uniqueHints": [
             "संक्रामक रोग ऐन 2020",
+            "ऐन 2020",
+            "ain 2020",
+            "aen 2020",
+            "act 2020",
             "संक्रामक ऐन 2020",
             "sankramak ain 2020",
             "snkramk ain 2020",
@@ -5084,105 +4942,6 @@
             "सार्वजनिक 2046",
             "सार्वजनिक सुरक्षा ऐन",
             "sarbjnik surksa ain"
-          ]
-        },
-        {
-          "path": "pdfs/२. ऐन/सुशासन (व्यवस्थापन तथा सञ्चालन) (तेस्रो संशोधन २०८१)_नियमावली २०६५, २०८१-१०-२४.pdf",
-          "filename": "सुशासन (व्यवस्थापन तथा सञ्चालन) (तेस्रो संशोधन २०८१)_नियमावली २०६५, २०८१-१०-२४.pdf",
-          "cleanTitle": "सुशासन (व्यवस्थापन तथा सञ्चालन) _नियमावली २०६५",
-          "folderId": "२.",
-          "folderName": "२. ऐन",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "rules",
-          "enactmentYears": [
-            "2065"
-          ],
-          "issueDateBs": "२०८१-१०-२४",
-          "amendmentNote": "तेस्रो संशोधन २०८१",
-          "coreTokens": [
-            "सुशासन",
-            "व्यवस्थापन",
-            "सञ्चालन",
-            "_नियमावली"
-          ],
-          "romanTokens": [
-            "susasan",
-            "susasn",
-            "byabastapan",
-            "bybstapn",
-            "tata",
-            "ta",
-            "sanchalan",
-            "snchaln",
-            "niyamabali",
-            "niymabli",
-            "2065",
-            "tesro",
-            "sansodan",
-            "snsodn",
-            "2081",
-            "niyam",
-            "niyanharu",
-            "rules",
-            "rule"
-          ],
-          "aliases": [
-            "सुशासन (व्यवस्थापन तथा सञ्चालन) _नियमावली २०६५",
-            "सुशासन (व्यवस्थापन तथा सञ्चालन) _नियमावली 2065",
-            "सुशासन व्यवस्थापन तथा सञ्चालन _नियमावली 2065",
-            "नियमावली 2065",
-            "नियमावली २०६५",
-            "नियमहरू 2065",
-            "नियमहरू २०६५",
-            "नियमहरु 2065",
-            "नियमहरु २०६५",
-            "नियम 2065",
-            "नियम २०६५",
-            "niyam 2065",
-            "niyamharu 2065",
-            "niyamawali 2065",
-            "niyamabali 2065",
-            "rules 2065",
-            "rule 2065",
-            "सुशासन नियमावली 2065",
-            "सुशासन नियमहरू 2065",
-            "सुशासन नियमहरु 2065",
-            "सुशासन नियम 2065",
-            "susasan niyam 2065",
-            "susasn niyam 2065",
-            "सुशासन व्यवस्थापन सञ्चालन नियमावली",
-            "सुशासन व्यवस्थापन सञ्चालन नियमहरू",
-            "सुशासन व्यवस्थापन सञ्चालन नियमहरु",
-            "सुशासन व्यवस्थापन सञ्चालन नियम",
-            "susasn bybstapn snchaln niyam",
-            "susasn niyam",
-            "susasn niyamharu",
-            "susasn bybstapn ta snchaln niymabli 2065",
-            "सुशासन तेस्रो",
-            "susasan tesro",
-            "susasn tesro"
-          ],
-          "uniqueHints": [
-            "सुशासन व्यवस्थापन तथा सञ्चालन _नियमावली 2065",
-            "सुशासन नियमावली 2065",
-            "सुशासन नियमहरू 2065",
-            "सुशासन नियमहरु 2065",
-            "सुशासन नियम 2065",
-            "susasan niyam 2065",
-            "susasn niyam 2065",
-            "सुशासन 2065",
-            "सुशासन व्यवस्थापन सञ्चालन नियमावली",
-            "सुशासन नियमावली",
-            "सुशासन व्यवस्थापन सञ्चालन नियमहरू",
-            "सुशासन नियमहरू",
-            "सुशासन व्यवस्थापन सञ्चालन नियमहरु",
-            "सुशासन नियमहरु",
-            "सुशासन व्यवस्थापन सञ्चालन नियम",
-            "सुशासन नियम",
-            "susasn bybstapn snchaln niyam",
-            "susasn niyam",
-            "susasn niyamharu"
           ]
         },
         {
@@ -8803,8 +8562,59 @@
             "भूमि एक्काइसौ",
             "bumi ekaisau"
           ],
-          "uniqueHints": [
+          "uniqueHints": []
+        },
+        {
+          "path": "pdfs/४. नियमावली/भूमि सम्बन्धी (बाइसौँ संशोधन २०८३) नियमहरू २०२१, २०८३-०९-०१.pdf",
+          "filename": "भूमि सम्बन्धी (बाइसौँ संशोधन २०८३) नियमहरू २०२१, २०८३-०९-०१.pdf",
+          "cleanTitle": "भूमि सम्बन्धी नियमहरू २०२१",
+          "folderId": "४.",
+          "folderName": "४. नियमावली",
+          "subfolderName": "",
+          "isPrimaryFolder": true,
+          "instrumentType": "rules",
+          "enactmentYears": [
+            "2021"
+          ],
+          "issueDateBs": "२०८३-०९-०१",
+          "amendmentNote": "बाइसौँ संशोधन २०८३",
+          "coreTokens": [
+            "भूमि"
+          ],
+          "romanTokens": [
+            "bumi",
+            "sanbandi",
+            "snbndi",
+            "niyamaharu",
+            "niynhru",
+            "2021",
+            "baisaun",
+            "sansodan",
+            "snsodn",
+            "2083",
+            "niyam",
+            "niyanharu",
+            "niyamabali",
+            "rules",
+            "rule"
+          ],
+          "aliases": [
+            "भूमि सम्बन्धी नियमहरू २०२१",
             "भूमि सम्बन्धी नियमहरू 2021",
+            "नियमावली 2021",
+            "नियमावली २०२१",
+            "नियमहरू 2021",
+            "नियमहरू २०२१",
+            "नियमहरु 2021",
+            "नियमहरु २०२१",
+            "नियम 2021",
+            "नियम २०२१",
+            "niyam 2021",
+            "niyamharu 2021",
+            "niyamawali 2021",
+            "niyamabali 2021",
+            "rules 2021",
+            "rule 2021",
             "भूमि नियमावली 2021",
             "भूमि नियमहरू 2021",
             "भूमि नियमहरु 2021",
@@ -8815,8 +8625,12 @@
             "भूमि नियमहरु",
             "भूमि नियम",
             "bumi niyam",
-            "bumi niyamharu"
-          ]
+            "bumi niyamharu",
+            "bumi snbndi niynhru 2021",
+            "भूमि बाइसौँ",
+            "bumi baisaun"
+          ],
+          "uniqueHints": []
         },
         {
           "path": "pdfs/४. नियमावली/मध्यवर्ति क्षेत्र व्यवस्थापन नियमावली २०५२, २०५२-११-२८.pdf",
@@ -9171,6 +8985,12 @@
           ],
           "uniqueHints": [
             "राष्ट्रिय चिकित्सा शिक्षा नियमावली 2077",
+            "राष्ट्रिय नियमावली 2077",
+            "राष्ट्रिय नियमहरू 2077",
+            "राष्ट्रिय नियमहरु 2077",
+            "राष्ट्रिय नियम 2077",
+            "rastriy niyam 2077",
+            "राष्ट्रिय 2077",
             "राष्ट्रिय चिकित्सा शिक्षा नियमावली",
             "राष्ट्रिय चिकित्सा शिक्षा नियमहरू",
             "राष्ट्रिय चिकित्सा शिक्षा नियमहरु",
@@ -9275,87 +9095,6 @@
             "राष्ट्रिय निकुञ्ज वन्यजन्तु नियमहरु",
             "राष्ट्रिय निकुञ्ज वन्यजन्तु नियम",
             "rastriy nikunj bnyjntu niyam"
-          ]
-        },
-        {
-          "path": "pdfs/४. नियमावली/राष्ट्रिय परिचयपत्र तथा पञ्जीकरण(दोस्रो संसोधन २०८२) नियमावली २०७७,२०८२-०८-०१.pdf",
-          "filename": "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण(दोस्रो संसोधन २०८२) नियमावली २०७७,२०८२-०८-०१.pdf",
-          "cleanTitle": "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण नियमावली २०७७",
-          "folderId": "४.",
-          "folderName": "४. नियमावली",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "rules",
-          "enactmentYears": [
-            "2077"
-          ],
-          "issueDateBs": "२०८२-०८-०१",
-          "amendmentNote": "दोस्रो संसोधन २०८२",
-          "coreTokens": [
-            "राष्ट्रिय",
-            "परिचयपत्र",
-            "पञ्जीकरण"
-          ],
-          "romanTokens": [
-            "rastriy",
-            "parichayapatr",
-            "prichyptr",
-            "tata",
-            "ta",
-            "panjikaran",
-            "pnjikrn",
-            "niyamabali",
-            "niymabli",
-            "2077",
-            "dosro",
-            "sansodan",
-            "snsodn",
-            "2082",
-            "niyam",
-            "niyanharu",
-            "rules",
-            "rule"
-          ],
-          "aliases": [
-            "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण नियमावली २०७७",
-            "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण नियमावली 2077",
-            "नियमावली 2077",
-            "नियमावली २०७७",
-            "नियमहरू 2077",
-            "नियमहरू २०७७",
-            "नियमहरु 2077",
-            "नियमहरु २०७७",
-            "नियम 2077",
-            "नियम २०७७",
-            "niyam 2077",
-            "niyamharu 2077",
-            "niyamawali 2077",
-            "niyamabali 2077",
-            "rules 2077",
-            "rule 2077",
-            "राष्ट्रिय नियमावली 2077",
-            "राष्ट्रिय नियमहरू 2077",
-            "राष्ट्रिय नियमहरु 2077",
-            "राष्ट्रिय नियम 2077",
-            "rastriy niyam 2077",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियमावली",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियमहरू",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियमहरु",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियम",
-            "rastriy prichyptr pnjikrn niyam",
-            "rastriy niyam",
-            "rastriy niyamharu",
-            "rastriy prichyptr ta pnjikrn niymabli 2077",
-            "राष्ट्रिय दोस्रो",
-            "rastriy dosro"
-          ],
-          "uniqueHints": [
-            "राष्ट्रिय परिचयपत्र तथा पञ्जीकरण नियमावली 2077",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियमावली",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियमहरू",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियमहरु",
-            "राष्ट्रिय परिचयपत्र पञ्जीकरण नियम",
-            "rastriy prichyptr pnjikrn niyam"
           ]
         },
         {
@@ -10520,7 +10259,7 @@
         "folder 5",
         "फोल्डर ५"
       ],
-      "pdfCount": 10,
+      "pdfCount": 8,
       "pdfs": [
         {
           "path": "pdfs/५. निर्देशिका/५.३. गाँउब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका,२०७७/कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७.pdf.pdf",
@@ -10619,7 +10358,9 @@
             "jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
           ],
           "uniqueHints": [
-            "जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
+            "जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
+            "जग्गा नापजाँच नक्सा निर्देशिका",
+            "jga napjanch nksa nirdeshika"
           ]
         },
         {
@@ -10688,397 +10429,310 @@
           ]
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९/संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "filename": "संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "cleanTitle": "मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
+          "path": "pdfs/५. निर्देशिका/५.६. संगालो-१० UAV कित्तानापी विधि, २०७९/संगालो-१०-UAV-कित्तानापी-विधि-२०७९.pdf",
+          "filename": "संगालो-१०-UAV-कित्तानापी-विधि-२०७९.pdf",
+          "cleanTitle": "UAV-कित्तानापी-विधि-२०७९",
           "folderId": "५.",
           "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
+          "subfolderName": "५.६. संगालो-१० UAV कित्तानापी विधि, २०७९",
           "isPrimaryFolder": true,
-          "instrumentType": "procedure",
-          "enactmentYears": [],
-          "issueDateBs": "२०७९",
+          "instrumentType": "directive",
+          "enactmentYears": [
+            "2079"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
-            "मानवरहित",
-            "हवाई",
-            "उपकरण",
             "uav",
-            "डिजिटल",
             "कित्तानापी",
-            "कार्य",
-            "संचालन",
             "विधि"
           ],
           "romanTokens": [
-            "manabarahit",
-            "manbrhit",
-            "habai",
-            "hbai",
-            "upakaran",
-            "upkrn",
             "uab",
-            "marfat",
-            "marft",
-            "dijital",
-            "dijitl",
             "kitanapi",
-            "kary",
-            "sanchalan",
-            "snchaln",
             "bidi",
-            "karyabidi",
-            "procedure"
+            "2079",
+            "nirdesika",
+            "nidesika",
+            "directibe"
           ],
           "aliases": [
-            "मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण uav मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण कार्यविधि",
-            "manbrhit hbai upkrn karyabidhi",
-            "manbrhit karyabidhi",
-            "manbrhit karyavidhi",
-            "manbrhit hbai upkrn uab marft dijitl kitanapi kary snchaln bidi"
+            "UAV-कित्तानापी-विधि-२०७९",
+            "UAV-कित्तानापी-विधि-2079",
+            "uav कित्तानापी विधि 2079",
+            "निर्देशिका 2079",
+            "निर्देशिका २०७९",
+            "nirdeshika 2079",
+            "nideshika 2079",
+            "directive 2079",
+            "uav निर्देशिका 2079",
+            "uab nirdeshika 2079",
+            "uav कित्तानापी विधि निर्देशिका",
+            "uab kitanapi bidi nirdeshika",
+            "uab nirdeshika",
+            "uab nideshika",
+            "uab kitanapi bidi 2079"
           ],
           "uniqueHints": [
-            "मानवरहित हवाई उपकरण uav मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण कार्यविधि",
-            "मानवरहित कार्यविधि",
-            "manbrhit hbai upkrn karyabidhi",
-            "manbrhit karyabidhi",
-            "manbrhit karyavidhi"
+            "uav कित्तानापी विधि 2079",
+            "निर्देशिका 2079",
+            "nirdeshika 2079",
+            "nideshika 2079",
+            "directive 2079",
+            "uav निर्देशिका 2079",
+            "uab nirdeshika 2079",
+            "uav 2079",
+            "uav कित्तानापी विधि निर्देशिका",
+            "uav निर्देशिका",
+            "uab kitanapi bidi nirdeshika",
+            "uab nirdeshika",
+            "uab nideshika"
           ]
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९/संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "filename": "संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "cleanTitle": "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
+          "path": "pdfs/५. निर्देशिका/५.७. संगालो-११ हालसाविक १९ बुँदे, २०६९/संगालो-११-हालसाविक-१९-बुँदे-परिपत्र-२०६९.pdf",
+          "filename": "संगालो-११-हालसाविक-१९-बुँदे-परिपत्र-२०६९.pdf",
+          "cleanTitle": "हालसाविक-१९-बुँदे-परिपत्र-२०६९",
           "folderId": "५.",
           "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९",
+          "subfolderName": "५.७. संगालो-११ हालसाविक १९ बुँदे, २०६९",
           "isPrimaryFolder": true,
           "instrumentType": "circular",
-          "enactmentYears": [],
+          "enactmentYears": [
+            "2069"
+          ],
           "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "हालसाविक",
-            "भूमिसुधार",
-            "व्यवस्था",
             "बुँदे"
           ],
           "romanTokens": [
             "halasabik",
             "halsabik",
-            "sanbandi",
-            "snbndi",
-            "tatkalin",
-            "tkalin",
-            "bumisudar",
-            "tata",
-            "ta",
-            "byabasta",
-            "bybsta",
-            "mantralayako",
-            "mntralyko",
             "19",
             "bunde",
             "paripatr",
             "priptr",
+            "2069",
             "paripatra",
             "circular"
           ],
           "aliases": [
-            "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-            "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "हालसाविक भूमिसुधार व्यवस्था परिपत्र",
-            "halsabik bumisudar bybsta paripatra",
+            "हालसाविक-१९-बुँदे-परिपत्र-२०६९",
+            "हालसाविक-19-बुँदे-परिपत्र-2069",
+            "हालसाविक 19 बुँदे परिपत्र 2069",
+            "परिपत्र 2069",
+            "परिपत्र २०६९",
+            "paripatra 2069",
+            "circular 2069",
+            "हालसाविक परिपत्र 2069",
+            "halasabik paripatra 2069",
+            "halsabik paripatra 2069",
+            "हालसाविक बुँदे परिपत्र",
+            "halsabik bunde paripatra",
             "halsabik paripatra",
             "halsabik circular",
-            "halsabik snbndi tkalin bumisudar ta bybsta mntralyko 19 bunde priptr"
+            "halsabik 19 bunde priptr 2069"
           ],
           "uniqueHints": [
-            "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "हालसाविक भूमिसुधार व्यवस्था परिपत्र",
+            "हालसाविक 19 बुँदे परिपत्र 2069",
+            "परिपत्र 2069",
+            "paripatra 2069",
+            "circular 2069",
+            "हालसाविक परिपत्र 2069",
+            "halasabik paripatra 2069",
+            "halsabik paripatra 2069",
+            "हालसाविक 2069",
+            "हालसाविक बुँदे परिपत्र",
             "हालसाविक परिपत्र",
-            "halsabik bumisudar bybsta paripatra",
+            "halsabik bunde paripatra",
             "halsabik paripatra",
             "halsabik circular"
           ]
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१/संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "filename": "संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "cleanTitle": "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
+          "path": "pdfs/५. निर्देशिका/५.३. संगालो-७ गाउँब्लक निर्देशिका, २०७७/संगालो-७-गाउँब्लक-नापजाँच-निर्देशिका-२०७७.pdf",
+          "filename": "संगालो-७-गाउँब्लक-नापजाँच-निर्देशिका-२०७७.pdf",
+          "cleanTitle": "गाउँब्लक-नापजाँच-निर्देशिका-२०७७",
           "folderId": "५.",
           "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१",
+          "subfolderName": "५.३. संगालो-७ गाउँब्लक निर्देशिका, २०७७",
           "isPrimaryFolder": true,
           "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७१",
-          "amendmentNote": "",
-          "coreTokens": [
-            "द्वन्द्वबाट",
-            "भूमि",
-            "लगत",
-            "क्षति",
-            "भएका",
-            "क्षेत्रको",
-            "नापजाँच",
-            "पुन",
-            "स्थापना"
+          "enactmentYears": [
+            "2077"
           ],
-          "romanTokens": [
-            "dbandbabat",
-            "dbndbat",
-            "bumi",
-            "lagat",
-            "lgt",
-            "ksati",
-            "ksti",
-            "baeka",
-            "beka",
-            "ksetrako",
-            "ksetrko",
-            "napajanch",
-            "napjanch",
-            "gari",
-            "gri",
-            "pun",
-            "stapana",
-            "stapna",
-            "garne",
-            "grne",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत निर्देशिका",
-            "dbndbat bumi lgt nirdeshika",
-            "dbndbat nirdeshika",
-            "dbndbat nideshika",
-            "dbndbat bumi lgt ksti beka ksetrko napjanch gri pun stapna grne snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत निर्देशिका",
-            "द्वन्द्वबाट निर्देशिका",
-            "dbndbat bumi lgt nirdeshika",
-            "dbndbat nirdeshika",
-            "dbndbat nideshika"
-          ]
-        },
-        {
-          "path": "pdfs/५. निर्देशिका/५.३.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३/संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "filename": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "cleanTitle": "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३",
-          "isPrimaryFolder": true,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७३",
-          "amendmentNote": "",
-          "coreTokens": [
-            "जग्गा",
-            "नापजाँच",
-            "नक्सा",
-            "श्रेस्ता",
-            "अद्यावधिक"
-          ],
-          "romanTokens": [
-            "jaga",
-            "jga",
-            "napajanch",
-            "napjanch",
-            "tata",
-            "ta",
-            "naksa",
-            "nksa",
-            "sresta",
-            "adyabadik",
-            "adyabdik",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "जग्गा नापजाँच नक्सा निर्देशिका",
-            "jga napjanch nksa nirdeshika",
-            "jga nirdeshika",
-            "jga nideshika",
-            "jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
-          ]
-        },
-        {
-          "path": "pdfs/५. निर्देशिका/५.३.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "filename": "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "cleanTitle": "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-          "folderId": "५.",
-          "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
-          "isPrimaryFolder": true,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७७",
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "गाउँब्लक",
-            "क्षेत्रको",
             "नापजाँच"
           ],
           "romanTokens": [
             "gaunblak",
             "gaunblk",
-            "ksetrako",
-            "ksetrko",
             "napajanch",
             "napjanch",
-            "sanbandi",
-            "snbndi",
             "nirdesika",
+            "2077",
             "nidesika",
             "directibe"
           ],
           "aliases": [
-            "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
-            "gaunblk ksetrko napjanch nirdeshika",
+            "गाउँब्लक-नापजाँच-निर्देशिका-२०७७",
+            "गाउँब्लक-नापजाँच-निर्देशिका-2077",
+            "गाउँब्लक नापजाँच निर्देशिका 2077",
+            "निर्देशिका 2077",
+            "निर्देशिका २०७७",
+            "nirdeshika 2077",
+            "nideshika 2077",
+            "directive 2077",
+            "गाउँब्लक निर्देशिका 2077",
+            "gaunblak nirdeshika 2077",
+            "gaunblk nirdeshika 2077",
+            "गाउँब्लक नापजाँच निर्देशिका",
+            "gaunblk napjanch nirdeshika",
             "gaunblk nirdeshika",
             "gaunblk nideshika",
-            "gaunblk ksetrko napjanch snbndi nirdesika"
+            "gaunblk napjanch nirdesika 2077"
           ],
           "uniqueHints": [
-            "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
+            "गाउँब्लक नापजाँच निर्देशिका 2077",
+            "निर्देशिका 2077",
+            "nirdeshika 2077",
+            "nideshika 2077",
+            "directive 2077",
+            "गाउँब्लक निर्देशिका 2077",
+            "gaunblak nirdeshika 2077",
+            "gaunblk nirdeshika 2077",
+            "गाउँब्लक 2077",
+            "गाउँब्लक नापजाँच निर्देशिका",
             "गाउँब्लक निर्देशिका",
-            "gaunblk ksetrko napjanch nirdeshika",
+            "gaunblk napjanch nirdeshika",
             "gaunblk nirdeshika",
             "gaunblk nideshika"
           ]
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८/संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "filename": "संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "cleanTitle": "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
+          "path": "pdfs/५. निर्देशिका/५.४. संगालो-८ डिजिटल सेवा निर्देशिका, २०७८/संगालो-८-डिजिटल-नापनक्सा-निर्देशिका-२०७८.pdf",
+          "filename": "संगालो-८-डिजिटल-नापनक्सा-निर्देशिका-२०७८.pdf",
+          "cleanTitle": "डिजिटल-नापनक्सा-निर्देशिका-२०७८",
           "folderId": "५.",
           "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८",
+          "subfolderName": "५.४. संगालो-८ डिजिटल सेवा निर्देशिका, २०७८",
           "isPrimaryFolder": true,
           "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७८",
+          "enactmentYears": [
+            "2078"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "डिजिटल",
-            "प्रणाली",
-            "जग्गाको",
-            "नापनक्सा",
-            "जग्गा",
-            "प्रशासन",
-            "सेवा",
-            "प्रवाह"
+            "नापनक्सा"
           ],
           "romanTokens": [
             "dijital",
             "dijitl",
-            "pranali",
-            "prnali",
-            "marfat",
-            "marft",
-            "jagako",
-            "jgako",
             "napanaksa",
             "napnksa",
-            "tata",
-            "ta",
-            "jaga",
-            "jga",
-            "prasasan",
-            "prsasn",
-            "sanbandi",
-            "snbndi",
-            "seba",
-            "prabah",
-            "prbah",
             "nirdesika",
+            "2078",
             "nidesika",
             "directibe"
           ],
           "aliases": [
-            "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "डिजिटल प्रणाली जग्गाको निर्देशिका",
-            "dijitl prnali jgako nirdeshika",
+            "डिजिटल-नापनक्सा-निर्देशिका-२०७८",
+            "डिजिटल-नापनक्सा-निर्देशिका-2078",
+            "डिजिटल नापनक्सा निर्देशिका 2078",
+            "निर्देशिका 2078",
+            "निर्देशिका २०७८",
+            "nirdeshika 2078",
+            "nideshika 2078",
+            "directive 2078",
+            "डिजिटल निर्देशिका 2078",
+            "dijital nirdeshika 2078",
+            "dijitl nirdeshika 2078",
+            "डिजिटल नापनक्सा निर्देशिका",
+            "dijitl napnksa nirdeshika",
             "dijitl nirdeshika",
             "dijitl nideshika",
-            "dijitl prnali marft jgako napnksa ta jga prsasn snbndi seba prbah nirdesika"
+            "dijitl napnksa nirdesika 2078"
           ],
           "uniqueHints": [
-            "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "डिजिटल प्रणाली जग्गाको निर्देशिका",
-            "डिजिटल निर्देशिका",
-            "dijitl prnali jgako nirdeshika",
-            "dijitl nirdeshika",
-            "dijitl nideshika"
+            "डिजिटल नापनक्सा निर्देशिका 2078",
+            "निर्देशिका 2078",
+            "nirdeshika 2078",
+            "nideshika 2078",
+            "directive 2078",
+            "डिजिटल निर्देशिका 2078",
+            "dijital nirdeshika 2078",
+            "dijitl nirdeshika 2078",
+            "डिजिटल 2078",
+            "डिजिटल नापनक्सा निर्देशिका",
+            "dijitl napnksa nirdeshika"
           ]
         },
         {
-          "path": "pdfs/५. निर्देशिका/५.३.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२/संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "filename": "संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "cleanTitle": "डिजिटल कित्तानापी कार्य संचालन विधि",
+          "path": "pdfs/५. निर्देशिका/५.५. संगालो-९ डिजिटल कित्तानापी विधि, २०७२/संगालो-९-डिजिटल-कित्तानापी-विधि-२०७२.pdf",
+          "filename": "संगालो-९-डिजिटल-कित्तानापी-विधि-२०७२.pdf",
+          "cleanTitle": "डिजिटल-कित्तानापी-विधि-२०७२",
           "folderId": "५.",
           "folderName": "५. निर्देशिका",
-          "subfolderName": "५.३.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
+          "subfolderName": "५.५. संगालो-९ डिजिटल कित्तानापी विधि, २०७२",
           "isPrimaryFolder": true,
-          "instrumentType": "procedure",
-          "enactmentYears": [],
-          "issueDateBs": "२०७२",
+          "instrumentType": "directive",
+          "enactmentYears": [
+            "2072"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "डिजिटल",
             "कित्तानापी",
-            "कार्य",
-            "संचालन",
             "विधि"
           ],
           "romanTokens": [
             "dijital",
             "dijitl",
             "kitanapi",
-            "kary",
-            "sanchalan",
-            "snchaln",
             "bidi",
-            "karyabidi",
-            "procedure"
+            "2072",
+            "nirdesika",
+            "nidesika",
+            "directibe"
           ],
           "aliases": [
-            "डिजिटल कित्तानापी कार्य संचालन विधि",
-            "डिजिटल कित्तानापी कार्य कार्यविधि",
-            "dijitl kitanapi kary karyabidhi",
-            "dijitl karyabidhi",
-            "dijitl karyavidhi",
-            "dijitl kitanapi kary snchaln bidi"
+            "डिजिटल-कित्तानापी-विधि-२०७२",
+            "डिजिटल-कित्तानापी-विधि-2072",
+            "डिजिटल कित्तानापी विधि 2072",
+            "निर्देशिका 2072",
+            "निर्देशिका २०७२",
+            "nirdeshika 2072",
+            "nideshika 2072",
+            "directive 2072",
+            "डिजिटल निर्देशिका 2072",
+            "dijital nirdeshika 2072",
+            "dijitl nirdeshika 2072",
+            "डिजिटल कित्तानापी विधि निर्देशिका",
+            "dijitl kitanapi bidi nirdeshika",
+            "dijitl nirdeshika",
+            "dijitl nideshika",
+            "dijitl kitanapi bidi 2072"
           ],
           "uniqueHints": [
-            "डिजिटल कित्तानापी कार्य संचालन विधि",
-            "डिजिटल कित्तानापी कार्य कार्यविधि",
-            "डिजिटल कार्यविधि",
-            "dijitl kitanapi kary karyabidhi",
-            "dijitl karyabidhi",
-            "dijitl karyavidhi"
+            "डिजिटल कित्तानापी विधि 2072",
+            "निर्देशिका 2072",
+            "nirdeshika 2072",
+            "nideshika 2072",
+            "directive 2072",
+            "डिजिटल निर्देशिका 2072",
+            "dijital nirdeshika 2072",
+            "dijitl nirdeshika 2072",
+            "डिजिटल 2072",
+            "डिजिटल कित्तानापी विधि निर्देशिका",
+            "dijitl kitanapi bidi nirdeshika"
           ]
         }
       ]
@@ -11356,88 +11010,6 @@
     },
     {
       "folderId": "८.",
-      "folderName": "८. अख्तियार दुरुपयोग अनुसन्धान आयोग",
-      "folderAliases": [
-        "८. अख्तियार दुरुपयोग अनुसन्धान आयोग",
-        "अख्तियार दुरुपयोग अनुसन्धान आयोग",
-        "अख्तियार दुरुपयोग अनुसन्धान आयोग फोल्डर",
-        "फोल्डर 8",
-        "folder 8",
-        "फोल्डर ८",
-        "अख्तियार फोल्डर"
-      ],
-      "pdfCount": 1,
-      "pdfs": [
-        {
-          "path": "pdfs/८. अख्तियार दुरुपयोग अनुसन्धान आयोग/भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
-          "filename": "भ्रष्टाचार निवारण (पहिलो संसोधन २०८१) ऐन २०५९, २०८१-१२-०३.pdf",
-          "cleanTitle": "भ्रष्टाचार निवारण ऐन २०५९",
-          "folderId": "८.",
-          "folderName": "८. अख्तियार दुरुपयोग अनुसन्धान आयोग",
-          "subfolderName": "",
-          "isPrimaryFolder": true,
-          "instrumentType": "act",
-          "enactmentYears": [
-            "2059"
-          ],
-          "issueDateBs": "२०८१-१२-०३",
-          "amendmentNote": "पहिलो संसोधन २०८१",
-          "coreTokens": [
-            "भ्रष्टाचार",
-            "निवारण"
-          ],
-          "romanTokens": [
-            "brastachar",
-            "brstachar",
-            "nibaran",
-            "nibarn",
-            "ain",
-            "2059",
-            "pahilo",
-            "filo",
-            "sansodan",
-            "snsodn",
-            "2081",
-            "aen",
-            "act"
-          ],
-          "aliases": [
-            "भ्रष्टाचार निवारण ऐन २०५९",
-            "भ्रष्टाचार निवारण ऐन 2059",
-            "ऐन 2059",
-            "ऐन २०५९",
-            "ain 2059",
-            "aen 2059",
-            "act 2059",
-            "भ्रष्टाचार ऐन 2059",
-            "brastachar ain 2059",
-            "brstachar ain 2059",
-            "भ्रष्टाचार निवारण ऐन",
-            "brstachar nibarn ain",
-            "brstachar ain",
-            "brstachar aen",
-            "brstachar nibarn ain 2059",
-            "भ्रष्टाचार पहिलो",
-            "brastachar pahilo",
-            "brstachar filo"
-          ],
-          "uniqueHints": [
-            "भ्रष्टाचार निवारण ऐन 2059",
-            "भ्रष्टाचार ऐन 2059",
-            "brastachar ain 2059",
-            "brstachar ain 2059",
-            "भ्रष्टाचार 2059",
-            "भ्रष्टाचार निवारण ऐन",
-            "भ्रष्टाचार ऐन",
-            "brstachar nibarn ain",
-            "brstachar ain",
-            "brstachar aen"
-          ]
-        }
-      ]
-    },
-    {
-      "folderId": "८.",
       "folderName": "८. आयोग",
       "folderAliases": [
         "८. आयोग",
@@ -11448,15 +11020,90 @@
         "फोल्डर ८",
         "अख्तियार फोल्डर"
       ],
-      "pdfCount": 27,
+      "pdfCount": 28,
       "pdfs": [
+        {
+          "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संशोधन २०८३) नियमावली २०५९, २०८३-०६-०८.pdf",
+          "filename": "अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संशोधन २०८३) नियमावली २०५९, २०८३-०६-०८.pdf",
+          "cleanTitle": "अख्तियार दुरूपयोग अनुसन्धान आयोग नियमावली २०५९",
+          "folderId": "८.",
+          "folderName": "८. आयोग",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
+          "isPrimaryFolder": true,
+          "instrumentType": "rules",
+          "enactmentYears": [
+            "2059"
+          ],
+          "issueDateBs": "२०८३-०६-०८",
+          "amendmentNote": "पाँचौं संशोधन २०८३",
+          "coreTokens": [
+            "अख्तियार",
+            "दुरुपयोग",
+            "अनुसन्धान",
+            "आयोग"
+          ],
+          "romanTokens": [
+            "aktiyar",
+            "durupayog",
+            "durupyog",
+            "anusandan",
+            "anusndan",
+            "ayog",
+            "niyamabali",
+            "niymabli",
+            "2059",
+            "panchau",
+            "sansodan",
+            "snsodn",
+            "2083",
+            "niyam",
+            "niyanharu",
+            "rules",
+            "rule"
+          ],
+          "aliases": [
+            "अख्तियार दुरूपयोग अनुसन्धान आयोग नियमावली २०५९",
+            "अख्तियार दुरूपयोग अनुसन्धान आयोग नियमावली 2059",
+            "अख्तियार दुरुपयोग अनुसन्धान आयोग नियमावली 2059",
+            "नियमावली 2059",
+            "नियमावली २०५९",
+            "नियमहरू 2059",
+            "नियमहरू २०५९",
+            "नियमहरु 2059",
+            "नियमहरु २०५९",
+            "नियम 2059",
+            "नियम २०५९",
+            "niyam 2059",
+            "niyamharu 2059",
+            "niyamawali 2059",
+            "niyamabali 2059",
+            "rules 2059",
+            "rule 2059",
+            "अख्तियार नियमावली 2059",
+            "अख्तियार नियमहरू 2059",
+            "अख्तियार नियमहरु 2059",
+            "अख्तियार नियम 2059",
+            "aktiyar niyam 2059",
+            "अख्तियार दुरुपयोग अनुसन्धान नियमावली",
+            "अख्तियार दुरुपयोग अनुसन्धान नियमहरू",
+            "अख्तियार दुरुपयोग अनुसन्धान नियमहरु",
+            "अख्तियार दुरुपयोग अनुसन्धान नियम",
+            "aktiyar durupyog anusndan niyam",
+            "aktiyar niyam",
+            "aktiyar niyamharu",
+            "aktiyar durupyog anusndan ayog niymabli 2059",
+            "अख्तियार पाँचौ",
+            "aktiyar panchau"
+          ],
+          "uniqueHints": []
+        },
         {
           "path": "pdfs/८. आयोग/८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन/अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf",
           "filename": "अख्तियार दुरूपयोग अनुसन्धान आयोग (पाँचौं संसोधन२०८३) नियमावली २०५९, २०८३-०६-२८.pdf",
           "cleanTitle": "अख्तियार दुरूपयोग अनुसन्धान आयोग नियमावली २०५९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11525,26 +11172,7 @@
             "aktiyar sansodana2083",
             "aktiyar snsodn2083"
           ],
-          "uniqueHints": [
-            "अख्तियार दुरुपयोग अनुसन्धान आयोग नियमावली 2059",
-            "अख्तियार नियमावली 2059",
-            "अख्तियार नियमहरू 2059",
-            "अख्तियार नियमहरु 2059",
-            "अख्तियार नियम 2059",
-            "aktiyar niyam 2059",
-            "अख्तियार 2059",
-            "अख्तियार दुरुपयोग अनुसन्धान नियमावली",
-            "अख्तियार नियमावली",
-            "अख्तियार दुरुपयोग अनुसन्धान नियमहरू",
-            "अख्तियार नियमहरू",
-            "अख्तियार दुरुपयोग अनुसन्धान नियमहरु",
-            "अख्तियार नियमहरु",
-            "अख्तियार दुरुपयोग अनुसन्धान नियम",
-            "अख्तियार नियम",
-            "aktiyar durupyog anusndan niyam",
-            "aktiyar niyam",
-            "aktiyar niyamharu"
-          ]
+          "uniqueHints": []
         },
         {
           "path": "pdfs/८. आयोग/८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली/आदिवासि जनजाति आयोग नियमावली २०७९, २०७९-०४-१६.pdf",
@@ -11552,7 +11180,7 @@
           "cleanTitle": "आदिवासि जनजाति आयोग नियमावली २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11636,7 +11264,7 @@
           "cleanTitle": "आदिवासी जनजाति आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -11693,7 +11321,7 @@
           "cleanTitle": "जाँचबुझ आयोग (सदस्यहरूको सेवाको शर्त) नियमावली २०५१",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -11804,7 +11432,7 @@
           "cleanTitle": "जाँचबुझ आयोग ऐन २०२६",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -11865,7 +11493,7 @@
           "cleanTitle": "थारु आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -11919,7 +11547,7 @@
           "cleanTitle": "थारु आयोग नियमावली २०७८",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12000,7 +11628,7 @@
           "cleanTitle": "निर्वाचन आयोग नियमावली २०७३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12091,7 +11719,7 @@
           "cleanTitle": "निर्वाचन आयोग ऐन २०७३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12147,7 +11775,7 @@
           "cleanTitle": "नेपाल कानून आयोग ऐन २०६३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12199,7 +11827,7 @@
           "cleanTitle": "न्याय सेवा आयोग ऐन २०७३",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12249,7 +11877,7 @@
           "cleanTitle": "न्याय सेवा आयोग नियमावली २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12320,7 +11948,7 @@
           "cleanTitle": "भाषा आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.२. अन्य आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.२. अन्य आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12374,7 +12002,7 @@
           "cleanTitle": "मधेशी आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12431,7 +12059,7 @@
           "cleanTitle": "मुस्लिम आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12485,7 +12113,7 @@
           "cleanTitle": "मुस्लिम आयोग नियमावली २०८२",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12566,7 +12194,7 @@
           "cleanTitle": "राष्ट्रिय दलित आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12617,7 +12245,7 @@
           "cleanTitle": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग ऐन २०७४, २०७४-०६-२७",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12676,7 +12304,7 @@
           "cleanTitle": "राष्ट्रिय प्राकृतिक स्रोत तथा वित्त आयोग नियमावली २०७६",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12745,6 +12373,7 @@
             "राष्ट्रिय नियमहरु 2076",
             "राष्ट्रिय नियम 2076",
             "rastriy niyam 2076",
+            "राष्ट्रिय 2076",
             "राष्ट्रिय प्राकृतिक स्रोत नियमावली",
             "राष्ट्रिय प्राकृतिक स्रोत नियमहरू",
             "राष्ट्रिय प्राकृतिक स्रोत नियमहरु",
@@ -12758,7 +12387,7 @@
           "cleanTitle": "राष्ट्रिय मष्ट्रिला आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12809,7 +12438,7 @@
           "cleanTitle": "राष्ट्रिय महिला आयोग नियमावली २०७८",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -12887,7 +12516,7 @@
           "cleanTitle": "राष्ट्रिय मानव अधिकार आयोग ऐन २०६८, २०६८-१०-६-६",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -12950,7 +12579,7 @@
           "cleanTitle": "राष्ट्रिय समावेशी आयोग ऐन २०७४",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -13001,7 +12630,7 @@
           "cleanTitle": "राष्ट्रिय समावेशी आयोग नियमावली २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -13079,7 +12708,7 @@
           "cleanTitle": "लोक सेवा आयोग नियमावली २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.१. संवैधानिक आयोग नियमावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.१. संवैधानिक आयोग नियमावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -13169,7 +12798,7 @@
           "cleanTitle": "लोक सेवा आयोग ऐन २०७९",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.१. आयोग ऐन / ८.१.१. संवैधानिक आयोग ऐन",
+          "subfolderName": "८.१. आयोग ऐन/८.१.१. संवैधानिक आयोग ऐन",
           "isPrimaryFolder": true,
           "instrumentType": "act",
           "enactmentYears": [
@@ -13224,7 +12853,7 @@
           "cleanTitle": "शिक्षक सेवा आयोग नियमावली २०५७",
           "folderId": "८.",
           "folderName": "८. आयोग",
-          "subfolderName": "८.२. आयोग नियामावली / ८.२.२. अन्य आयोग नियामावली",
+          "subfolderName": "८.२. आयोग नियामावली/८.२.२. अन्य आयोग नियामावली",
           "isPrimaryFolder": true,
           "instrumentType": "rules",
           "enactmentYears": [
@@ -13635,7 +13264,7 @@
         "फोल्डर १०",
         "संगालो फोल्डर"
       ],
-      "pdfCount": 13,
+      "pdfCount": 11,
       "pdfs": [
         {
           "path": "pdfs/१०. कानुनी संगालो/१०.२. कानुनी सङ्गालो+गाउँब्लक क्षेत्रको नापजाँच निर्देशिका/कानुनको संगालो+गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निदेशिका, २०७७.pdf.pdf",
@@ -13731,49 +13360,6 @@
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा/नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf",
-          "filename": "नेपाली बृहत् शब्दकोश(दसौँ संस्करण २०७५),२०४०.pdf",
-          "cleanTitle": "नेपाली बृहत् शब्दकोश",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.३. नेपाली बृहत् शब्दकोश नेपाल प्रज्ञा प्रिष्ठानद्वारा",
-          "isPrimaryFolder": false,
-          "instrumentType": "other",
-          "enactmentYears": [],
-          "issueDateBs": "२०४०",
-          "amendmentNote": "दसौँ संस्करण २०७५",
-          "coreTokens": [
-            "नेपाली",
-            "बृहत्",
-            "शब्दकोश"
-          ],
-          "romanTokens": [
-            "nepali",
-            "brihat",
-            "briht",
-            "sabdakos",
-            "sbdkos",
-            "dasaun",
-            "dsaun",
-            "sanskaran",
-            "snskrn",
-            "2075"
-          ],
-          "aliases": [
-            "नेपाली बृहत् शब्दकोश",
-            "nepali briht sbdkos",
-            "नेपाली दसौँ",
-            "nepali dasaun",
-            "nepali dsaun",
-            "नेपाली संस्करण",
-            "nepali sanskaran",
-            "nepali snskrn"
-          ],
-          "uniqueHints": [
-            "नेपाली बृहत् शब्दकोश"
-          ]
-        },
-        {
           "path": "pdfs/१०. कानुनी संगालो/१०.३. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
           "filename": "भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
           "cleanTitle": "भूमि शब्दकोश",
@@ -13809,432 +13395,365 @@
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२. भूमि शब्दकोश २०७७/भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
-          "filename": "भूमि शब्दकोश(तेस्रो संसोधन २०७७), २०७०-१०-०१.pdf",
-          "cleanTitle": "भूमि शब्दकोश",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.६. संगालो-१० UAV कित्तानापी विधि, २०७९/संगालो-१०-UAV-कित्तानापी-विधि-२०७९.pdf",
+          "filename": "संगालो-१०-UAV-कित्तानापी-विधि-२०७९.pdf",
+          "cleanTitle": "UAV-कित्तानापी-विधि-२०७९",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२. भूमि शब्दकोश २०७७",
+          "subfolderName": "१०.२.६. संगालो-१० UAV कित्तानापी विधि, २०७९",
           "isPrimaryFolder": false,
           "instrumentType": "other",
-          "enactmentYears": [],
-          "issueDateBs": "२०७०-१०-०१",
-          "amendmentNote": "तेस्रो संसोधन २०७७",
-          "coreTokens": [
-            "भूमि",
-            "शब्दकोश"
+          "enactmentYears": [
+            "2079"
           ],
-          "romanTokens": [
-            "bumi",
-            "sabdakos",
-            "sbdkos",
-            "tesro",
-            "sansodan",
-            "snsodn",
-            "2077"
-          ],
-          "aliases": [
-            "भूमि शब्दकोश",
-            "bumi sbdkos",
-            "भूमि तेस्रो",
-            "bumi tesro"
-          ],
-          "uniqueHints": [
-            "भूमि शब्दकोश"
-          ]
-        },
-        {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९/संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "filename": "संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "cleanTitle": "मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-          "folderId": "१०.",
-          "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.६. संगालो-१० UAV मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९",
-          "isPrimaryFolder": false,
-          "instrumentType": "procedure",
-          "enactmentYears": [],
-          "issueDateBs": "२०७९",
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
-            "मानवरहित",
-            "हवाई",
-            "उपकरण",
             "uav",
-            "डिजिटल",
             "कित्तानापी",
-            "कार्य",
-            "संचालन",
             "विधि"
           ],
           "romanTokens": [
-            "manabarahit",
-            "manbrhit",
-            "habai",
-            "hbai",
-            "upakaran",
-            "upkrn",
             "uab",
-            "marfat",
-            "marft",
-            "dijital",
-            "dijitl",
             "kitanapi",
-            "kary",
-            "sanchalan",
-            "snchaln",
             "bidi",
-            "karyabidi",
-            "procedure"
+            "2079"
           ],
           "aliases": [
-            "मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण uav मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण कार्यविधि",
-            "manbrhit hbai upkrn karyabidhi",
-            "manbrhit karyabidhi",
-            "manbrhit karyavidhi",
-            "manbrhit hbai upkrn uab marft dijitl kitanapi kary snchaln bidi"
+            "UAV-कित्तानापी-विधि-२०७९",
+            "UAV-कित्तानापी-विधि-2079",
+            "uav कित्तानापी विधि 2079",
+            "uab kitanapi bidi 2079"
           ],
           "uniqueHints": [
-            "मानवरहित हवाई उपकरण uav मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण कार्यविधि",
-            "मानवरहित कार्यविधि",
-            "manbrhit hbai upkrn karyabidhi",
-            "manbrhit karyabidhi",
-            "manbrhit karyavidhi"
+            "uav कित्तानापी विधि 2079",
+            "uav 2079"
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९/संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "filename": "संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "cleanTitle": "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.७. संगालो-११ हालसाविक १९ बुँदे, २०६९/संगालो-११-हालसाविक-१९-बुँदे-परिपत्र-२०६९.pdf",
+          "filename": "संगालो-११-हालसाविक-१९-बुँदे-परिपत्र-२०६९.pdf",
+          "cleanTitle": "हालसाविक-१९-बुँदे-परिपत्र-२०६९",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.७. संगालो-११ हालसाविक सम्बन्धी १९ बुँदे परिपत्र, २०६९",
+          "subfolderName": "१०.२.७. संगालो-११ हालसाविक १९ बुँदे, २०६९",
           "isPrimaryFolder": false,
           "instrumentType": "circular",
-          "enactmentYears": [],
+          "enactmentYears": [
+            "2069"
+          ],
           "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "हालसाविक",
-            "भूमिसुधार",
-            "व्यवस्था",
             "बुँदे"
           ],
           "romanTokens": [
             "halasabik",
             "halsabik",
-            "sanbandi",
-            "snbndi",
-            "tatkalin",
-            "tkalin",
-            "bumisudar",
-            "tata",
-            "ta",
-            "byabasta",
-            "bybsta",
-            "mantralayako",
-            "mntralyko",
             "19",
             "bunde",
             "paripatr",
             "priptr",
+            "2069",
             "paripatra",
             "circular"
           ],
           "aliases": [
-            "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-            "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "हालसाविक भूमिसुधार व्यवस्था परिपत्र",
-            "halsabik bumisudar bybsta paripatra",
+            "हालसाविक-१९-बुँदे-परिपत्र-२०६९",
+            "हालसाविक-19-बुँदे-परिपत्र-2069",
+            "हालसाविक 19 बुँदे परिपत्र 2069",
+            "परिपत्र 2069",
+            "परिपत्र २०६९",
+            "paripatra 2069",
+            "circular 2069",
+            "हालसाविक परिपत्र 2069",
+            "halasabik paripatra 2069",
+            "halsabik paripatra 2069",
+            "हालसाविक बुँदे परिपत्र",
+            "halsabik bunde paripatra",
             "halsabik paripatra",
             "halsabik circular",
-            "halsabik snbndi tkalin bumisudar ta bybsta mntralyko 19 bunde priptr"
+            "halsabik 19 bunde priptr 2069"
           ],
           "uniqueHints": [
-            "हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "हालसाविक भूमिसुधार व्यवस्था परिपत्र",
+            "हालसाविक 19 बुँदे परिपत्र 2069",
+            "परिपत्र 2069",
+            "paripatra 2069",
+            "circular 2069",
+            "हालसाविक परिपत्र 2069",
+            "halasabik paripatra 2069",
+            "halsabik paripatra 2069",
+            "हालसाविक 2069",
+            "हालसाविक बुँदे परिपत्र",
             "हालसाविक परिपत्र",
-            "halsabik bumisudar bybsta paripatra",
+            "halsabik bunde paripatra",
             "halsabik paripatra",
             "halsabik circular"
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१/संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "filename": "संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "cleanTitle": "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.१. संगालो-५ द्वन्द्व क्षति निर्देशिका, २०७१/संगालो-५-द्वन्द्व-भूमि-क्षति-निर्देशिका-२०७१.pdf",
+          "filename": "संगालो-५-द्वन्द्व-भूमि-क्षति-निर्देशिका-२०७१.pdf",
+          "cleanTitle": "द्वन्द्व-भूमि-क्षति-निर्देशिका-२०७१",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.१. संगालो-५ द्वन्द्वबाट भूमि लगत क्षति क्षेत्रको नापजाँच निर्देशिका, २०७१",
+          "subfolderName": "१०.२.१. संगालो-५ द्वन्द्व क्षति निर्देशिका, २०७१",
           "isPrimaryFolder": false,
           "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७१",
+          "enactmentYears": [
+            "2071"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
-            "द्वन्द्वबाट",
+            "द्वन्द्व",
             "भूमि",
-            "लगत",
-            "क्षति",
-            "भएका",
-            "क्षेत्रको",
-            "नापजाँच",
-            "पुन",
-            "स्थापना"
+            "क्षति"
           ],
           "romanTokens": [
-            "dbandbabat",
-            "dbndbat",
+            "dbandb",
+            "dbndb",
             "bumi",
-            "lagat",
-            "lgt",
             "ksati",
             "ksti",
-            "baeka",
-            "beka",
-            "ksetrako",
-            "ksetrko",
-            "napajanch",
-            "napjanch",
-            "gari",
-            "gri",
-            "pun",
-            "stapana",
-            "stapna",
-            "garne",
-            "grne",
-            "sanbandi",
-            "snbndi",
             "nirdesika",
+            "2071",
             "nidesika",
             "directibe"
           ],
           "aliases": [
-            "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत निर्देशिका",
-            "dbndbat bumi lgt nirdeshika",
-            "dbndbat nirdeshika",
-            "dbndbat nideshika",
-            "dbndbat bumi lgt ksti beka ksetrko napjanch gri pun stapna grne snbndi nirdesika"
+            "द्वन्द्व-भूमि-क्षति-निर्देशिका-२०७१",
+            "द्वन्द्व-भूमि-क्षति-निर्देशिका-2071",
+            "द्वन्द्व भूमि क्षति निर्देशिका 2071",
+            "निर्देशिका 2071",
+            "निर्देशिका २०७१",
+            "nirdeshika 2071",
+            "nideshika 2071",
+            "directive 2071",
+            "द्वन्द्व निर्देशिका 2071",
+            "dbandb nirdeshika 2071",
+            "dbndb nirdeshika 2071",
+            "द्वन्द्व भूमि क्षति निर्देशिका",
+            "dbndb bumi ksti nirdeshika",
+            "dbndb nirdeshika",
+            "dbndb nideshika",
+            "dbndb bumi ksti nirdesika 2071"
           ],
           "uniqueHints": [
-            "द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत निर्देशिका",
-            "द्वन्द्वबाट निर्देशिका",
-            "dbndbat bumi lgt nirdeshika",
-            "dbndbat nirdeshika",
-            "dbndbat nideshika"
+            "द्वन्द्व भूमि क्षति निर्देशिका 2071",
+            "निर्देशिका 2071",
+            "nirdeshika 2071",
+            "nideshika 2071",
+            "directive 2071",
+            "द्वन्द्व निर्देशिका 2071",
+            "dbandb nirdeshika 2071",
+            "dbndb nirdeshika 2071",
+            "द्वन्द्व 2071",
+            "द्वन्द्व भूमि क्षति निर्देशिका",
+            "द्वन्द्व निर्देशिका",
+            "dbndb bumi ksti nirdeshika",
+            "dbndb nirdeshika",
+            "dbndb nideshika"
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३/संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "filename": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "cleanTitle": "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.२. संगालो-६ नापजाँच नक्सा अद्यावधिक, २०७३/संगालो-६-नापजाँच-नक्सा-अद्यावधिक-२०७३.pdf",
+          "filename": "संगालो-६-नापजाँच-नक्सा-अद्यावधिक-२०७३.pdf",
+          "cleanTitle": "नापजाँच-नक्सा-अद्यावधिक-२०७३",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.२. संगालो-६ जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक निर्देशिका, २०७३",
+          "subfolderName": "१०.२.२. संगालो-६ नापजाँच नक्सा अद्यावधिक, २०७३",
           "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७३",
+          "instrumentType": "other",
+          "enactmentYears": [
+            "2073"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
-            "जग्गा",
             "नापजाँच",
             "नक्सा",
-            "श्रेस्ता",
             "अद्यावधिक"
           ],
           "romanTokens": [
-            "jaga",
-            "jga",
             "napajanch",
             "napjanch",
-            "tata",
-            "ta",
             "naksa",
             "nksa",
-            "sresta",
             "adyabadik",
             "adyabdik",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
+            "2073"
           ],
           "aliases": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "जग्गा नापजाँच नक्सा निर्देशिका",
-            "jga napjanch nksa nirdeshika",
-            "jga nirdeshika",
-            "jga nideshika",
-            "jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
+            "नापजाँच-नक्सा-अद्यावधिक-२०७३",
+            "नापजाँच-नक्सा-अद्यावधिक-2073",
+            "नापजाँच नक्सा अद्यावधिक 2073",
+            "napjanch nksa adyabdik 2073"
           ],
           "uniqueHints": [
-            "जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
+            "नापजाँच नक्सा अद्यावधिक 2073",
+            "नापजाँच 2073"
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७/संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "filename": "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "cleanTitle": "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.३. संगालो-७ गाउँब्लक निर्देशिका, २०७७/संगालो-७-गाउँब्लक-नापजाँच-निर्देशिका-२०७७.pdf",
+          "filename": "संगालो-७-गाउँब्लक-नापजाँच-निर्देशिका-२०७७.pdf",
+          "cleanTitle": "गाउँब्लक-नापजाँच-निर्देशिका-२०७७",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.३. संगालो-७ गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७",
+          "subfolderName": "१०.२.३. संगालो-७ गाउँब्लक निर्देशिका, २०७७",
           "isPrimaryFolder": false,
           "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७७",
+          "enactmentYears": [
+            "2077"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "गाउँब्लक",
-            "क्षेत्रको",
             "नापजाँच"
           ],
           "romanTokens": [
             "gaunblak",
             "gaunblk",
-            "ksetrako",
-            "ksetrko",
             "napajanch",
             "napjanch",
-            "sanbandi",
-            "snbndi",
             "nirdesika",
+            "2077",
             "nidesika",
             "directibe"
           ],
           "aliases": [
-            "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
-            "gaunblk ksetrko napjanch nirdeshika",
+            "गाउँब्लक-नापजाँच-निर्देशिका-२०७७",
+            "गाउँब्लक-नापजाँच-निर्देशिका-2077",
+            "गाउँब्लक नापजाँच निर्देशिका 2077",
+            "निर्देशिका 2077",
+            "निर्देशिका २०७७",
+            "nirdeshika 2077",
+            "nideshika 2077",
+            "directive 2077",
+            "गाउँब्लक निर्देशिका 2077",
+            "gaunblak nirdeshika 2077",
+            "gaunblk nirdeshika 2077",
+            "गाउँब्लक नापजाँच निर्देशिका",
+            "gaunblk napjanch nirdeshika",
             "gaunblk nirdeshika",
             "gaunblk nideshika",
-            "gaunblk ksetrko napjanch snbndi nirdesika"
+            "gaunblk napjanch nirdesika 2077"
           ],
           "uniqueHints": [
-            "गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
+            "गाउँब्लक नापजाँच निर्देशिका 2077",
+            "निर्देशिका 2077",
+            "nirdeshika 2077",
+            "nideshika 2077",
+            "directive 2077",
+            "गाउँब्लक निर्देशिका 2077",
+            "gaunblak nirdeshika 2077",
+            "gaunblk nirdeshika 2077",
+            "गाउँब्लक 2077",
+            "गाउँब्लक नापजाँच निर्देशिका",
             "गाउँब्लक निर्देशिका",
-            "gaunblk ksetrko napjanch nirdeshika",
+            "gaunblk napjanch nirdeshika",
             "gaunblk nirdeshika",
             "gaunblk nideshika"
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८/संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "filename": "संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "cleanTitle": "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.४. संगालो-८ डिजिटल सेवा निर्देशिका, २०७८/संगालो-८-डिजिटल-नापनक्सा-निर्देशिका-२०७८.pdf",
+          "filename": "संगालो-८-डिजिटल-नापनक्सा-निर्देशिका-२०७८.pdf",
+          "cleanTitle": "डिजिटल-नापनक्सा-निर्देशिका-२०७८",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.४. संगालो-८ डिजिटल प्रणाली मार्फत नापनक्सा र सेवा प्रवाह निर्देशिका, २०७८",
+          "subfolderName": "१०.२.४. संगालो-८ डिजिटल सेवा निर्देशिका, २०७८",
           "isPrimaryFolder": false,
           "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७८",
+          "enactmentYears": [
+            "2078"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "डिजिटल",
-            "प्रणाली",
-            "जग्गाको",
-            "नापनक्सा",
-            "जग्गा",
-            "प्रशासन",
-            "सेवा",
-            "प्रवाह"
+            "नापनक्सा"
           ],
           "romanTokens": [
             "dijital",
             "dijitl",
-            "pranali",
-            "prnali",
-            "marfat",
-            "marft",
-            "jagako",
-            "jgako",
             "napanaksa",
             "napnksa",
-            "tata",
-            "ta",
-            "jaga",
-            "jga",
-            "prasasan",
-            "prsasn",
-            "sanbandi",
-            "snbndi",
-            "seba",
-            "prabah",
-            "prbah",
             "nirdesika",
+            "2078",
             "nidesika",
             "directibe"
           ],
           "aliases": [
-            "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "डिजिटल प्रणाली जग्गाको निर्देशिका",
-            "dijitl prnali jgako nirdeshika",
+            "डिजिटल-नापनक्सा-निर्देशिका-२०७८",
+            "डिजिटल-नापनक्सा-निर्देशिका-2078",
+            "डिजिटल नापनक्सा निर्देशिका 2078",
+            "निर्देशिका 2078",
+            "निर्देशिका २०७८",
+            "nirdeshika 2078",
+            "nideshika 2078",
+            "directive 2078",
+            "डिजिटल निर्देशिका 2078",
+            "dijital nirdeshika 2078",
+            "dijitl nirdeshika 2078",
+            "डिजिटल नापनक्सा निर्देशिका",
+            "dijitl napnksa nirdeshika",
             "dijitl nirdeshika",
             "dijitl nideshika",
-            "dijitl prnali marft jgako napnksa ta jga prsasn snbndi seba prbah nirdesika"
+            "dijitl napnksa nirdesika 2078"
           ],
           "uniqueHints": [
-            "डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "डिजिटल प्रणाली जग्गाको निर्देशिका",
-            "डिजिटल निर्देशिका",
-            "dijitl prnali jgako nirdeshika",
-            "dijitl nirdeshika",
-            "dijitl nideshika"
+            "डिजिटल नापनक्सा निर्देशिका 2078",
+            "निर्देशिका 2078",
+            "nirdeshika 2078",
+            "nideshika 2078",
+            "directive 2078",
+            "डिजिटल निर्देशिका 2078",
+            "dijital nirdeshika 2078",
+            "dijitl nirdeshika 2078",
+            "डिजिटल 2078",
+            "डिजिटल नापनक्सा निर्देशिका",
+            "dijitl napnksa nirdeshika"
           ]
         },
         {
-          "path": "pdfs/१०. कानुनी संगालो/१०.२.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२/संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "filename": "संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "cleanTitle": "डिजिटल कित्तानापी कार्य संचालन विधि",
+          "path": "pdfs/१०. कानुनी संगालो/१०.२.५. संगालो-९ डिजिटल कित्तानापी विधि, २०७२/संगालो-९-डिजिटल-कित्तानापी-विधि-२०७२.pdf",
+          "filename": "संगालो-९-डिजिटल-कित्तानापी-विधि-२०७२.pdf",
+          "cleanTitle": "डिजिटल-कित्तानापी-विधि-२०७२",
           "folderId": "१०.",
           "folderName": "१०. कानुनी संगालो",
-          "subfolderName": "१०.२.५. संगालो-९ डिजिटल कित्तानापी कार्य संचालन विधि, २०७२",
+          "subfolderName": "१०.२.५. संगालो-९ डिजिटल कित्तानापी विधि, २०७२",
           "isPrimaryFolder": false,
-          "instrumentType": "procedure",
-          "enactmentYears": [],
-          "issueDateBs": "२०७२",
+          "instrumentType": "other",
+          "enactmentYears": [
+            "2072"
+          ],
+          "issueDateBs": "",
           "amendmentNote": "",
           "coreTokens": [
             "डिजिटल",
             "कित्तानापी",
-            "कार्य",
-            "संचालन",
             "विधि"
           ],
           "romanTokens": [
             "dijital",
             "dijitl",
             "kitanapi",
-            "kary",
-            "sanchalan",
-            "snchaln",
             "bidi",
-            "karyabidi",
-            "procedure"
+            "2072"
           ],
           "aliases": [
-            "डिजिटल कित्तानापी कार्य संचालन विधि",
-            "डिजिटल कित्तानापी कार्य कार्यविधि",
-            "dijitl kitanapi kary karyabidhi",
-            "dijitl karyabidhi",
-            "dijitl karyavidhi",
-            "dijitl kitanapi kary snchaln bidi"
+            "डिजिटल-कित्तानापी-विधि-२०७२",
+            "डिजिटल-कित्तानापी-विधि-2072",
+            "डिजिटल कित्तानापी विधि 2072",
+            "dijitl kitanapi bidi 2072"
           ],
           "uniqueHints": [
-            "डिजिटल कित्तानापी कार्य संचालन विधि",
-            "डिजिटल कित्तानापी कार्य कार्यविधि",
-            "डिजिटल कार्यविधि",
-            "dijitl kitanapi kary karyabidhi",
-            "dijitl karyabidhi",
-            "dijitl karyavidhi"
+            "डिजिटल कित्तानापी विधि 2072",
+            "डिजिटल 2072"
           ]
         },
         {
@@ -14290,7 +13809,7 @@
         "folder 11",
         "फोल्डर ११"
       ],
-      "pdfCount": 22,
+      "pdfCount": 21,
       "pdfs": [
         {
           "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०१-२०.pdf",
@@ -14827,20 +14346,7 @@
             "भूमि एक्काइसौ",
             "bumi ekaisau"
           ],
-          "uniqueHints": [
-            "भूमि सम्बन्धी नियमहरू 2021",
-            "भूमि नियमावली 2021",
-            "भूमि नियमहरू 2021",
-            "भूमि नियमहरु 2021",
-            "भूमि नियम 2021",
-            "bumi niyam 2021",
-            "भूमि नियमावली",
-            "भूमि नियमहरू",
-            "भूमि नियमहरु",
-            "भूमि नियम",
-            "bumi niyam",
-            "bumi niyamharu"
-          ]
+          "uniqueHints": []
         },
         {
           "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/भूमि सम्बन्धी केही नेपाल ऐन संशोधन गर्ने अध्यादेश, २०८३-०६-२७.pdf",
@@ -15048,58 +14554,6 @@
             "मालपोत ऐन",
             "malpot ain",
             "malpot aen"
-          ]
-        },
-        {
-          "path": "pdfs/११. जोड्नु पर्ने कानुन/११.१. भुमि आयोग हाल/मुलुकी ( एघारौं संसोधन २०५८ )ऐन २०२०, २०५९-०६-१०.pdf",
-          "filename": "मुलुकी ( एघारौं संसोधन २०५८ )ऐन २०२०, २०५९-०६-१०.pdf",
-          "cleanTitle": "मुलुकी ऐन २०२०",
-          "folderId": "११.",
-          "folderName": "११. जोड्नु पर्ने कानुन",
-          "subfolderName": "११.१. भुमि आयोग हाल",
-          "isPrimaryFolder": false,
-          "instrumentType": "act",
-          "enactmentYears": [
-            "2020"
-          ],
-          "issueDateBs": "२०५९-०६-१०",
-          "amendmentNote": "एघारौं संसोधन २०५८",
-          "coreTokens": [
-            "मुलुकी"
-          ],
-          "romanTokens": [
-            "muluki",
-            "ain",
-            "2020",
-            "egarau",
-            "sansodan",
-            "snsodn",
-            "2058",
-            "aen",
-            "act"
-          ],
-          "aliases": [
-            "मुलुकी ऐन २०२०",
-            "मुलुकी ऐन 2020",
-            "ऐन 2020",
-            "ऐन २०२०",
-            "ain 2020",
-            "aen 2020",
-            "act 2020",
-            "muluki ain 2020",
-            "मुलुकी ऐन",
-            "muluki ain",
-            "muluki aen",
-            "मुलुकी एघारौ",
-            "muluki egarau"
-          ],
-          "uniqueHints": [
-            "मुलुकी ऐन 2020",
-            "muluki ain 2020",
-            "मुलुकी 2020",
-            "मुलुकी ऐन",
-            "muluki ain",
-            "muluki aen"
           ]
         },
         {
@@ -15522,7 +14976,7 @@
         "फोल्डर १२",
         "मालपोत नापी फोल्डर"
       ],
-      "pdfCount": 21,
+      "pdfCount": 14,
       "pdfs": [
         {
           "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१. जग्गा नापजाँच (आठौँ संसोधन २०५६) ऐन २०१९,२०५७-०३-०७.pdf",
@@ -15631,432 +15085,6 @@
             "जग्गा नापजाँच सम्बन्धी कानुनहरूको सङ्गालो",
             "जग्गा नापजाँच कानुनहरूको निर्देशिका",
             "jga napjanch kanunhruko nirdeshika"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.१. संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "filename": "१२.१०.१. संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका, २०७१.pdf",
-          "cleanTitle": "संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७१",
-          "amendmentNote": "",
-          "coreTokens": [
-            "द्वन्द्वबाट",
-            "भूमि",
-            "लगत",
-            "क्षति",
-            "भएका",
-            "क्षेत्रको",
-            "नापजाँच",
-            "पुन",
-            "स्थापना"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "5",
-            "dbandbabat",
-            "dbndbat",
-            "bumi",
-            "lagat",
-            "lgt",
-            "ksati",
-            "ksti",
-            "baeka",
-            "beka",
-            "ksetrako",
-            "ksetrko",
-            "napajanch",
-            "napjanch",
-            "gari",
-            "gri",
-            "pun",
-            "stapana",
-            "stapna",
-            "garne",
-            "grne",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "संगालो-५ - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "संगालो-5 - द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन:स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "संगालो 5 द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत निर्देशिका",
-            "dbndbat bumi lgt nirdeshika",
-            "dbndbat nirdeshika",
-            "dbndbat nideshika",
-            "sngalo 5 dbndbat bumi lgt ksti beka ksetrko napjanch gri pun stapna grne snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "संगालो 5 द्वन्द्वबाट भूमि लगत क्षति भएका क्षेत्रको नापजाँच गरी पुन स्थापना गर्ने सम्बन्धी निर्देशिका",
-            "द्वन्द्वबाट भूमि लगत निर्देशिका",
-            "द्वन्द्वबाट निर्देशिका",
-            "dbndbat bumi lgt nirdeshika",
-            "dbndbat nirdeshika",
-            "dbndbat nideshika"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.२. संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "filename": "१२.१०.२. संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका, २०७३.pdf",
-          "cleanTitle": "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७३",
-          "amendmentNote": "",
-          "coreTokens": [
-            "जग्गा",
-            "नापजाँच",
-            "नक्सा",
-            "श्रेस्ता",
-            "अद्यावधिक"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "6",
-            "jaga",
-            "jga",
-            "napajanch",
-            "napjanch",
-            "tata",
-            "ta",
-            "naksa",
-            "nksa",
-            "sresta",
-            "adyabadik",
-            "adyabdik",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "संगालो-६ - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "संगालो-6 - जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "संगालो 6 जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
-            "जग्गा नापजाँच नक्सा निर्देशिका",
-            "jga napjanch nksa nirdeshika",
-            "jga nirdeshika",
-            "jga nideshika",
-            "sngalo 6 jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "संगालो 6 जग्गा नापजाँच तथा नक्सा श्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.३. संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "filename": "१२.१०.३. संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका, २०७७.pdf",
-          "cleanTitle": "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७७",
-          "amendmentNote": "",
-          "coreTokens": [
-            "गाउँब्लक",
-            "क्षेत्रको",
-            "नापजाँच"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "7",
-            "gaunblak",
-            "gaunblk",
-            "ksetrako",
-            "ksetrko",
-            "napajanch",
-            "napjanch",
-            "sanbandi",
-            "snbndi",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "संगालो-७ - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "संगालो-7 - गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "संगालो 7 गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
-            "gaunblk ksetrko napjanch nirdeshika",
-            "gaunblk nirdeshika",
-            "gaunblk nideshika",
-            "sngalo 7 gaunblk ksetrko napjanch snbndi nirdesika"
-          ],
-          "uniqueHints": [
-            "संगालो 7 गाउँब्लक क्षेत्रको नापजाँच सम्बन्धी निर्देशिका",
-            "गाउँब्लक क्षेत्रको नापजाँच निर्देशिका",
-            "गाउँब्लक निर्देशिका",
-            "gaunblk ksetrko napjanch nirdeshika",
-            "gaunblk nirdeshika",
-            "gaunblk nideshika"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.४. संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "filename": "१२.१०.४. संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका, २०७८.pdf",
-          "cleanTitle": "संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "directive",
-          "enactmentYears": [],
-          "issueDateBs": "२०७८",
-          "amendmentNote": "",
-          "coreTokens": [
-            "डिजिटल",
-            "प्रणाली",
-            "जग्गाको",
-            "नापनक्सा",
-            "जग्गा",
-            "प्रशासन",
-            "सेवा",
-            "प्रवाह"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "8",
-            "dijital",
-            "dijitl",
-            "pranali",
-            "prnali",
-            "marfat",
-            "marft",
-            "jagako",
-            "jgako",
-            "napanaksa",
-            "napnksa",
-            "tata",
-            "ta",
-            "jaga",
-            "jga",
-            "prasasan",
-            "prsasn",
-            "sanbandi",
-            "snbndi",
-            "seba",
-            "prabah",
-            "prbah",
-            "nirdesika",
-            "nidesika",
-            "directibe"
-          ],
-          "aliases": [
-            "संगालो-८ - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "संगालो-8 - डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "संगालो 8 डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "डिजिटल प्रणाली जग्गाको निर्देशिका",
-            "dijitl prnali jgako nirdeshika",
-            "dijitl nirdeshika",
-            "dijitl nideshika",
-            "sngalo 8 dijitl prnali marft jgako napnksa ta jga prsasn snbndi seba prbah nirdesika"
-          ],
-          "uniqueHints": [
-            "संगालो 8 डिजिटल प्रणाली मार्फत जग्गाको नापनक्सा तथा जग्गा प्रशासन सम्बन्धी सेवा प्रवाह निर्देशिका",
-            "डिजिटल प्रणाली जग्गाको निर्देशिका",
-            "डिजिटल निर्देशिका",
-            "dijitl prnali jgako nirdeshika",
-            "dijitl nirdeshika",
-            "dijitl nideshika"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.५. संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "filename": "१२.१०.५. संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि, २०७२.pdf",
-          "cleanTitle": "संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "procedure",
-          "enactmentYears": [],
-          "issueDateBs": "२०७२",
-          "amendmentNote": "",
-          "coreTokens": [
-            "डिजिटल",
-            "कित्तानापी",
-            "कार्य",
-            "संचालन",
-            "विधि"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "9",
-            "dijital",
-            "dijitl",
-            "kitanapi",
-            "kary",
-            "sanchalan",
-            "snchaln",
-            "bidi",
-            "karyabidi",
-            "procedure"
-          ],
-          "aliases": [
-            "संगालो-९ - डिजिटल कित्तानापी कार्य संचालन विधि",
-            "संगालो-9 - डिजिटल कित्तानापी कार्य संचालन विधि",
-            "संगालो 9 डिजिटल कित्तानापी कार्य संचालन विधि",
-            "डिजिटल कित्तानापी कार्य कार्यविधि",
-            "dijitl kitanapi kary karyabidhi",
-            "dijitl karyabidhi",
-            "dijitl karyavidhi",
-            "sngalo 9 dijitl kitanapi kary snchaln bidi"
-          ],
-          "uniqueHints": [
-            "संगालो 9 डिजिटल कित्तानापी कार्य संचालन विधि",
-            "डिजिटल कित्तानापी कार्य कार्यविधि",
-            "डिजिटल कार्यविधि",
-            "dijitl kitanapi kary karyabidhi",
-            "dijitl karyabidhi",
-            "dijitl karyavidhi"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.६. संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "filename": "१२.१०.६. संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि, २०७९.pdf",
-          "cleanTitle": "संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "procedure",
-          "enactmentYears": [],
-          "issueDateBs": "२०७९",
-          "amendmentNote": "",
-          "coreTokens": [
-            "मानवरहित",
-            "हवाई",
-            "उपकरण",
-            "uav",
-            "डिजिटल",
-            "कित्तानापी",
-            "कार्य",
-            "संचालन",
-            "विधि"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "10",
-            "manabarahit",
-            "manbrhit",
-            "habai",
-            "hbai",
-            "upakaran",
-            "upkrn",
-            "uab",
-            "marfat",
-            "marft",
-            "dijital",
-            "dijitl",
-            "kitanapi",
-            "kary",
-            "sanchalan",
-            "snchaln",
-            "bidi",
-            "karyabidi",
-            "procedure"
-          ],
-          "aliases": [
-            "संगालो-१० - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "संगालो-10 - मानवरहित हवाई उपकरण (UAV) मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "संगालो 10 मानवरहित हवाई उपकरण uav मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण कार्यविधि",
-            "manbrhit hbai upkrn karyabidhi",
-            "manbrhit karyabidhi",
-            "manbrhit karyavidhi",
-            "sngalo 10 manbrhit hbai upkrn uab marft dijitl kitanapi kary snchaln bidi"
-          ],
-          "uniqueHints": [
-            "संगालो 10 मानवरहित हवाई उपकरण uav मार्फत डिजिटल कित्तानापी कार्य संचालन विधि",
-            "मानवरहित हवाई उपकरण कार्यविधि",
-            "मानवरहित कार्यविधि",
-            "manbrhit hbai upkrn karyabidhi",
-            "manbrhit karyabidhi",
-            "manbrhit karyavidhi"
-          ]
-        },
-        {
-          "path": "pdfs/१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि/१२.१०.७. संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "filename": "१२.१०.७. संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र.pdf",
-          "cleanTitle": "संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-          "folderId": "१२.",
-          "folderName": "१२. मालपोत नापी सम्बन्धि ऐन नियम निर्देशिका कार्यविधि",
-          "subfolderName": "",
-          "isPrimaryFolder": false,
-          "instrumentType": "circular",
-          "enactmentYears": [],
-          "issueDateBs": "",
-          "amendmentNote": "",
-          "coreTokens": [
-            "हालसाविक",
-            "भूमिसुधार",
-            "व्यवस्था",
-            "बुँदे"
-          ],
-          "romanTokens": [
-            "sangalo",
-            "sngalo",
-            "11",
-            "halasabik",
-            "halsabik",
-            "sanbandi",
-            "snbndi",
-            "tatkalin",
-            "tkalin",
-            "bumisudar",
-            "tata",
-            "ta",
-            "byabasta",
-            "bybsta",
-            "mantralayako",
-            "mntralyko",
-            "19",
-            "bunde",
-            "paripatr",
-            "priptr",
-            "paripatra",
-            "circular"
-          ],
-          "aliases": [
-            "संगालो-११ - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको १९ बुँदे परिपत्र",
-            "संगालो-11 - हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "संगालो 11 हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "हालसाविक भूमिसुधार व्यवस्था परिपत्र",
-            "halsabik bumisudar bybsta paripatra",
-            "halsabik paripatra",
-            "halsabik circular",
-            "sngalo 11 halsabik snbndi tkalin bumisudar ta bybsta mntralyko 19 bunde priptr"
-          ],
-          "uniqueHints": [
-            "संगालो 11 हालसाविक सम्बन्धी तत्कालीन भूमिसुधार तथा व्यवस्था मन्त्रालयको 19 बुँदे परिपत्र",
-            "हालसाविक भूमिसुधार व्यवस्था परिपत्र",
-            "हालसाविक परिपत्र",
-            "halsabik bumisudar bybsta paripatra",
-            "halsabik paripatra",
-            "halsabik circular"
           ]
         },
         {
@@ -16829,7 +15857,9 @@
             "jga napjanch ta nksa sresta adyabdik snbndi nirdesika"
           ],
           "uniqueHints": [
-            "जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका"
+            "जग्गा नापजाँच तथा नक्सा स्रेस्ता अद्यावधिक सम्बन्धी निर्देशिका",
+            "जग्गा नापजाँच नक्सा निर्देशिका",
+            "jga napjanch nksa nirdeshika"
           ]
         },
         {
