@@ -64,9 +64,12 @@ import {
   type SearchScopeDecision,
 } from './nepaliPhoneticMatch';
 import {
+  ensureSemanticBrainActiveForSearch,
+  getSemanticBrainMeta,
   getSemanticBrainStatus,
   querySemanticBrainHybrid,
-  triggerAiPreloadNow,
+  rankClausesWithMiniLm,
+  type SemanticBrainMeta,
 } from './localSemanticBrain';
 import {
   detectNepaliLegalIntent,
@@ -123,6 +126,9 @@ export interface LocalPortalAiAnswerItem {
   displayDetail: string;
   spokenClause: string;
   score: number;
+  minilmMatchedSentence?: string;
+  minilmScore?: number;
+  selectionMethod?: 'minilm' | 'lexical';
 }
 
 export interface LocalPortalAiSearchResult {
@@ -133,6 +139,8 @@ export interface LocalPortalAiSearchResult {
   usedSemanticAi: boolean;
   elapsedMs: number;
   rescuedRows: LegalRow[];
+  usedMiniLmClauseRank?: boolean;
+  brainMeta?: SemanticBrainMeta;
 }
 
 const TITLE_STOPWORDS = new Set([
@@ -863,10 +871,10 @@ export async function runLocalPortalAiSearch(params: {
   const intentMeta = detectNepaliLegalIntent(effectiveQ);
   const translitQ = transliterateRomanQuestionTokens(effectiveQ) || effectiveQ;
 
-  // Trigger silent background AI preload on capable connections without blocking live search
+  // Wake MiniLM on active search (respecting Save-Data) so precomputed vectors & clause ranking activate
   const aiStatus = getSemanticBrainStatus();
   if (aiStatus === 'idle' || aiStatus === 'preloading') {
-    triggerAiPreloadNow(false);
+    ensureSemanticBrainActiveForSearch();
   }
 
   let activeDafaMap = params.cachedDafaMap || new Map<string, StoredDafaSummaryRecord>();
@@ -1158,6 +1166,128 @@ export async function runLocalPortalAiSearch(params: {
     };
   });
 
+  // MiniLM Sentence/Clause Selection: ask MiniLM which exact वाक्य/उपदफा to display & speak
+  // Skip when the user explicitly requested a numbered updafa (e.g. "उपदफा ३")
+  let usedMiniLmClauseRank = false;
+  const hasExplicitUpdafaNumber = Boolean(analyzedIntent.requestedUpdafaNum);
+  if (!hasExplicitUpdafaNumber && answerItems.length > 0 && translitQ.trim().length >= 3) {
+    interface ClauseCandidate {
+      itemIdx: number;
+      text: string;
+      updafaLabel?: string;
+      updafaTitle?: string;
+      kind: 'updafa' | 'summary' | 'obligation';
+    }
+    const candidates: ClauseCandidate[] = [];
+    const MAX_CLAUSES = 32;
+
+    const splitNepaliSentences = (raw: string): string[] =>
+      String(raw || '')
+        .replace(/\s+/g, ' ')
+        .split(/(?<=[।?!])\s+/)
+        .map(s => s.trim())
+        .filter(s => s.length >= 16 && s.length <= 420);
+
+    for (let idx = 0; idx < answerItems.length && candidates.length < MAX_CLAUSES; idx++) {
+      const it = answerItems[idx];
+      const rec = it.dafaRec;
+      if (!rec) continue;
+      const seenText = new Set<string>();
+      const pushUnique = (cand: ClauseCandidate) => {
+        if (candidates.length >= MAX_CLAUSES) return;
+        const norm = cand.text.replace(/\s+/g, ' ').trim();
+        if (norm.length < 16 || seenText.has(norm)) return;
+        seenText.add(norm);
+        candidates.push({ ...cand, text: norm.slice(0, 420) });
+      };
+
+      if (Array.isArray(rec.updafaItems)) {
+        for (const u of rec.updafaItems.slice(0, 12)) {
+          const body = String(u.summaryNepali || '').trim();
+          const label = String(u.label || '').trim() || undefined;
+          const title = String(u.title || '').trim() || undefined;
+          if (!body) continue;
+          const combined = title ? `${title}: ${body}` : body;
+          pushUnique({ itemIdx: idx, text: combined, updafaLabel: label, updafaTitle: title, kind: 'updafa' });
+        }
+      }
+      if (rec.summaryNepali) {
+        for (const sent of splitNepaliSentences(rec.summaryNepali).slice(0, 6)) {
+          pushUnique({ itemIdx: idx, text: sent, kind: 'summary' });
+        }
+      }
+      if (Array.isArray(rec.keyObligations)) {
+        for (const ob of rec.keyObligations.slice(0, 4)) {
+          pushUnique({ itemIdx: idx, text: String(ob || '').trim(), kind: 'obligation' });
+        }
+      }
+    }
+
+    if (candidates.length >= 2) {
+      const rawScores = await rankClausesWithMiniLm(
+        translitQ,
+        candidates.map(c => c.text),
+        { timeoutMs: 2400, maxWaitPreloadMs: 600 }
+      );
+      if (rawScores.length === candidates.length) {
+        const subjectFold = analyzedIntent.subjectTokens
+          .map(t => foldNepaliPhonetic(t))
+          .filter(Boolean);
+        const wantsDef = analyzedIntent.intent === 'definition';
+
+        for (let idx = 0; idx < answerItems.length; idx++) {
+          let bestCand: ClauseCandidate | null = null;
+          let bestRaw = -Infinity;
+          let bestAdj = -Infinity;
+
+          for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+            const c = candidates[cIdx];
+            if (c.itemIdx !== idx) continue;
+            const rawCos = Number(rawScores[cIdx] || 0);
+            if (!Number.isFinite(rawCos)) continue;
+            const cFold = foldNepaliPhonetic(c.text);
+            let bonus = 0;
+            if (subjectFold.length > 0 && subjectFold.some(sf => sf && cFold.includes(sf))) {
+              bonus += 0.05;
+            }
+            if (wantsDef && /(?:भन्नाले|सम्झनु\s*पर्दछ|सम्झनुपर्छ|जनाउँछ|बुझ्नुपर्छ)/.test(c.text)) {
+              bonus += 0.06;
+            }
+            const adj = rawCos + bonus;
+            if (adj > bestAdj) {
+              bestAdj = adj;
+              bestRaw = rawCos;
+              bestCand = c;
+            }
+          }
+
+          if (bestCand && (bestRaw >= 0.28 || bestAdj >= 0.34)) {
+            const item = answerItems[idx];
+            const cleanWinner = bestCand.text.replace(/\s+/g, ' ').trim();
+            item.minilmMatchedSentence = cleanWinner;
+            item.minilmScore = Number(bestRaw.toFixed(3));
+            item.selectionMethod = 'minilm';
+            item.conciseSummary = cleanWinner;
+            if (bestCand.updafaLabel) {
+              item.matchedUpdafaLabel = bestCand.updafaLabel;
+              item.matchedUpdafaTitle = bestCand.updafaTitle;
+            }
+            const pageDeva = convertAsciiDigitsToDevanagari(item.page);
+            item.displayDetail = `• *${item.sectionCitation}${item.sectionTitle ? ` — ${item.sectionTitle}` : ''}*${
+              item.matchedUpdafaLabel ? ` (${item.matchedUpdafaLabel})` : ''
+            } (पृ. ${pageDeva})\n  ${cleanWinner}`;
+            item.spokenClause = `${item.cleanPdfTitle} को ${item.sectionCitation}${
+              item.sectionTitle ? ` (${item.sectionTitle})` : ''
+            }${item.matchedUpdafaLabel ? `, ${item.matchedUpdafaLabel}` : ''} मा ${cleanWinner}`;
+            usedMiniLmClauseRank = true;
+          } else {
+            answerItems[idx].selectionMethod = 'lexical';
+          }
+        }
+      }
+    }
+  }
+
   // Fallback to PDF-level summary inside locked scope if 0 section hits
   let spokenReply = formatMultiPdfSpokenAnswer(answerItems);
   if (answerItems.length === 0 && scope.scopedPdfSummaries.length > 0) {
@@ -1177,6 +1307,8 @@ export async function runLocalPortalAiSearch(params: {
     usedSemanticAi: hybridRes.usedSemanticAi,
     elapsedMs: Math.round(endedAt - startedAt),
     rescuedRows,
+    usedMiniLmClauseRank,
+    brainMeta: getSemanticBrainMeta(),
   };
 }
 

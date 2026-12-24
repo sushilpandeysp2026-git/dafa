@@ -119,6 +119,9 @@ interface SmartAiResultState {
   searchQueries: string[];
   extractedPdfUsed: boolean;
   internetWarning?: string;
+  matchedSentence?: string;
+  rewrittenQueries?: string[];
+  verifiedChunksCount?: number;
 }
 
 const QUICK_EXAMPLES = [
@@ -508,8 +511,8 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
         presetScope: activePresetScope,
       });
       const canReuseComputed = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
-      const topRows = canReuseComputed
-        ? mergedMatches.slice(0, 5)
+      const poolRows = canReuseComputed
+        ? mergedMatches.slice(0, 18)
         : (() => {
             const fallbackRawQ = portalScope.effectiveQuery || activeQuery;
             const { scored } = searchLegalRowsWithFallback(
@@ -528,8 +531,22 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             scored.sort(
               (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
             );
-            return scored.slice(0, 5).map(x => x.row);
+            return scored.slice(0, 18).map(x => x.row);
           })();
+      // Prefer up to 6 candidates spanning distinct PDFs first so Multi-Chunk RAG verifies Top 3 Acts
+      const topRows: LegalRow[] = [];
+      const seenCandidatePdfs = new Set<string>();
+      for (const r of poolRows) {
+        if (topRows.length >= 6) break;
+        if (!seenCandidatePdfs.has(r.pdf_path)) {
+          seenCandidatePdfs.add(r.pdf_path);
+          topRows.push(r);
+        }
+      }
+      for (const r of poolRows) {
+        if (topRows.length >= 6) break;
+        if (!topRows.includes(r)) topRows.push(r);
+      }
 
       const scoredCandidates = topRows.map(row => {
         const cleanSum = buildRowSummarySearchText(rowDafaMap.get(row));
@@ -1260,6 +1277,13 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                   <Folder className="w-3 h-3 text-amber-700" />
                   <span>दायरा: {localAiResult.scope.scopeDecision.scopeBadge}</span>
                 </span>
+                {(localAiResult.usedMiniLmClauseRank || localAiResult.brainMeta?.usedPrecomputedVectors) && (
+                  <span className="text-[10px] font-semibold text-indigo-700">
+                    {localAiResult.usedMiniLmClauseRank
+                      ? '· MiniLM वाक्य छनोट'
+                      : '· तत्काल प्री-कम्प्युटेड भेक्टर'}
+                  </span>
+                )}
               </div>
               {localAiResult.spokenReply && (
                 <button
@@ -1355,7 +1379,20 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
                       </button>
                     </div>
                   </div>
-                  <p className="text-xs text-slate-800 leading-relaxed">{item.conciseSummary}</p>
+                  <div
+                    className={`rounded-md px-2 py-1.5 text-xs text-slate-800 leading-relaxed ${
+                      item.selectionMethod === 'minilm'
+                        ? 'bg-indigo-50/45 border-l-2 border-indigo-400'
+                        : ''
+                    }`}
+                  >
+                    {item.selectionMethod === 'minilm' && (
+                      <div className="text-[10px] font-bold text-indigo-700 mb-0.5">
+                        MiniLM छनोट वाक्य
+                      </div>
+                    )}
+                    <p>{item.conciseSummary}</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1410,7 +1447,9 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
               )}
               {aiResult.extractedPdfUsed && (
                 <span className="text-[11px] font-semibold text-emerald-700">
-                  · वास्तविक PDF पृष्ठ पाठ प्रमाणित
+                  {aiResult.verifiedChunksCount && aiResult.verifiedChunksCount > 1
+                    ? `· ${toDevaDigits(aiResult.verifiedChunksCount)} PDF पृष्ठ जाँचियो`
+                    : '· वास्तविक PDF पृष्ठ पाठ प्रमाणित'}
                 </span>
               )}
             </div>
@@ -1446,6 +1485,12 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
 
           {/* 2. सारांश (directly below Highlighted Header, right above स्रोत) */}
           <div className="rounded-lg bg-white/90 border border-slate-200 px-3 py-2 space-y-1.5">
+            {aiResult.matchedSentence && (
+              <div className="rounded-md bg-emerald-50/70 border-l-2 border-emerald-500 px-2.5 py-1.5 text-xs text-slate-900 leading-relaxed">
+                <span className="font-bold text-emerald-800 mr-1">मुख्य सटीक वाक्य:</span>
+                <span>{aiResult.matchedSentence}</span>
+              </div>
+            )}
             <div className="text-[11px] font-extrabold text-emerald-800">सारांश:</div>
             <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line">
               {aiResult.answerNepali}
@@ -1506,69 +1551,85 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             </div>
           )}
 
-          {primaryMatchedRow && (
-            <div className="pt-1 flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenPdf(
-                    primaryMatchedRow.pdf_path,
-                    String(getDisplaySectionPage(primaryMatchedRow) || '1'),
-                    getDisplaySectionId(primaryMatchedRow) || getDisplaySectionTitle(primaryMatchedRow)
-                  )
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer"
-              >
-                <Eye className="w-3 h-3" />
-                <span>PDF पृष्ठ खोल्नुहोस्</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenMdSync(
-                    primaryMatchedRow.pdf_name,
-                    String(getDisplaySectionPage(primaryMatchedRow) || '1')
-                  )
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer"
-              >
-                <Columns className="w-3 h-3" />
-                <span>MD सिंक</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenModal(primaryMatchedRow, mergedMatches)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3 text-amber-300" />
-                <span>१०-स्तम्भ विवरण</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenCompare(primaryMatchedRow)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
-              >
-                <GitCompare className="w-3 h-3" />
-                <span>तुलना</span>
-              </button>
-              {onOpenReportTools && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenReportTools({
-                      tab: 'report',
-                      topic: submittedQuery || query,
-                      factsOrNotes: `${aiResult.confirmedPdfName || ''}${aiResult.pageLabel ? ` (${aiResult.pageLabel})` : ''}: ${aiResult.answerNepali}`,
-                    })
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  <ClipboardList className="w-3 h-3" />
-                  <span>रिपोर्ट बनाऊ</span>
-                </button>
-              )}
-            </div>
-          )}
+          {(primaryMatchedRow || aiResult.confirmedPdfPath) && (() => {
+            const targetPath = aiResult.confirmedPdfPath || primaryMatchedRow?.pdf_path || '';
+            const targetRow =
+              (targetPath
+                ? mergedMatches.find(r => r.pdf_path === targetPath) ||
+                  allRows.find(r => r.pdf_path === targetPath)
+                : undefined) || primaryMatchedRow;
+            const targetPdfName = aiResult.confirmedPdfName || targetRow?.pdf_name || '';
+            const pageFromLabel = aiResult.pageLabel?.match(/पुस्तक पृ\.\s*([०-९0-9]+)/)?.[1];
+            const targetBookPage =
+              targetRow && targetRow.pdf_path === primaryMatchedRow?.pdf_path
+                ? String(getDisplaySectionPage(targetRow) || pageFromLabel || '1')
+                : String(pageFromLabel || (targetRow ? getDisplaySectionPage(targetRow) : '') || '1');
+            const targetHighlight =
+              aiResult.matchedSentence ||
+              (targetRow
+                ? getDisplaySectionId(targetRow) || getDisplaySectionTitle(targetRow)
+                : undefined);
+            return (
+              <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                {targetPath && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPdf(targetPath, targetBookPage, targetHighlight)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>PDF पृष्ठ खोल्नुहोस्</span>
+                  </button>
+                )}
+                {targetPdfName && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMdSync(targetPdfName, targetBookPage)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Columns className="w-3 h-3" />
+                    <span>MD सिंक</span>
+                  </button>
+                )}
+                {targetRow && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal(targetRow, mergedMatches)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3 text-amber-300" />
+                    <span>१०-स्तम्भ विवरण</span>
+                  </button>
+                )}
+                {targetRow && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCompare(targetRow)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <GitCompare className="w-3 h-3" />
+                    <span>तुलना</span>
+                  </button>
+                )}
+                {onOpenReportTools && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenReportTools({
+                        tab: 'report',
+                        topic: submittedQuery || query,
+                        factsOrNotes: `${aiResult.confirmedPdfName || ''}${aiResult.pageLabel ? ` (${aiResult.pageLabel})` : ''}: ${aiResult.answerNepali}`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <ClipboardList className="w-3 h-3" />
+                    <span>रिपोर्ट बनाऊ</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

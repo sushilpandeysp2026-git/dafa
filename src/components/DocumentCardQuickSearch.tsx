@@ -78,6 +78,9 @@ interface PdfSmartAiResult {
   answerNepali: string;
   keyPoints: string[];
   extractedPdfUsed: boolean;
+  matchedSentence?: string;
+  rewrittenQueries?: string[];
+  verifiedChunksCount?: number;
 }
 
 const MINI_THEME_STYLES: Record<ThemeColor, { ring: string; btn: string; badge: string }> = {
@@ -575,9 +578,18 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
                     </span>
                   )}
                 </div>
-                <p className="rounded bg-white border border-slate-200 px-2 py-1 text-[10px] text-slate-800 leading-snug">
-                  {item.conciseSummary}
-                </p>
+                <div
+                  className={`rounded bg-white border border-slate-200 px-2 py-1 text-[10px] text-slate-800 leading-snug ${
+                    item.selectionMethod === 'minilm' ? 'border-l-2 border-l-indigo-400 bg-indigo-50/35' : ''
+                  }`}
+                >
+                  {item.selectionMethod === 'minilm' && (
+                    <div className="text-[9px] font-bold text-indigo-700 mb-0.5">
+                      MiniLM छनोट वाक्य
+                    </div>
+                  )}
+                  <p>{item.conciseSummary}</p>
+                </div>
                 <div className="flex items-center justify-end gap-1">
                   <button
                     type="button"
@@ -641,7 +653,11 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
               <span>यस PDF भित्र प्रमाणित</span>
             </span>
             {aiResult.extractedPdfUsed && (
-              <span className="text-emerald-700 font-semibold">· PDF पाठ प्रमाणित</span>
+              <span className="text-emerald-700 font-semibold">
+                {aiResult.verifiedChunksCount && aiResult.verifiedChunksCount > 1
+                  ? `· ${aiResult.verifiedChunksCount} पृष्ठ जाँचियो`
+                  : '· PDF पाठ प्रमाणित'}
+              </span>
             )}
           </div>
 
@@ -665,6 +681,12 @@ export const DocumentCardQuickSearch: React.FC<DocumentCardQuickSearchProps> = (
           )}
 
           <div className="rounded bg-white border border-slate-200 px-2 py-1.5 space-y-1">
+            {aiResult.matchedSentence && (
+              <div className="rounded bg-emerald-50/70 border-l-2 border-emerald-500 px-1.5 py-1 text-[10px] text-slate-900 leading-snug">
+                <span className="font-bold text-emerald-800 mr-1">मुख्य सटीक वाक्य:</span>
+                <span>{aiResult.matchedSentence}</span>
+              </div>
+            )}
             <div className="text-[9px] font-extrabold text-emerald-800">सारांश:</div>
             <p className="text-[11px] text-slate-800 leading-relaxed whitespace-pre-line">
               {aiResult.answerNepali}

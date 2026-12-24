@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   GeminiServiceError,
@@ -60,6 +62,9 @@ export interface SmartSearchWithUserKeyResponse {
   searchQueries: string[];
   extractedPdfUsed: boolean;
   internetWarning?: string;
+  matchedSentence?: string;
+  rewrittenQueries?: string[];
+  verifiedChunksCount?: number;
 }
 
 export interface ClientAttemptConfig {
@@ -361,12 +366,342 @@ export async function validateUserGeminiKey(rawApiKey: string): Promise<Validate
   };
 }
 
+interface RawLegalRow {
+  folder_id?: string;
+  subfolder_id?: string;
+  folder_name?: string;
+  subfolder_name?: string;
+  section_id?: string;
+  title_name?: string;
+  title_page?: string;
+  anusuchi_id?: string;
+  anusuchi_title?: string;
+  anusuchi_print_page?: string;
+  pdf_name?: string;
+  pdf_path?: string;
+  type?: string;
+}
+
+interface IndexedBm25Row {
+  row: RawLegalRow;
+  tokens: Set<string>;
+  titleNorm: string;
+  metaNorm: string;
+  len: number;
+}
+
+let cachedBm25Index: { docs: IndexedBm25Row[]; avgLen: number; idf: Map<string, number> } | null = null;
+
+const NEPALI_STOP_WORDS = new Set([
+  'र', 'वा', 'तर', 'पनि', 'तथा', 'एवं', 'मा', 'को', 'का', 'की', 'ले', 'लाई', 'बाट', 'देखि', 'सम्म',
+  'नेपाल', 'नेपालको', 'ऐन', 'नियम', 'नियमावली', 'दफा', 'धारा', 'उपदफा', 'अनुसूची', 'के', 'छ', 'छन्',
+  'हो', 'हुन्छ', 'हुने', 'हुनेछ', 'गर्ने', 'गरिने', 'भन्ने', 'कति', 'कसरी', 'कुन', 'कहाँ', 'भए',
+  'भने', 'गर्दा', 'गरे', 'लागि', 'सम्बन्धी', 'व्यवस्था', 'बमोजिम', 'अनुसार', 'the', 'of', 'in', 'to',
+  'and', 'for', 'is', 'are', 'what', 'how', 'under', 'nepal', 'act', 'law', 'rule', 'section',
+]);
+
+function tokenizeForBm25(text: string): string[] {
+  const cleaned = String(text || '')
+    .toLowerCase()
+    .replace(/[।,.;:!?'"()[\]{}<>/\\|—–\-+*=~`@#$%^&]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  const rawTokens = cleaned.split(' ');
+  const out: string[] = [];
+  for (const tok of rawTokens) {
+    if (tok.length < 2) continue;
+    if (NEPALI_STOP_WORDS.has(tok)) continue;
+    out.push(tok);
+    const stripped = tok.replace(/(हरूमा|हरूको|हरूलाई|हरुमा|हरुको|हरुलाई|बाट|देखि|सम्म|लाई|मा|को|का|की|ले|हरु|हरू|सँग|संग)$/u, '');
+    if (stripped.length >= 2 && stripped !== tok && !NEPALI_STOP_WORDS.has(stripped)) {
+      out.push(stripped);
+    }
+  }
+  return out;
+}
+
+function getAllRowsBm25Index(): { docs: IndexedBm25Row[]; avgLen: number; idf: Map<string, number> } | null {
+  if (cachedBm25Index) return cachedBm25Index;
+  const candidatesPaths = [
+    path.resolve(process.cwd(), 'src/data/all_rows.json'),
+    path.resolve(process.cwd(), 'data/all_rows.json'),
+  ];
+  let rows: RawLegalRow[] | null = null;
+  for (const filePath of candidatesPaths) {
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+      if (Array.isArray(raw) && raw.length > 0) {
+        rows = raw as RawLegalRow[];
+        break;
+      }
+    } catch {
+      // try next path
+    }
+  }
+  if (!rows) return null;
+
+  const docs: IndexedBm25Row[] = [];
+  const df = new Map<string, number>();
+  let totalLen = 0;
+
+  for (const row of rows) {
+    const title = String(row.title_name || row.anusuchi_title || '');
+    const meta = `${row.pdf_name || ''} ${row.folder_name || ''} ${row.subfolder_name || ''} ${row.section_id || ''} ${row.anusuchi_id || ''}`;
+    const tokList = tokenizeForBm25(`${title} ${title} ${meta}`);
+    const tokSet = new Set(tokList);
+    totalLen += Math.max(1, tokList.length);
+    for (const t of tokSet) {
+      df.set(t, (df.get(t) || 0) + 1);
+    }
+    docs.push({
+      row,
+      tokens: tokSet,
+      titleNorm: title.toLowerCase(),
+      metaNorm: meta.toLowerCase(),
+      len: Math.max(1, tokList.length),
+    });
+  }
+
+  const N = docs.length;
+  const idf = new Map<string, number>();
+  for (const [term, freq] of df.entries()) {
+    idf.set(term, Math.log(1 + (N - freq + 0.5) / (freq + 0.5)));
+  }
+
+  cachedBm25Index = {
+    docs,
+    avgLen: totalLen / Math.max(1, N),
+    idf,
+  };
+  return cachedBm25Index;
+}
+
+function shouldRunQueryRewrite(query: string, initialCandidates: SmartSearchCandidateInput[]): boolean {
+  const q = query.trim();
+  if (q.length < 12) return false;
+  const hasExplicitNumber = /(?:दफा|धारा|नियम|उपदफा|अनुसूची|dafa|dhara|niyam|anusuchi)\s*[०-९0-9]+/i.test(q);
+  if (hasExplicitNumber && q.length <= 42 && initialCandidates.length > 0) {
+    return false;
+  }
+  return true;
+}
+
+async function rewriteLegalQueryWithGemini(params: {
+  query: string;
+  apiKey: string;
+  allowServerKey?: boolean;
+  attempts: ClientAttemptConfig[];
+  scopeFolderName?: string;
+  scopePdfName?: string;
+}): Promise<{ rewrittenTerms: string[]; actHint?: string }> {
+  const { query, apiKey, allowServerKey, attempts, scopeFolderName, scopePdfName } = params;
+  const scopeNote = scopePdfName
+    ? `सीमा: "${scopePdfName}" PDF मात्र।`
+    : scopeFolderName
+    ? `सीमा: "${scopeFolderName}" फोल्डर मात्र।`
+    : '';
+  const rewritePrompt = `${scopeNote}प्रयोगकर्ताको प्रश्नलाई नेपालका प्रचलित कानुनी ऐन, संहिता र नियमहरूमा प्रयोग हुने सटीक औपचारिक देवनागरी शब्दहरूमा रूपान्तरण (Query Rewrite) गर्नुहोस्।
+प्रश्न: "${query}"
+नियम:
+- rewrittenTerms मा ४ देखि ८ वटा छोटा कानुनी मुख्य शब्द वा वाक्यांश दिनुहोस्।
+- यदि प्रश्न कुनै विशेष ऐन/संहितासँग स्पष्ट जोडिएको छ भने actHint मा त्यो ऐनको छोटो नाम लेख्नुहोस्, नत्र खाली स्ट्रिङ।`;
+
+  const runCall = async (ai: GoogleGenAI, model: string): Promise<{ rewrittenTerms: string[]; actHint?: string }> => {
+    const res = await ai.models.generateContent({
+      model,
+      contents: rewritePrompt,
+      config: {
+        systemInstruction:
+          'तपाईं नेपाली कानुनी खोज-शब्द (Query Rewrite) विशेषज्ञ हुनुहुन्छ। सामान्य/बोलचालको प्रश्नलाई नेपालको ऐन/नियमका औपचारिक कानुनी शब्दमा मात्र रूपान्तरण गर्नुहोस्।',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            rewrittenTerms: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            actHint: { type: Type.STRING },
+          },
+          required: ['rewrittenTerms'],
+        },
+        ...(model === FAST_FALLBACK_MODEL ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } } : {}),
+      },
+    });
+    const parsed = JSON.parse((res.text || '{}').trim());
+    const terms = Array.isArray(parsed.rewrittenTerms)
+      ? parsed.rewrittenTerms
+          .map((t: any) => String(t || '').trim())
+          .filter((t: string) => t.length >= 2)
+          .slice(0, 8)
+      : [];
+    const actHint = String(parsed.actHint || '').trim() || undefined;
+    return { rewrittenTerms: terms, actHint };
+  };
+
+  if (apiKey.length >= 15) {
+    const fastAttempt =
+      attempts.find(a => a.model === FAST_FALLBACK_MODEL) || attempts[0];
+    if (fastAttempt) {
+      try {
+        const ai = createUserGeminiClient(apiKey, 6_500, fastAttempt.vertexai);
+        const out = await runCall(ai, fastAttempt.model);
+        if (out.rewrittenTerms.length > 0) return out;
+      } catch {
+        // non-fatal fallback
+      }
+    }
+  }
+
+  if (allowServerKey && getGeminiKeysCount() > 0) {
+    try {
+      const out = await runWithGeminiKeyFailover(
+        ai => runCall(ai, FAST_FALLBACK_MODEL),
+        `${FAST_FALLBACK_MODEL}::rewrite`,
+        { timeoutMs: 5_000, budgetMs: 6_500, maxAttempts: 2 }
+      );
+      if (out.rewrittenTerms.length > 0) return out;
+    } catch {
+      // non-fatal fallback
+    }
+  }
+
+  return { rewrittenTerms: [] };
+}
+
+function retrieveCandidatesByBm25(params: {
+  rewrittenTerms: string[];
+  actHint?: string;
+  scopeFolderName?: string;
+  scopePdfName?: string;
+  maxResults?: number;
+}): SmartSearchCandidateInput[] {
+  const index = getAllRowsBm25Index();
+  if (!index || params.rewrittenTerms.length === 0) return [];
+
+  const queryPhrases = params.rewrittenTerms.map(t => t.toLowerCase()).filter(t => t.length >= 2);
+  const queryTokens = Array.from(new Set(tokenizeForBm25(params.rewrittenTerms.join(' '))));
+  if (queryTokens.length === 0 && queryPhrases.length === 0) return [];
+
+  const actHintNorm = String(params.actHint || '').toLowerCase().trim();
+  const scopeFolderNorm = String(params.scopeFolderName || '').toLowerCase().trim();
+  const scopePdfNorm = String(params.scopePdfName || '').toLowerCase().trim();
+  const avgLen = index.avgLen;
+  const k1 = 1.2;
+  const b = 0.6;
+
+  const scored: Array<{ doc: IndexedBm25Row; score: number }> = [];
+  for (const doc of index.docs) {
+    const r = doc.row;
+    if (scopePdfNorm && String(r.pdf_name || '').toLowerCase().trim() !== scopePdfNorm) continue;
+    if (scopeFolderNorm && String(r.folder_name || '').toLowerCase().trim() !== scopeFolderNorm) continue;
+
+    let score = 0;
+    for (const term of queryTokens) {
+      if (!doc.tokens.has(term)) continue;
+      const idf = index.idf.get(term) || 1;
+      const inTitleBoost = doc.titleNorm.includes(term) ? 1.65 : 1.0;
+      const tf = inTitleBoost > 1 ? 2 : 1;
+      score += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (doc.len / avgLen)))) * inTitleBoost;
+    }
+
+    for (const phrase of queryPhrases) {
+      if (phrase.length >= 4 && doc.titleNorm.includes(phrase)) {
+        score += 4.5;
+      } else if (phrase.length >= 4 && doc.metaNorm.includes(phrase)) {
+        score += 1.8;
+      }
+    }
+
+    if (actHintNorm && actHintNorm.length >= 3 && doc.metaNorm.includes(actHintNorm)) {
+      score += 3.2;
+    }
+
+    if (score >= 2.2) {
+      scored.push({ doc, score });
+    }
+  }
+
+  scored.sort((a, b2) => b2.score - a.score);
+  const picked: SmartSearchCandidateInput[] = [];
+  const pdfCount = new Map<string, number>();
+  const maxOut = params.maxResults ?? 4;
+
+  for (const { doc } of scored) {
+    const r = doc.row;
+    const pdfPath = String(r.pdf_path || '').trim();
+    const pdfName = String(r.pdf_name || '').trim();
+    if (!pdfPath || !pdfName) continue;
+    const perPdf = pdfCount.get(pdfPath) || 0;
+    if (!scopePdfNorm && perPdf >= 1) continue;
+    pdfCount.set(pdfPath, perPdf + 1);
+
+    picked.push({
+      folderName: String(r.folder_name || '').trim(),
+      subfolderName: String(r.subfolder_name || '').trim() || undefined,
+      pdfName,
+      pdfPath,
+      recordType: String(r.type || (r.anusuchi_id ? 'अनुसूची' : 'दफा')).trim(),
+      sectionId: String(r.section_id || r.anusuchi_id || '').trim(),
+      headerTitle: String(r.title_name || r.anusuchi_title || '').trim(),
+      page: String(r.title_page || r.anusuchi_print_page || '१').trim(),
+    });
+    if (picked.length >= maxOut) break;
+  }
+
+  return picked;
+}
+
+function mergeCandidatesWithRescued(
+  original: SmartSearchCandidateInput[],
+  rescued: SmartSearchCandidateInput[],
+  maxTotal = 6
+): SmartSearchCandidateInput[] {
+  const seen = new Set<string>();
+  const merged: SmartSearchCandidateInput[] = [];
+  const makeKey = (c: SmartSearchCandidateInput) =>
+    `${c.pdfPath}::${c.recordType}::${c.sectionId}::${c.page}`;
+
+  const pushUnique = (c: SmartSearchCandidateInput) => {
+    const key = makeKey(c);
+    if (seen.has(key) || merged.length >= maxTotal) return;
+    seen.add(key);
+    merged.push(c);
+  };
+
+  for (const c of original.slice(0, 3)) pushUnique(c);
+  const existingPdfs = new Set(merged.map(m => m.pdfPath));
+  for (const c of rescued) {
+    if (!existingPdfs.has(c.pdfPath)) {
+      pushUnique(c);
+      existingPdfs.add(c.pdfPath);
+    }
+  }
+  for (const c of rescued) pushUnique(c);
+  for (const c of original.slice(3)) pushUnique(c);
+
+  return merged;
+}
+
+interface PreparedPdfChunk {
+  index: number;
+  candidate: SmartSearchCandidateInput;
+  dataPageNum: number;
+  physicalPage: number;
+  extractedPageText: string;
+  extractedPdfUsed: boolean;
+}
+
 interface PreparedPdfContext {
   primary: SmartSearchCandidateInput;
   dataPageNum: number;
   physicalPage: number;
   extractedPageText: string;
   extractedPdfUsed: boolean;
+  verifiedChunksCount: number;
+  chunks: PreparedPdfChunk[];
   contextLines: string;
 }
 
@@ -375,22 +710,62 @@ async function prepareLocalPdfContext(
 ): Promise<PreparedPdfContext | null> {
   if (candidates.length === 0) return null;
 
-  const primary = candidates[0];
-  const dataPageNum = devaToNum(primary.page || '1');
-  const physicalPage = toPhysicalPdfPage(primary.pdfPath, dataPageNum);
+  const selectedSlots: Array<{ index: number; candidate: SmartSearchCandidateInput; dataPageNum: number; physicalPage: number }> = [];
+  const usedSlotKeys = new Set<string>();
+  const usedPdfs = new Set<string>();
 
-  let extractedPageText = '';
-  let extractedPdfUsed = false;
-
-  try {
-    const pageExtract = await extractPdfPageTextForCompare(primary.pdfPath, physicalPage, 2);
-    if (pageExtract.text && !pageExtract.corruptedCmap) {
-      extractedPageText = pageExtract.text.slice(0, 7000);
-      extractedPdfUsed = true;
-    }
-  } catch {
-    // Gracefully continue with verified PDF structure & cached summary if raw PDF page read fails
+  for (let i = 0; i < candidates.length && selectedSlots.length < 3; i++) {
+    const c = candidates[i];
+    if (!c.pdfPath || usedPdfs.has(c.pdfPath)) continue;
+    const dataPageNum = devaToNum(c.page || '1');
+    const physicalPage = toPhysicalPdfPage(c.pdfPath, dataPageNum);
+    usedPdfs.add(c.pdfPath);
+    usedSlotKeys.add(`${c.pdfPath}::${physicalPage}`);
+    selectedSlots.push({ index: i + 1, candidate: c, dataPageNum, physicalPage });
   }
+
+  for (let i = 0; i < candidates.length && selectedSlots.length < 3; i++) {
+    const c = candidates[i];
+    if (!c.pdfPath) continue;
+    const dataPageNum = devaToNum(c.page || '1');
+    const physicalPage = toPhysicalPdfPage(c.pdfPath, dataPageNum);
+    const key = `${c.pdfPath}::${physicalPage}`;
+    if (usedSlotKeys.has(key)) continue;
+    usedSlotKeys.add(key);
+    selectedSlots.push({ index: i + 1, candidate: c, dataPageNum, physicalPage });
+  }
+
+  const chunks: PreparedPdfChunk[] = await Promise.all(
+    selectedSlots.map(async slot => {
+      let extractedPageText = '';
+      let extractedPdfUsed = false;
+      try {
+        const pageExtract = await extractPdfPageTextForCompare(slot.candidate.pdfPath, slot.physicalPage, 2);
+        if (pageExtract.text && !pageExtract.corruptedCmap) {
+          extractedPageText = pageExtract.text.slice(0, 3200);
+          extractedPdfUsed = true;
+        }
+      } catch {
+        // Gracefully continue with verified PDF structure & cached summary if raw PDF page read fails
+      }
+      return {
+        index: slot.index,
+        candidate: slot.candidate,
+        dataPageNum: slot.dataPageNum,
+        physicalPage: slot.physicalPage,
+        extractedPageText,
+        extractedPdfUsed,
+      };
+    })
+  );
+
+  const primaryChunk = chunks.find(ch => ch.extractedPdfUsed) || chunks[0];
+  const primary = primaryChunk?.candidate || candidates[0];
+  const dataPageNum = primaryChunk?.dataPageNum || devaToNum(primary.page || '1');
+  const physicalPage = primaryChunk?.physicalPage || toPhysicalPdfPage(primary.pdfPath, dataPageNum);
+  const extractedChunks = chunks.filter(ch => ch.extractedPdfUsed && ch.extractedPageText);
+  const extractedPdfUsed = extractedChunks.length > 0;
+  const verifiedChunksCount = extractedChunks.length;
 
   const contextLines = candidates
     .map((c, idx) => {
@@ -405,10 +780,23 @@ async function prepareLocalPdfContext(
     primary,
     dataPageNum,
     physicalPage,
-    extractedPageText,
+    extractedPageText: primaryChunk?.extractedPageText || '',
     extractedPdfUsed,
+    verifiedChunksCount,
+    chunks,
     contextLines,
   };
+}
+
+function formatMultiChunkPdfText(chunks: PreparedPdfChunk[], maxCharsPerChunk = 3200): string {
+  const usable = chunks.filter(ch => ch.extractedPdfUsed && ch.extractedPageText);
+  if (usable.length === 0) return '';
+  return usable
+    .map(
+      ch =>
+        `[स्रोत ${toDeva(ch.index)}] ${ch.candidate.pdfName} | ${ch.candidate.recordType} ${ch.candidate.sectionId} — ${ch.candidate.headerTitle} (PDF पृ. ${toDeva(ch.physicalPage)}–${toDeva(ch.physicalPage + 1)})\n${ch.extractedPageText.slice(0, maxCharsPerChunk)}`
+    )
+    .join('\n\n---\n\n');
 }
 
 async function runLocalPdfOnlySearch(params: {
@@ -420,6 +808,7 @@ async function runLocalPdfOnlySearch(params: {
   internetWarning?: string;
   scopeFolderName?: string;
   scopePdfName?: string;
+  rewrittenQueries?: string[];
 }): Promise<SmartSearchWithUserKeyResponse> {
   const {
     query,
@@ -430,9 +819,11 @@ async function runLocalPdfOnlySearch(params: {
     internetWarning,
     scopeFolderName,
     scopePdfName,
+    rewrittenQueries,
   } = params;
-  const { primary, dataPageNum, physicalPage, extractedPageText, extractedPdfUsed, contextLines } =
+  const { primary, dataPageNum, physicalPage, extractedPdfUsed, verifiedChunksCount, chunks, contextLines } =
     pdfContext;
+  const multiChunkText = formatMultiChunkPdfText(chunks, 3200);
 
   const scopeLine = scopePdfName
     ? `व्यक्तिगत PDF सीमा: केवल "${scopePdfName}" PDF कागजात भित्रबाट मात्र उत्तर दिनुहोस् (अन्य PDF वा बाह्य स्रोत नल्याउनुहोस्)\n`
@@ -440,21 +831,28 @@ async function runLocalPdfOnlySearch(params: {
     ? `फोल्डर सीमा: केवल "${scopeFolderName}" फोल्डर भित्रका PDF कागजातहरू मात्र\n`
     : '';
 
-  const prompt = `${scopeLine}प्रयोगकर्ताको प्रश्न: "${query}"
+  const rewriteNote =
+    rewrittenQueries && rewrittenQueries.length > 0
+      ? `खोज-विस्तार शब्दहरू (Query Rewrite): ${rewrittenQueries.join(', ')}\n`
+      : '';
 
-=== पुष्टि भएको स्थानीय PDF संरचना र रेकर्ड ===
+  const prompt = `${scopeLine}${rewriteNote}प्रयोगकर्ताको प्रश्न: "${query}"
+
+=== पुष्टि भएको स्थानीय PDF संरचना र उम्मेदवार सूची ===
 ${contextLines}
 
 ${
-  extractedPageText
-    ? `=== पुष्टि भएको PDF (${primary.pdfName}, PDF पृष्ठ ${toDeva(physicalPage)}–${toDeva(physicalPage + 1)}) बाट निकालिएको वास्तविक पाठ ===\n${extractedPageText}`
-    : '(नोट: यस PDF बाट सिधै युनिकोड पाठ निकाल्न स्क्यान/Preeti सीमा रहेकाले माथि पुष्टि भएको शीर्षक र संकलित सारांशका आधारमा मात्र उत्तर दिनुहोस्।)'
+  multiChunkText
+    ? `=== बहु-स्रोत (Multi-Chunk RAG) वास्तविक PDF पाठ ===\n${multiChunkText}`
+    : '(नोट: यी PDF बाट सिधै युनिकोड पाठ निकाल्न स्क्यान/Preeti सीमा रहेकाले माथि पुष्टि भएको शीर्षक र संकलित सारांशका आधारमा मात्र उत्तर दिनुहोस्।)'
 }
 
 अनिवार्य नियमहरू:
-१. केवल माथि दिइएको स्थानीय PDF संरचना र PDF पाठ भित्रबाट मात्र उत्तर दिनुहोस्। बाहिरी वेबसाइट वा इन्टरनेटको कुरा कदापि नल्याउनुहोस्।
-२. प्रयोगकर्ताले जे सोधेको छ (जस्तै यदि केवल धारा ५ वा दफा ७ मात्र सोधेको छ भने), त्यही धारा/दफा/अनुसूची र त्यसका उपदफाको मात्र स्पष्ट र सटीक उत्तर दिनुहोस् — अन्य असम्बन्धित दफा वा भूमिका नथप्नुहोस्।
-३. headerTitle, confirmedPdfName, confirmedFolder, pageLabel र answerNepali शुद्ध नेपाली देवनागरी युनिकोडमा लेख्नुहोस्।`;
+१. माथि दिइएका सबै उम्मेदवार र PDF स्रोतहरू (१, २, ३...) तुलना गरेर प्रश्नको सबैभन्दा सटीक उत्तर दिने **एउटै मुख्य स्रोत** छान्नुहोस् र matchedCandidateIndex मा त्यसको नम्बर (1-based integer) लेख्नुहोस्।
+२. केवल माथि दिइएको स्थानीय PDF संरचना र PDF पाठ भित्रबाट मात्र उत्तर दिनुहोस्। बाहिरी वेबसाइट वा इन्टरनेटको कुरा कदापि नल्याउनुहोस्।
+३. matchedSentence मा उक्त दफा/उपदफा वा PDF पाठको सबैभन्दा निर्णायक **१ सटीक वाक्य** जस्ताको तस्तै वा स्पष्ट रूपमा लेख्नुहोस्।
+४. प्रयोगकर्ताले जे सोधेको छ (जस्तै यदि केवल धारा ५ वा दफा ७ मात्र सोधेको छ भने), त्यही धारा/दफा/अनुसूची र त्यसका उपदफाको मात्र स्पष्ट र सटीक उत्तर दिनुहोस् — अन्य असम्बन्धित दफा वा भूमिका नथप्नुहोस्।
+५. headerTitle, confirmedPdfName, confirmedFolder, pageLabel, matchedSentence र answerNepali शुद्ध नेपाली देवनागरी युनिकोडमा लेख्नुहोस्।`;
 
   const executeLocalCall = async (
     ai: GoogleGenAI,
@@ -463,15 +861,17 @@ ${
   ): Promise<SmartSearchWithUserKeyResponse> => {
     const config: Record<string, any> = {
       systemInstruction:
-        'तपाईं स्थानीय नेपाली कानुनी PDF संग्रह भित्रबाट मात्र उत्तर दिने विशेषज्ञ विश्लेषक हुनुहुन्छ। प्रयोगकर्ताको प्रश्नको लक्षित दफा/उपदफा/धारा/अनुसूची र त्यसको शीर्षक, सारांश र पृष्ठ मात्र स्पष्ट नेपालीमा दिनुहोस्।',
+        'तपाईं स्थानीय नेपाली कानुनी PDF संग्रह भित्रबाट मात्र उत्तर दिने विशेषज्ञ विश्लेषक हुनुहुन्छ। दिइएका बहु-स्रोत PDF पृष्ठहरू तुलना गरी सबैभन्दा सटीक स्रोत, लक्षित दफा/उपदफा/धारा/अनुसूची, निर्णायक वाक्य (matchedSentence), सारांश र पृष्ठ नम्बर स्पष्ट नेपालीमा दिनुहोस्।',
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
+          matchedCandidateIndex: { type: Type.INTEGER },
           confirmedPdfName: { type: Type.STRING },
           confirmedFolder: { type: Type.STRING },
           headerTitle: { type: Type.STRING },
           pageLabel: { type: Type.STRING },
+          matchedSentence: { type: Type.STRING },
           answerNepali: { type: Type.STRING },
           keyPoints: {
             type: Type.ARRAY,
@@ -494,18 +894,28 @@ ${
     const rawJson = (response.text || '{}').trim();
     const parsed = JSON.parse(rawJson);
 
+    const chosenIdx = Number(parsed.matchedCandidateIndex);
+    const chosenChunk =
+      Number.isInteger(chosenIdx) && chosenIdx >= 1
+        ? chunks.find(ch => ch.index === chosenIdx)
+        : undefined;
+    const finalCandidate = chosenChunk?.candidate || primary;
+    const finalDataPage = chosenChunk?.dataPageNum ?? dataPageNum;
+    const finalPhysicalPage = chosenChunk?.physicalPage ?? physicalPage;
+
     return {
       mode: 'pdf-only',
       modelUsed: model,
-      confirmedPdfName: String(parsed.confirmedPdfName || primary.pdfName),
-      confirmedFolder: String(parsed.confirmedFolder || primary.folderName),
-      confirmedPdfPath: primary.pdfPath,
-      headerTitle: String(parsed.headerTitle || primary.headerTitle),
+      confirmedPdfName: String(parsed.confirmedPdfName || finalCandidate.pdfName),
+      confirmedFolder: String(parsed.confirmedFolder || finalCandidate.folderName),
+      confirmedPdfPath: finalCandidate.pdfPath,
+      headerTitle: String(parsed.headerTitle || finalCandidate.headerTitle),
       pageLabel: String(
         parsed.pageLabel ||
-          `पुस्तक पृ. ${toDeva(primary.page || '१')}${physicalPage !== dataPageNum ? ` (PDF पृ. ${toDeva(physicalPage)})` : ''}`
+          `पुस्तक पृ. ${toDeva(finalCandidate.page || '१')}${finalPhysicalPage !== finalDataPage ? ` (PDF पृ. ${toDeva(finalPhysicalPage)})` : ''}`
       ),
-      physicalPdfPage: physicalPage,
+      physicalPdfPage: finalPhysicalPage,
+      matchedSentence: String(parsed.matchedSentence || '').trim() || undefined,
       answerNepali: String(parsed.answerNepali || '').trim(),
       keyPoints: Array.isArray(parsed.keyPoints)
         ? parsed.keyPoints.map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 4)
@@ -513,6 +923,8 @@ ${
       groundingSources: [],
       searchQueries: [],
       extractedPdfUsed,
+      verifiedChunksCount,
+      ...(rewrittenQueries && rewrittenQueries.length > 0 ? { rewrittenQueries } : {}),
       ...(internetWarning ? { internetWarning } : {}),
     };
   };
@@ -577,11 +989,41 @@ export async function runSmartLegalSearchWithUserKey(
   const attempts = hasValidUserKey
     ? getClientAttemptsForKey(apiKey, req.preferredVertexai, req.preferredModel)
     : [];
-  const candidates = Array.isArray(req.candidates) ? req.candidates.slice(0, 5) : [];
+  const initialCandidates = Array.isArray(req.candidates) ? req.candidates.slice(0, 6) : [];
   const scopePdfName = req.scopePdfName ? String(req.scopePdfName).trim() : '';
   const scopeFolderName = req.scopeFolderName ? String(req.scopeFolderName).trim() : '';
   const effectiveUseGoogleSearch = scopePdfName ? false : Boolean(req.useGoogleSearch);
+
+  // Step 1: Server-side statutory Query Rewrite + BM25 re-retrieval for complex/natural questions
+  let rewrittenQueries: string[] = [];
+  let candidates = initialCandidates;
+  if (shouldRunQueryRewrite(query, initialCandidates)) {
+    const rewriteOut = await rewriteLegalQueryWithGemini({
+      query,
+      apiKey,
+      allowServerKey: canUseServerPool,
+      attempts,
+      scopeFolderName: scopeFolderName || undefined,
+      scopePdfName: scopePdfName || undefined,
+    });
+    rewrittenQueries = rewriteOut.rewrittenTerms;
+    if (rewrittenQueries.length > 0) {
+      const rescued = retrieveCandidatesByBm25({
+        rewrittenTerms: rewrittenQueries,
+        actHint: rewriteOut.actHint,
+        scopeFolderName: scopeFolderName || undefined,
+        scopePdfName: scopePdfName || undefined,
+        maxResults: 4,
+      });
+      if (rescued.length > 0) {
+        candidates = mergeCandidatesWithRescued(initialCandidates, rescued, 6);
+      }
+    }
+  }
+
+  // Step 2: Parallel Multi-Chunk Multi-PDF RAG extraction across Top 3 distinct PDFs/pages
   const pdfContext = await prepareLocalPdfContext(candidates);
+  const multiChunkCombinedText = pdfContext ? formatMultiChunkPdfText(pdfContext.chunks, 2800) : '';
   const scopePrefix = scopeFolderName
     ? `लक्षित फोल्डर: "${scopeFolderName}" (स्थानीय खोज यही फोल्डरका PDF भित्र मात्र सीमित छ)\n`
     : '';
@@ -589,14 +1031,14 @@ export async function runSmartLegalSearchWithUserKey(
   // Mode 1: "बाह्य इन्टरनेट" Checkbox TICKED -> Combined Local PDF + External Internet Search via Gemini Key
   if (effectiveUseGoogleSearch) {
     const combinedPrompt = pdfContext
-      ? `${scopePrefix}प्रयोगकर्ताको प्रश्न: "${query}"
+      ? `${scopePrefix}${rewrittenQueries.length > 0 ? `खोज-विस्तार शब्दहरू: ${rewrittenQueries.join(', ')}\n` : ''}प्रयोगकर्ताको प्रश्न: "${query}"
 
 === १. स्थानीय PDF संग्रहबाट मिल्ने सामग्री ===
 ${pdfContext.contextLines}
 
 ${
-  pdfContext.extractedPageText
-    ? `=== पुष्टि भएको PDF (${pdfContext.primary.pdfName}, PDF पृष्ठ ${toDeva(pdfContext.physicalPage)}–${toDeva(pdfContext.physicalPage + 1)}) को वास्तविक पाठ ===\n${pdfContext.extractedPageText}`
+  multiChunkCombinedText
+    ? `=== बहु-स्रोत (Multi-Chunk RAG) स्थानीय PDF पाठ ===\n${multiChunkCombinedText}`
     : '(स्थानीय PDF संरचना र सारांश माथि उपलब्ध छ।)'
 }
 
@@ -655,8 +1097,10 @@ ${
                     }`,
                     physicalPdfPage: pdfContext.physicalPage,
                     extractedPdfUsed: pdfContext.extractedPdfUsed,
+                    verifiedChunksCount: pdfContext.verifiedChunksCount,
                   }
-                : { extractedPdfUsed: false }),
+                : { extractedPdfUsed: false, verifiedChunksCount: 0 }),
+              ...(rewrittenQueries.length > 0 ? { rewrittenQueries } : {}),
               answerNepali,
               keyPoints: [],
               groundingSources: supplemental.groundingSources,
@@ -684,8 +1128,10 @@ ${
               }`,
               physicalPdfPage: pdfContext.physicalPage,
               extractedPdfUsed: pdfContext.extractedPdfUsed,
+              verifiedChunksCount: pdfContext.verifiedChunksCount,
             }
-          : { extractedPdfUsed: false }),
+          : { extractedPdfUsed: false, verifiedChunksCount: 0 }),
+        ...(rewrittenQueries.length > 0 ? { rewrittenQueries } : {}),
         answerNepali,
         keyPoints: [],
         groundingSources,
@@ -758,8 +1204,8 @@ ${
     ? `=== १. स्थानीय PDF संग्रहबाट मिल्ने सामग्री ===
 ${pdfContext.contextLines}
 ${
-  pdfContext.extractedPageText
-    ? `\nPDF (${pdfContext.primary.pdfName}, पृष्ठ ${toDeva(pdfContext.physicalPage)}) बाट निकालिएको पाठ:\n${pdfContext.extractedPageText.slice(0, 4500)}`
+  multiChunkCombinedText
+    ? `\nस्थानीय PDF पाठ (Multi-Chunk RAG):\n${multiChunkCombinedText.slice(0, 5000)}`
     : ''
 }\n`
     : ''
@@ -857,8 +1303,10 @@ ${webSnippetsText}
               }`,
               physicalPdfPage: pdfContext.physicalPage,
               extractedPdfUsed: pdfContext.extractedPdfUsed,
+              verifiedChunksCount: pdfContext.verifiedChunksCount,
             }
-          : { extractedPdfUsed: false }),
+          : { extractedPdfUsed: false, verifiedChunksCount: 0 }),
+        ...(rewrittenQueries.length > 0 ? { rewrittenQueries } : {}),
         answerNepali: synthesizedText,
         keyPoints: [],
         groundingSources: liveWeb.groundingSources,
@@ -884,6 +1332,7 @@ ${webSnippetsText}
         pdfContext,
         internetWarning: mapped.messageNe,
         scopeFolderName: scopeFolderName || undefined,
+        rewrittenQueries,
       });
     }
 
@@ -903,6 +1352,8 @@ ${webSnippetsText}
       groundingSources: [],
       searchQueries: [],
       extractedPdfUsed: false,
+      verifiedChunksCount: 0,
+      ...(rewrittenQueries.length > 0 ? { rewrittenQueries } : {}),
     };
   }
 
@@ -914,5 +1365,6 @@ ${webSnippetsText}
     pdfContext,
     scopeFolderName: scopeFolderName || undefined,
     scopePdfName: scopePdfName || undefined,
+    rewrittenQueries,
   });
 }

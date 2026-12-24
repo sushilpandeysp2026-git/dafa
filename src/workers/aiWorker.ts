@@ -23,13 +23,20 @@ export interface WorkerLegalItem {
 export type AiWorkerInMessage =
   | { type: 'PRELOAD' }
   | { type: 'INDEX_ITEMS'; datasetKey: string; items: WorkerLegalItem[] }
-  | { type: 'SEMANTIC_SEARCH'; requestId: string; query: string; topK?: number };
+  | { type: 'SEMANTIC_SEARCH'; requestId: string; query: string; topK?: number }
+  | { type: 'RANK_SENTENCES'; requestId: string; query: string; sentences: string[] };
 
 export type AiWorkerOutMessage =
   | { type: 'PRELOAD_COMPLETE' }
   | { type: 'PRELOAD_ERROR'; error: string }
   | { type: 'INDEX_PROGRESS'; indexed: number; total: number }
-  | { type: 'INDEX_COMPLETE'; datasetKey: string; count: number; fromCache: boolean }
+  | {
+      type: 'INDEX_COMPLETE';
+      datasetKey: string;
+      count: number;
+      fromCache: boolean;
+      usedPrecomputedVectors?: boolean;
+    }
   | { type: 'INDEX_ERROR'; datasetKey: string; error: string }
   | {
       type: 'SEARCH_RESULT';
@@ -37,7 +44,14 @@ export type AiWorkerOutMessage =
       matches: Array<{ id: string; score: number }>;
       elapsedMs: number;
     }
-  | { type: 'SEARCH_ERROR'; requestId: string; error: string };
+  | { type: 'SEARCH_ERROR'; requestId: string; error: string }
+  | {
+      type: 'RANKS_RESULT';
+      requestId: string;
+      scores: number[];
+      elapsedMs: number;
+    }
+  | { type: 'RANKS_ERROR'; requestId: string; error: string };
 
 let extractorPromise: Promise<any> | null = null;
 let loadedExtractor: any = null;
@@ -96,7 +110,7 @@ async function getOrCreateExtractor(): Promise<any> {
   if (loadedExtractor) return loadedExtractor;
   if (!extractorPromise) {
     extractorPromise = pipeline('feature-extraction', MODEL_ID, {
-      dtype: 'q4',
+      dtype: 'q8',
     })
       .then(async ext => {
         loadedExtractor = ext;
@@ -235,6 +249,70 @@ async function saveVectorsToIdb(payload: StoredVectorPayload): Promise<void> {
   });
 }
 
+interface PrecomputedVectorMeta {
+  version: number;
+  modelId: string;
+  dtype: string;
+  datasetKey: string;
+  dim: number;
+  count: number;
+  quantization: 'int8';
+  scale?: number;
+  ids: string[];
+}
+
+interface PrecomputedVectorsPack {
+  meta: PrecomputedVectorMeta;
+  vectors: Float32Array;
+}
+
+const PRECOMPUTED_META_URL = '/data/semantic-vectors-v1.meta.json';
+const PRECOMPUTED_BIN_URL = '/data/semantic-vectors-v1.bin';
+
+async function loadPrecomputedVectorsPack(): Promise<PrecomputedVectorsPack | null> {
+  if (typeof fetch !== 'function') return null;
+  try {
+    const metaRes = await fetch(PRECOMPUTED_META_URL, { cache: 'force-cache' });
+    if (!metaRes.ok) return null;
+    const meta = (await metaRes.json()) as PrecomputedVectorMeta;
+    if (
+      !meta ||
+      !meta.datasetKey ||
+      !Array.isArray(meta.ids) ||
+      meta.ids.length === 0 ||
+      meta.dim <= 0 ||
+      meta.count !== meta.ids.length
+    ) {
+      return null;
+    }
+    const binRes = await fetch(PRECOMPUTED_BIN_URL, { cache: 'force-cache' });
+    if (!binRes.ok) return null;
+    const binBuf = await binRes.arrayBuffer();
+    const expectedBytes = meta.count * meta.dim;
+    if (binBuf.byteLength !== expectedBytes) return null;
+
+    const int8 = new Int8Array(binBuf);
+    const scale = typeof meta.scale === 'number' && meta.scale > 0 ? meta.scale : 1 / 127;
+    const out = new Float32Array(expectedBytes);
+    for (let i = 0; i < meta.count; i++) {
+      const offset = i * meta.dim;
+      let normSq = 0;
+      for (let d = 0; d < meta.dim; d++) {
+        const v = int8[offset + d] * scale;
+        out[offset + d] = v;
+        normSq += v * v;
+      }
+      const inv = normSq > 0 ? 1 / Math.sqrt(normSq) : 1;
+      for (let d = 0; d < meta.dim; d++) {
+        out[offset + d] *= inv;
+      }
+    }
+    return { meta, vectors: out };
+  } catch {
+    return null;
+  }
+}
+
 async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
   if (!datasetKey || items.length === 0) return;
   if (activeDatasetKey === datasetKey && packedVectors && indexedIds.length === items.length) {
@@ -244,7 +322,7 @@ async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
 
   const myToken = ++currentIndexingToken;
 
-  // Instant restore from IndexedDB by dataset hash (~15-30ms, zero re-encoding of legal rows)
+  // Priority 1: Instant restore from IndexedDB by dataset hash (~15-30ms)
   const cached = await loadVectorsFromIdb(datasetKey);
   if (myToken !== currentIndexingToken) return;
   if (cached && cached.ids.length === items.length) {
@@ -252,29 +330,126 @@ async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
     indexedIds = cached.ids;
     embeddingDim = cached.dim;
     packedVectors = new Float32Array(cached.buffer);
-    postOut({ type: 'INDEX_COMPLETE', datasetKey, count: indexedIds.length, fromCache: true });
+    postOut({
+      type: 'INDEX_COMPLETE',
+      datasetKey,
+      count: indexedIds.length,
+      fromCache: true,
+      usedPrecomputedVectors: true,
+    });
     return;
   }
 
+  // Priority 2: Load precomputed int8 vectors pack (~50-100ms, zero CPU encoding)
+  const prePack = await loadPrecomputedVectorsPack();
+  if (myToken !== currentIndexingToken) return;
+
+  let seedIds: string[] = [];
+  let seedMatrix: Float32Array | null = null;
+  let seedDim = 0;
+  let missingItems: WorkerLegalItem[] = items;
+  let usedPrecomputed = false;
+
+  if (prePack && prePack.meta.dim > 0) {
+    if (prePack.meta.datasetKey === datasetKey && prePack.meta.ids.length === items.length) {
+      activeDatasetKey = datasetKey;
+      indexedIds = prePack.meta.ids;
+      embeddingDim = prePack.meta.dim;
+      packedVectors = prePack.vectors;
+      const cloned = new ArrayBuffer(prePack.vectors.byteLength);
+      new Uint8Array(cloned).set(new Uint8Array(prePack.vectors.buffer));
+      void saveVectorsToIdb({
+        datasetKey,
+        ids: prePack.meta.ids,
+        dim: prePack.meta.dim,
+        buffer: cloned,
+        savedAt: Date.now(),
+      });
+      postOut({
+        type: 'INDEX_COMPLETE',
+        datasetKey,
+        count: indexedIds.length,
+        fromCache: true,
+        usedPrecomputedVectors: true,
+      });
+      return;
+    }
+
+    // Priority 3: Partial overlap -> seed matched rows from precomputed pack & encode only delta
+    const idToIndex = new Map<string, number>();
+    for (let i = 0; i < prePack.meta.ids.length; i++) {
+      idToIndex.set(prePack.meta.ids[i], i);
+    }
+    const matchedEntries: Array<{ id: string; srcIdx: number }> = [];
+    const deltaItems: WorkerLegalItem[] = [];
+    for (const it of items) {
+      const srcIdx = idToIndex.get(it.id);
+      if (srcIdx !== undefined) {
+        matchedEntries.push({ id: it.id, srcIdx });
+      } else {
+        deltaItems.push(it);
+      }
+    }
+    if (matchedEntries.length >= Math.min(200, Math.floor(items.length * 0.2))) {
+      seedDim = prePack.meta.dim;
+      seedMatrix = new Float32Array(items.length * seedDim);
+      for (let i = 0; i < matchedEntries.length; i++) {
+        const { id, srcIdx } = matchedEntries[i];
+        const srcOff = srcIdx * seedDim;
+        seedMatrix.set(prePack.vectors.subarray(srcOff, srcOff + seedDim), i * seedDim);
+        seedIds.push(id);
+      }
+      missingItems = deltaItems;
+      usedPrecomputed = true;
+      activeDatasetKey = datasetKey;
+      indexedIds = seedIds;
+      embeddingDim = seedDim;
+      packedVectors = seedMatrix;
+      if (missingItems.length === 0) {
+        const finalSlice = seedMatrix.slice(0, seedIds.length * seedDim);
+        packedVectors = finalSlice;
+        const cloned = new ArrayBuffer(finalSlice.byteLength);
+        new Uint8Array(cloned).set(new Uint8Array(finalSlice.buffer));
+        void saveVectorsToIdb({
+          datasetKey,
+          ids: seedIds,
+          dim: seedDim,
+          buffer: cloned,
+          savedAt: Date.now(),
+        });
+        postOut({
+          type: 'INDEX_COMPLETE',
+          datasetKey,
+          count: seedIds.length,
+          fromCache: true,
+          usedPrecomputedVectors: true,
+        });
+        return;
+      }
+      postOut({ type: 'INDEX_PROGRESS', indexed: seedIds.length, total: items.length });
+    }
+  }
+
+  // Priority 4: Live encode missing/all items
   const extractor = await getOrCreateExtractor();
   if (myToken !== currentIndexingToken) return;
 
   const total = items.length;
-  const BATCH_SIZE = 25;
-  const nextIds: string[] = [];
-  let matrix: Float32Array | null = null;
-  let dim = 0;
+  const BATCH_SIZE = 24;
+  const nextIds: string[] = seedIds;
+  let matrix: Float32Array | null = seedMatrix;
+  let dim = seedDim;
 
-  for (let start = 0; start < total; start += BATCH_SIZE) {
+  for (let start = 0; start < missingItems.length; start += BATCH_SIZE) {
     if (myToken !== currentIndexingToken) return;
 
-    // Yield immediately whenever a user voice query arrives
+    // Yield immediately whenever a user query arrives
     while (pendingSearchPriority > 0) {
       await new Promise(r => setTimeout(r, 20));
       if (myToken !== currentIndexingToken) return;
     }
 
-    const batch = items.slice(start, start + BATCH_SIZE);
+    const batch = missingItems.slice(start, start + BATCH_SIZE);
     const { dims, vectors } = await embedTexts(
       extractor,
       batch.map(b => b.searchText || b.text || '')
@@ -289,21 +464,21 @@ async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
 
     for (let j = 0; j < vectors.length; j++) {
       const globalIdx = nextIds.length;
+      if (globalIdx >= total) break;
       matrix.set(vectors[j], globalIdx * dim);
       nextIds.push(batch[j].id);
     }
 
-    // Publish partial progress cleanly so search already covers encoded items immediately
     activeDatasetKey = datasetKey;
     indexedIds = nextIds;
     embeddingDim = dim;
     packedVectors = matrix;
 
-    if (start === 0 || (start + BATCH_SIZE) % 160 === 0 || start + BATCH_SIZE >= total) {
+    if (start === 0 || (start + BATCH_SIZE) % 160 === 0 || start + BATCH_SIZE >= missingItems.length) {
       postOut({ type: 'INDEX_PROGRESS', indexed: nextIds.length, total });
     }
 
-    await new Promise(r => setTimeout(r, 40));
+    await new Promise(r => setTimeout(r, 35));
   }
 
   if (myToken !== currentIndexingToken || !matrix || dim <= 0) return;
@@ -327,7 +502,13 @@ async function handleIndexItems(datasetKey: string, items: WorkerLegalItem[]) {
     savedAt: Date.now(),
   });
 
-  postOut({ type: 'INDEX_COMPLETE', datasetKey, count: nextIds.length, fromCache: false });
+  postOut({
+    type: 'INDEX_COMPLETE',
+    datasetKey,
+    count: nextIds.length,
+    fromCache: false,
+    usedPrecomputedVectors: usedPrecomputed,
+  });
 }
 
 async function handleSemanticSearch(requestId: string, query: string, topK = 6) {
@@ -421,6 +602,60 @@ async function handleSemanticSearch(requestId: string, query: string, topK = 6) 
   }
 }
 
+async function handleRankSentences(requestId: string, query: string, sentences: string[]) {
+  pendingSearchPriority += 1;
+  const startedAt = performance.now();
+  try {
+    const cleanQ = (query || '').trim();
+    const list = Array.isArray(sentences) ? sentences : [];
+    if (!cleanQ || list.length === 0) {
+      postOut({
+        type: 'RANKS_RESULT',
+        requestId,
+        scores: list.map(() => 0),
+        elapsedMs: Math.round(performance.now() - startedAt),
+      });
+      return;
+    }
+    const extractor = await getOrCreateExtractor();
+    const trimmed = list.map(s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 480));
+    const { dims, vectors } = await embedTexts(extractor, [cleanQ, ...trimmed]);
+    if (!dims || vectors.length !== trimmed.length + 1) {
+      postOut({
+        type: 'RANKS_RESULT',
+        requestId,
+        scores: list.map(() => 0),
+        elapsedMs: Math.round(performance.now() - startedAt),
+      });
+      return;
+    }
+    const qVec = vectors[0];
+    const scores: number[] = [];
+    for (let i = 1; i < vectors.length; i++) {
+      const sVec = vectors[i];
+      let dot = 0;
+      for (let d = 0; d < dims; d++) {
+        dot += qVec[d] * sVec[d];
+      }
+      scores.push(trimmed[i - 1] ? dot : 0);
+    }
+    postOut({
+      type: 'RANKS_RESULT',
+      requestId,
+      scores,
+      elapsedMs: Math.round(performance.now() - startedAt),
+    });
+  } catch (err: any) {
+    postOut({
+      type: 'RANKS_ERROR',
+      requestId,
+      error: err?.message || 'Sentence ranking failed',
+    });
+  } finally {
+    pendingSearchPriority = Math.max(0, pendingSearchPriority - 1);
+  }
+}
+
 self.addEventListener('message', (event: MessageEvent<AiWorkerInMessage>) => {
   const msg = event.data;
   if (!msg) return;
@@ -454,5 +689,10 @@ self.addEventListener('message', (event: MessageEvent<AiWorkerInMessage>) => {
 
   if (msg.type === 'SEMANTIC_SEARCH') {
     void handleSemanticSearch(msg.requestId, msg.query, msg.topK);
+    return;
+  }
+
+  if (msg.type === 'RANK_SENTENCES') {
+    void handleRankSentences(msg.requestId, msg.query, msg.sentences);
   }
 });

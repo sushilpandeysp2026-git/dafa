@@ -110,6 +110,9 @@ interface FolderSmartAiResult {
   searchQueries: string[];
   extractedPdfUsed: boolean;
   internetWarning?: string;
+  matchedSentence?: string;
+  rewrittenQueries?: string[];
+  verifiedChunksCount?: number;
 }
 
 interface FolderSearchThemeStyle {
@@ -542,8 +545,8 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
         presetScope: { type: 'folder', folderId, folderName },
       });
       const canReuse = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
-      const topRows = canReuse
-        ? mergedMatches.slice(0, 5)
+      const poolRows = canReuse
+        ? mergedMatches.slice(0, 18)
         : (() => {
             const { scored } = searchLegalRowsWithFallback(
               portalScope.scopedRows,
@@ -561,8 +564,22 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             scored.sort(
               (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
             );
-            return scored.slice(0, 5).map(x => x.row);
+            return scored.slice(0, 18).map(x => x.row);
           })();
+      // Prefer distinct PDFs first so Multi-Chunk RAG checks Top 3 Acts inside this folder
+      const topRows: LegalRow[] = [];
+      const seenCandidatePdfs = new Set<string>();
+      for (const r of poolRows) {
+        if (topRows.length >= 6) break;
+        if (!seenCandidatePdfs.has(r.pdf_path)) {
+          seenCandidatePdfs.add(r.pdf_path);
+          topRows.push(r);
+        }
+      }
+      for (const r of poolRows) {
+        if (topRows.length >= 6) break;
+        if (!topRows.includes(r)) topRows.push(r);
+      }
 
       const candidates = topRows.map(row => {
         const cleanSum = buildRowSummarySearchText(rowDafaMap.get(row));
@@ -1067,6 +1084,13 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 <span className={`px-2 py-0.5 rounded border text-[10px] ${s.scopeBadge}`}>
                   दायरा: {localAiResult.scope.scopeDecision.scopeBadge || `${folderId} फोल्डर मात्र`}
                 </span>
+                {(localAiResult.usedMiniLmClauseRank || localAiResult.brainMeta?.usedPrecomputedVectors) && (
+                  <span className="text-[10px] font-semibold text-indigo-700">
+                    {localAiResult.usedMiniLmClauseRank
+                      ? '· MiniLM वाक्य छनोट'
+                      : '· तत्काल प्री-कम्प्युटेड भेक्टर'}
+                  </span>
+                )}
               </div>
               {localAiResult.spokenReply && (
                 <button
@@ -1162,7 +1186,20 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                       </button>
                     </div>
                   </div>
-                  <p className="text-[11px] text-slate-800 leading-relaxed">{item.conciseSummary}</p>
+                  <div
+                    className={`rounded px-1.5 py-1 text-[11px] text-slate-800 leading-relaxed ${
+                      item.selectionMethod === 'minilm'
+                        ? 'bg-indigo-50/45 border-l-2 border-indigo-400'
+                        : ''
+                    }`}
+                  >
+                    {item.selectionMethod === 'minilm' && (
+                      <div className="text-[9px] font-bold text-indigo-700 mb-0.5">
+                        MiniLM छनोट वाक्य
+                      </div>
+                    )}
+                    <p>{item.conciseSummary}</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1217,7 +1254,11 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
                 </span>
               )}
               {aiResult.extractedPdfUsed && (
-                <span className="text-emerald-700 font-semibold">· PDF पाठ प्रमाणित</span>
+                <span className="text-emerald-700 font-semibold">
+                  {aiResult.verifiedChunksCount && aiResult.verifiedChunksCount > 1
+                    ? `· ${toDevaDigits(aiResult.verifiedChunksCount)} PDF पृष्ठ जाँचियो`
+                    : '· PDF पाठ प्रमाणित'}
+                </span>
               )}
             </div>
             <span className="font-mono text-slate-400">{aiResult.modelUsed}</span>
@@ -1252,6 +1293,12 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
 
           {/* 2. सारांश (directly below Highlighted Header, directly above स्रोत) */}
           <div className="rounded-md bg-white border border-slate-200 px-2.5 py-1.5 space-y-1">
+            {aiResult.matchedSentence && (
+              <div className="rounded bg-emerald-50/70 border-l-2 border-emerald-500 px-2 py-1 text-[11px] text-slate-900 leading-relaxed">
+                <span className="font-bold text-emerald-800 mr-1">मुख्य सटीक वाक्य:</span>
+                <span>{aiResult.matchedSentence}</span>
+              </div>
+            )}
             <div className="text-[10px] font-extrabold text-emerald-800">सारांश:</div>
             <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
               {aiResult.answerNepali}
@@ -1303,58 +1350,69 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             </div>
           )}
 
-          {primaryMatchedRow && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenPdf(
-                    primaryMatchedRow.pdf_path,
-                    String(getDisplaySectionPage(primaryMatchedRow) || '1'),
-                    getDisplaySectionId(primaryMatchedRow) ||
-                      getDisplaySectionTitle(primaryMatchedRow)
-                  )
-                }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer"
-              >
-                <Eye className="w-3 h-3" />
-                <span>PDF पृष्ठ</span>
-              </button>
-              {onOpenMdSync && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenMdSync(
-                      primaryMatchedRow.pdf_name,
-                      String(getDisplaySectionPage(primaryMatchedRow) || '1')
-                    )
-                  }
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer"
-                >
-                  <Columns className="w-3 h-3" />
-                  <span>MD</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpenModal(primaryMatchedRow, mergedMatches)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3 text-amber-300" />
-                <span>विवरण</span>
-              </button>
-              {onOpenCompare && (
-                <button
-                  type="button"
-                  onClick={() => onOpenCompare(primaryMatchedRow)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
-                >
-                  <GitCompare className="w-3 h-3" />
-                  <span>तुलना</span>
-                </button>
-              )}
-            </div>
-          )}
+          {(primaryMatchedRow || aiResult.confirmedPdfPath) && (() => {
+            const targetPath = aiResult.confirmedPdfPath || primaryMatchedRow?.pdf_path || '';
+            const targetRow =
+              (targetPath
+                ? mergedMatches.find(r => r.pdf_path === targetPath) ||
+                  folderRows.find(r => r.pdf_path === targetPath)
+                : undefined) || primaryMatchedRow;
+            const targetPdfName = aiResult.confirmedPdfName || targetRow?.pdf_name || '';
+            const pageFromLabel = aiResult.pageLabel?.match(/पुस्तक पृ\.\s*([०-९0-9]+)/)?.[1];
+            const targetBookPage =
+              targetRow && targetRow.pdf_path === primaryMatchedRow?.pdf_path
+                ? String(getDisplaySectionPage(targetRow) || pageFromLabel || '1')
+                : String(pageFromLabel || (targetRow ? getDisplaySectionPage(targetRow) : '') || '1');
+            const targetHighlight =
+              aiResult.matchedSentence ||
+              (targetRow
+                ? getDisplaySectionId(targetRow) || getDisplaySectionTitle(targetRow)
+                : undefined);
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {targetPath && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPdf(targetPath, targetBookPage, targetHighlight)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>PDF पृष्ठ</span>
+                  </button>
+                )}
+                {onOpenMdSync && targetPdfName && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenMdSync(targetPdfName, targetBookPage)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Columns className="w-3 h-3" />
+                    <span>MD</span>
+                  </button>
+                )}
+                {targetRow && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenModal(targetRow, mergedMatches)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3 text-amber-300" />
+                    <span>विवरण</span>
+                  </button>
+                )}
+                {onOpenCompare && targetRow && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCompare(targetRow)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <GitCompare className="w-3 h-3" />
+                    <span>तुलना</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

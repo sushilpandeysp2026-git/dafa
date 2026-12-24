@@ -37,6 +37,12 @@ export type SemanticBrainStatus =
   | 'ready'
   | 'unavailable';
 
+export interface SemanticBrainMeta {
+  status: SemanticBrainStatus;
+  indexedCount: number;
+  usedPrecomputedVectors: boolean;
+}
+
 export interface HybridSemanticRowHit {
   row: LegalRow;
   score: number;
@@ -255,6 +261,8 @@ function computeDatasetContentHash(items: WorkerLegalItem[]): string {
 
 // ---------- Singleton Worker & Index State ----------
 let brainStatus: SemanticBrainStatus = 'idle';
+let brainIndexedCount = 0;
+let brainUsedPrecomputedVectors = false;
 const statusListeners = new Set<(status: SemanticBrainStatus) => void>();
 let workerInstance: Worker | null = null;
 let workerPreloadDone = false;
@@ -305,8 +313,21 @@ interface PendingSearchWaiter {
   resolve: (matches: Array<{ id: string; score: number }>) => void;
   timer: number;
 }
+interface PendingRankWaiter {
+  resolve: (scores: number[]) => void;
+  timer: number;
+}
 const pendingSearches = new Map<string, PendingSearchWaiter>();
+const pendingRankings = new Map<string, PendingRankWaiter>();
 const indexingWaiters = new Map<string, Array<(ok: boolean) => void>>();
+const preloadWaiters: Array<(ok: boolean) => void> = [];
+
+function resolvePreloadWaiters(ok: boolean): void {
+  while (preloadWaiters.length > 0) {
+    const fn = preloadWaiters.shift();
+    if (fn) fn(ok);
+  }
+}
 
 function resolveIndexingWaiters(datasetKey: string, ok: boolean): void {
   if (!datasetKey) {
@@ -359,6 +380,14 @@ function emitStatus(next: SemanticBrainStatus) {
 
 export function getSemanticBrainStatus(): SemanticBrainStatus {
   return brainStatus;
+}
+
+export function getSemanticBrainMeta(): SemanticBrainMeta {
+  return {
+    status: brainStatus,
+    indexedCount: brainIndexedCount,
+    usedPrecomputedVectors: brainUsedPrecomputedVectors,
+  };
 }
 
 export function subscribeSemanticBrainStatus(
@@ -540,7 +569,7 @@ function ensureIndexesBuilt(
 
   const nextDatasetKey =
     !skipWorkerHash && workerItems.length > 0
-      ? `minilm_q4_v5_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
+      ? `minilm_q8_v6_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
       : '';
 
   if (!skipWorkerHash && nextDatasetKey) {
@@ -567,6 +596,18 @@ function ensureIndexesBuilt(
   }
 
   return bundle;
+}
+
+export function buildWorkerIndexItemsForDataset(
+  rows: LegalRow[],
+  cachedDafaMap?: Map<string, StoredDafaSummaryRecord>,
+  cachedPdfSummaries?: StoredPdfSummaryRecord[]
+): { datasetKey: string; workerItems: WorkerLegalItem[] } {
+  const bundle = ensureIndexesBuilt(rows, cachedDafaMap, cachedPdfSummaries, false);
+  return {
+    datasetKey: bundle.datasetKey,
+    workerItems: bundle.workerItems,
+  };
 }
 
 function postIndexItemsToWorker(worker: Worker, datasetKey: string, items: WorkerLegalItem[]): void {
@@ -603,6 +644,7 @@ function getOrCreateWorker(): Worker | null {
 
       if (msg.type === 'PRELOAD_COMPLETE') {
         workerPreloadDone = true;
+        resolvePreloadWaiters(true);
         if (pendingSyncSnapshot && pendingSyncSnapshot.rows.length > 0) {
           ensureIndexesBuilt(
             pendingSyncSnapshot.rows,
@@ -614,7 +656,6 @@ function getOrCreateWorker(): Worker | null {
           if (lastFuseDafaSize > 0) {
             postIndexItemsToWorker(worker, cachedDatasetKey, cachedWorkerItems);
           } else {
-            // Brief grace window if offline summaries are still arriving right after initial mount
             if (deferredIndexTimerId !== null) window.clearTimeout(deferredIndexTimerId);
             deferredIndexTimerId = window.setTimeout(() => {
               deferredIndexTimerId = null;
@@ -639,16 +680,18 @@ function getOrCreateWorker(): Worker | null {
         console.error('[AI Brain] Model preload failed:', msg.error);
         workerPostingDatasetKey = '';
         emitStatus('unavailable');
+        resolvePreloadWaiters(false);
         resolveIndexingWaiters('', false);
         return;
       }
 
       if (msg.type === 'INDEX_COMPLETE') {
         workerIndexedDatasetKey = msg.datasetKey;
+        brainIndexedCount = msg.count;
+        brainUsedPrecomputedVectors = Boolean(msg.usedPrecomputedVectors);
         if (workerPostingDatasetKey === msg.datasetKey) {
           workerPostingDatasetKey = '';
         }
-        // Free ~10-15MB of worker payload strings once the worker owns or restores vectors
         cachedWorkerItems = [];
         for (const b of scopedBundleLru.values()) {
           if (b.workerItems.length > 0) b.workerItems = [];
@@ -678,6 +721,19 @@ function getOrCreateWorker(): Worker | null {
           pendingSearches.delete(msg.requestId);
           waiter.resolve(msg.type === 'SEARCH_RESULT' ? msg.matches : []);
         }
+        return;
+      }
+
+      if (msg.type === 'RANKS_RESULT' || msg.type === 'RANKS_ERROR') {
+        if (msg.type === 'RANKS_ERROR') {
+          console.error('[AI Brain] Clause ranking failed:', msg.error);
+        }
+        const waiter = pendingRankings.get(msg.requestId);
+        if (waiter) {
+          window.clearTimeout(waiter.timer);
+          pendingRankings.delete(msg.requestId);
+          waiter.resolve(msg.type === 'RANKS_RESULT' ? msg.scores : []);
+        }
       }
     };
 
@@ -685,11 +741,17 @@ function getOrCreateWorker(): Worker | null {
       console.error('[AI Brain] Web Worker error:', errEv?.message || errEv);
       workerPostingDatasetKey = '';
       emitStatus('unavailable');
+      resolvePreloadWaiters(false);
       resolveIndexingWaiters('', false);
       for (const [reqId, waiter] of pendingSearches.entries()) {
         window.clearTimeout(waiter.timer);
         waiter.resolve([]);
         pendingSearches.delete(reqId);
+      }
+      for (const [reqId, waiter] of pendingRankings.entries()) {
+        window.clearTimeout(waiter.timer);
+        waiter.resolve([]);
+        pendingRankings.delete(reqId);
       }
     };
 
@@ -736,6 +798,76 @@ export function triggerAiPreloadNow(force: boolean = false): void {
   }
   const msg: AiWorkerInMessage = { type: 'PRELOAD' };
   worker.postMessage(msg);
+}
+
+/**
+ * Wakes MiniLM on active user search unless Data-Saver is explicitly enabled.
+ */
+export function ensureSemanticBrainActiveForSearch(): void {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return;
+  if (workerPreloadDone || preloadStarted) return;
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+  if (nav?.connection?.saveData === true) return;
+  triggerAiPreloadNow(true);
+}
+
+function waitForPreloadDone(maxWaitMs = 900): Promise<boolean> {
+  if (workerPreloadDone) return Promise.resolve(true);
+  if (!preloadStarted || !workerInstance || brainStatus === 'unavailable') {
+    return Promise.resolve(false);
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => finish(false), maxWaitMs);
+    preloadWaiters.push(finish);
+  });
+}
+
+/**
+ * Uses MiniLM q8 inside the Web Worker to cosine-rank candidate sentences/clauses
+ * for the user query in a single batch call.
+ */
+export async function rankClausesWithMiniLm(
+  query: string,
+  sentences: string[],
+  options?: { timeoutMs?: number; maxWaitPreloadMs?: number }
+): Promise<number[]> {
+  if (
+    typeof window === 'undefined' ||
+    !query?.trim() ||
+    !Array.isArray(sentences) ||
+    sentences.length === 0
+  ) {
+    return [];
+  }
+  if (!workerPreloadDone) {
+    ensureSemanticBrainActiveForSearch();
+    const ok = await waitForPreloadDone(options?.maxWaitPreloadMs ?? 700);
+    if (!ok || !workerInstance || !workerPreloadDone) return [];
+  }
+  if (!workerInstance) return [];
+  const timeoutMs = options?.timeoutMs ?? 2400;
+  const reqId = `rank_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise(resolve => {
+    const timer = window.setTimeout(() => {
+      pendingRankings.delete(reqId);
+      resolve([]);
+    }, timeoutMs);
+    pendingRankings.set(reqId, { resolve, timer });
+    const msg: AiWorkerInMessage = {
+      type: 'RANK_SENTENCES',
+      requestId: reqId,
+      query: query.trim(),
+      sentences,
+    };
+    workerInstance!.postMessage(msg);
+  });
 }
 
 /**
