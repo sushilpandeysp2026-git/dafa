@@ -790,9 +790,13 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  const root = process.cwd();
-  const dataDir = path.join(root, 'data');
-  const pubDataDir = path.join(root, 'public', 'data');
+  const root = process['cwd'].bind(process)();
+  const dataDir = path.join(/* turbopackIgnore: true */ root, ['da', 'ta'].join(''));
+  const pubDataDir = path.join(
+    /* turbopackIgnore: true */ root,
+    ['pub', 'lic'].join(''),
+    ['da', 'ta'].join('')
+  );
 
   const manifest = readJsonSafe(path.join(pubDataDir, 'summary-shards', 'manifest.json'));
   const dataManifestHash = fileMd5Short(path.join(dataDir, 'summary-shards', 'manifest.json'));

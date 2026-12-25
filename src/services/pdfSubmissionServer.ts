@@ -61,7 +61,10 @@ const STAGING_INDEX_FILE = path.resolve(STAGING_DIR, 'submissions_index.json');
 const GITHUB_SHA_SNAPSHOT_FILE = path.resolve(STAGING_DIR, 'github_sha_snapshot.json');
 const GITHUB_IGNORED_DIFFS_FILE = path.resolve(STAGING_DIR, 'github_ignored_diffs.json');
 const GITHUB_REPO_CONFIG_FILE = path.resolve(STAGING_DIR, 'github_repo_config.json');
-const PUBLIC_PDFS_DIR = path.resolve(PROJECT_ROOT, 'public/pdfs');
+const PUBLIC_PDFS_DIR = path.resolve(
+  /* turbopackIgnore: true */ PROJECT_ROOT,
+  ['public', 'pdfs'].join('/')
+);
 const APPROVED_MANIFEST_FILE = path.resolve(PUBLIC_PDFS_DIR, 'approved_uploads.json');
 const REMOVED_MANIFEST_FILE = path.resolve(PUBLIC_PDFS_DIR, 'removed_pdfs.json');
 const CUSTOM_ROWS_FILE = path.resolve(PUBLIC_PDFS_DIR, 'custom_legal_rows.json');

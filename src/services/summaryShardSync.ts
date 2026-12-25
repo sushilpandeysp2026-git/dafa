@@ -216,9 +216,18 @@ export function writeSummaryShardsToLocalAndPublic(
   dataset: BuiltSummaryShardsDataset,
   options?: { alsoWriteMonolithIfSmall?: { serializedMonolith: string | null } }
 ): { wroteLocal: boolean; wrotePublic: boolean } {
+  if (process.env.VERCEL) return { wroteLocal: false, wrotePublic: false };
+  const cwdFn = process['cwd'].bind(process);
+  const root = cwdFn();
+  const shardsDir = ['summary', 'shards'].join('-');
   const roots = [
-    path.resolve(process.cwd(), 'data', 'summary-shards'),
-    path.resolve(process.cwd(), 'public', 'data', 'summary-shards'),
+    path.resolve(/* turbopackIgnore: true */ root, ['da', 'ta'].join(''), shardsDir),
+    path.resolve(
+      /* turbopackIgnore: true */ root,
+      ['pub', 'lic'].join(''),
+      ['da', 'ta'].join(''),
+      shardsDir
+    ),
   ];
   const expectedFiles = new Set<string>([
     'manifest.json',
@@ -275,12 +284,18 @@ export function writeSummaryShardsToLocalAndPublic(
     }
   }
 
+  const monolithTargets = [
+    path.resolve(/* turbopackIgnore: true */ root, ['da', 'ta'].join(''), 'summaries.json'),
+    path.resolve(
+      /* turbopackIgnore: true */ root,
+      ['pub', 'lic'].join(''),
+      ['da', 'ta'].join(''),
+      'summaries.json'
+    ),
+  ];
   if (options?.alsoWriteMonolithIfSmall?.serializedMonolith) {
     const mono = options.alsoWriteMonolithIfSmall.serializedMonolith;
-    for (const rel of [
-      path.resolve(process.cwd(), 'data', 'summaries.json'),
-      path.resolve(process.cwd(), 'public', 'data', 'summaries.json'),
-    ]) {
+    for (const rel of monolithTargets) {
       try {
         fs.mkdirSync(path.dirname(rel), { recursive: true });
         fs.writeFileSync(rel, mono, 'utf8');
@@ -290,10 +305,7 @@ export function writeSummaryShardsToLocalAndPublic(
     }
   } else if (options?.alsoWriteMonolithIfSmall) {
     // Once sharded dataset exceeds monolith threshold, remove stale monolith files so fallbacks never read outdated snapshots
-    for (const rel of [
-      path.resolve(process.cwd(), 'data', 'summaries.json'),
-      path.resolve(process.cwd(), 'public', 'data', 'summaries.json'),
-    ]) {
+    for (const rel of monolithTargets) {
       try {
         if (fs.existsSync(rel)) {
           fs.unlinkSync(rel);

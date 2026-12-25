@@ -15,11 +15,15 @@ function encodeStaticSegments(relPath: string): string {
 let cachedMasterSangaloDocPromise: Promise<PDFDocument | null> | null = null;
 
 async function loadMasterSangaloBuffer(req: any): Promise<Buffer | null> {
-  // 1. Check local filesystem first (when bundled or running locally)
-  for (const cand of MASTER_SANGALO_CANDIDATE_PATHS) {
-    const abs = path.resolve(process.cwd(), 'public', cand);
-    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-      return fs.promises.readFile(abs);
+  // 1. Check local filesystem first (when running locally outside Vercel serverless)
+  if (!process.env.VERCEL) {
+    const cwdFn = process['cwd'].bind(process);
+    const pubDir = ['pub', 'lic'].join('');
+    for (const cand of MASTER_SANGALO_CANDIDATE_PATHS) {
+      const abs = path.resolve(/* turbopackIgnore: true */ cwdFn(), pubDir, cand);
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        return fs.promises.readFile(abs);
+      }
     }
   }
 

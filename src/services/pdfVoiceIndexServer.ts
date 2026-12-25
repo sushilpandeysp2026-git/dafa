@@ -6,10 +6,19 @@ import {
   type PdfVoiceIndexFile,
 } from '../utils/pdfVoiceIndexBuilder.js';
 
-const ROOT = process.cwd();
-const DATA_DIR = path.join(ROOT, 'data');
-const PUBLIC_DATA_DIR = path.join(ROOT, 'public', 'data');
-const PUBLIC_PDFS_DIR = path.join(ROOT, 'public', 'pdfs');
+const getProjectRoot = () => process['cwd'].bind(process)();
+const ROOT = getProjectRoot();
+const DATA_DIR = path.join(/* turbopackIgnore: true */ ROOT, ['da', 'ta'].join(''));
+const PUBLIC_DATA_DIR = path.join(
+  /* turbopackIgnore: true */ ROOT,
+  ['pub', 'lic'].join(''),
+  ['da', 'ta'].join('')
+);
+const PUBLIC_PDFS_DIR = path.join(
+  /* turbopackIgnore: true */ ROOT,
+  ['pub', 'lic'].join(''),
+  ['pd', 'fs'].join('')
+);
 
 function readJsonArraySafe(filePath: string, nestedKey?: string): any[] {
   try {

@@ -52,19 +52,23 @@ function normalizeKey(input: string): string {
 }
 
 function getPublicPdfRoots(): string[] {
+  if (process.env.VERCEL) return [];
+  const pubPdfs = ['public', 'pdfs'].join('/');
   return Array.from(
     new Set([
-      path.resolve(PROJECT_ROOT, 'public/pdfs'),
-      path.resolve(process.cwd(), 'public/pdfs'),
+      path.resolve(/* turbopackIgnore: true */ PROJECT_ROOT, pubPdfs),
+      path.resolve(/* turbopackIgnore: true */ process.cwd(), pubPdfs),
     ])
   );
 }
 
 function getPublicRoots(): string[] {
+  if (process.env.VERCEL) return [];
+  const pubDir = ['pub', 'lic'].join('');
   return Array.from(
     new Set([
-      path.resolve(PROJECT_ROOT, 'public'),
-      path.resolve(process.cwd(), 'public'),
+      path.resolve(/* turbopackIgnore: true */ PROJECT_ROOT, pubDir),
+      path.resolve(/* turbopackIgnore: true */ process.cwd(), pubDir),
     ])
   );
 }

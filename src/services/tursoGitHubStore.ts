@@ -968,9 +968,15 @@ export async function verifyFirebaseTokenAndResolveRole(
 // GitHub Sync Helpers (data/admins.json & data/summaries.json)
 // ============================================================================
 
+function resolveLocalRepoFile(...segments: string[]): string {
+  const cwdFn = process['cwd'].bind(process);
+  return path.resolve(/* turbopackIgnore: true */ cwdFn(), ...segments);
+}
+
 function mirrorJsonToLocalAndPublic(repoRelPath: string, serializedJson: string): void {
+  if (process.env.VERCEL) return;
   try {
-    const localPath = path.resolve(process.cwd(), repoRelPath);
+    const localPath = resolveLocalRepoFile(repoRelPath);
     fs.mkdirSync(path.dirname(localPath), { recursive: true });
     fs.writeFileSync(localPath, serializedJson, 'utf8');
   } catch {
@@ -985,7 +991,7 @@ function mirrorJsonToLocalAndPublic(repoRelPath: string, serializedJson: string)
     repoRelPath === 'data/search_learning_rules.json'
   ) {
     try {
-      const publicPath = path.resolve(process.cwd(), 'public', repoRelPath);
+      const publicPath = resolveLocalRepoFile(['pub', 'lic'].join(''), repoRelPath);
       fs.mkdirSync(path.dirname(publicPath), { recursive: true });
       fs.writeFileSync(publicPath, serializedJson, 'utf8');
     } catch {
@@ -1074,12 +1080,14 @@ async function commitJsonFileToGitHub(
     }
 
     // Also update local workspace file when running in stateful Express/local dev (keep compact format parity)
-    try {
-      const localPath = path.resolve(process.cwd(), repoRelPath);
-      fs.mkdirSync(path.dirname(localPath), { recursive: true });
-      fs.writeFileSync(localPath, serializedJson, 'utf8');
-    } catch {
-      // Read-only filesystem on Vercel serverless is expected
+    if (!process.env.VERCEL) {
+      try {
+        const localPath = resolveLocalRepoFile(repoRelPath);
+        fs.mkdirSync(path.dirname(localPath), { recursive: true });
+        fs.writeFileSync(localPath, serializedJson, 'utf8');
+      } catch {
+        // Read-only filesystem on Vercel serverless is expected
+      }
     }
 
     return {
@@ -1140,17 +1148,19 @@ async function readFallbackJsonFromGitHubOrLocal<T>(
     // ignore
   }
 
-  try {
-    const localPath = path.resolve(process.cwd(), repoRelPath);
-    if (fs.existsSync(localPath)) {
-      return JSON.parse(fs.readFileSync(localPath, 'utf8')) as T;
+  if (!process.env.VERCEL) {
+    try {
+      const localPath = resolveLocalRepoFile(repoRelPath);
+      if (fs.existsSync(localPath)) {
+        return JSON.parse(fs.readFileSync(localPath, 'utf8')) as T;
+      }
+      const publicPath = resolveLocalRepoFile(['pub', 'lic'].join(''), repoRelPath);
+      if (fs.existsSync(publicPath)) {
+        return JSON.parse(fs.readFileSync(publicPath, 'utf8')) as T;
+      }
+    } catch {
+      // ignore
     }
-    const publicPath = path.resolve(process.cwd(), 'public', repoRelPath);
-    if (fs.existsSync(publicPath)) {
-      return JSON.parse(fs.readFileSync(publicPath, 'utf8')) as T;
-    }
-  } catch {
-    // ignore
   }
 
   return null;
