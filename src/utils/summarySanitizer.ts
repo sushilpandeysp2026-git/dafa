@@ -327,14 +327,14 @@ export function hasDisallowedEnglishLeak(text: string): boolean {
   }
   // 4+ consecutive Latin words of 3+ letters indicates an untranslated English sentence leak
   if (/\b[A-Za-z]{3,}(?:\s+[A-Za-z]{2,}){3,}\b/.test(text)) {
-    const matches = text.match(/\b[A-Za-z]{3,}(?:\s+[A-Za-z]{2,}){3,}\b/g) || [];
+    const matches: string[] = text.match(/\b[A-Za-z]{3,}(?:\s+[A-Za-z]{2,}){3,}\b/g) || [];
     const hasNonAcronymSentence = matches.some(phrase =>
       phrase.split(/\s+/).some(w => !ALLOWED_LEGAL_LATIN.has(w.toLowerCase()))
     );
     if (hasNonAcronymSentence) return true;
   }
 
-  const words = text.match(/[A-Za-z]{2,}/g) || [];
+  const words: string[] = text.match(/[A-Za-z]{2,}/g) || [];
   if (words.length === 0) return false;
   const disallowed = words.filter(w => !ALLOWED_LEGAL_LATIN.has(w.toLowerCase()));
   if (disallowed.length === 0) return false;

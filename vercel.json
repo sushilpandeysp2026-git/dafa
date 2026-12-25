@@ -1,7 +1,49 @@
 {
   "regions": ["sin1"],
   "functions": {
-    "api/**/*.ts": {
+    "api/free-tts.ts": {
+      "maxDuration": 60
+    },
+    "api/pdf-proxy.ts": {
+      "maxDuration": 60
+    },
+    "api/admins.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json}",
+      "maxDuration": 60
+    },
+    "api/daily-backup.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json}",
+      "maxDuration": 60
+    },
+    "api/get-summaries.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json}",
+      "maxDuration": 60
+    },
+    "api/save-summary.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json}",
+      "maxDuration": 60
+    },
+    "api/summaries.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json}",
+      "maxDuration": 60
+    },
+    "api/user-gemini-key.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json}",
+      "maxDuration": 60
+    },
+    "api/sabdakosh.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}",
+      "maxDuration": 60
+    },
+    "api/sync-parity.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,src/data/all_rows.json}",
+      "maxDuration": 60
+    },
+    "api/updafa-inventory.ts": {
+      "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,src/data/all_rows.json,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}",
+      "maxDuration": 60
+    },
+    "api/gemini/[action].ts": {
       "includeFiles": "{firebase-applet-config.json,src/data/documents_summary.json,src/data/all_rows.json,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs}",
       "maxDuration": 60
     }

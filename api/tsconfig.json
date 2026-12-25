@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "lib": ["ES2022", "DOM"],
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "noEmit": true
+  },
+  "include": ["./**/*.ts"],
+  "exclude": [
+    "../node_modules",
+    "../dist",
+    "../public",
+    "../data",
+    "../backups",
+    "../scripts"
+  ]
+}

@@ -22,5 +22,14 @@
     },
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "public",
+    "data",
+    "backups",
+    "scripts",
+    "firestore.rules.test.ts",
+    "eslint.config.mjs"
+  ]
 }
