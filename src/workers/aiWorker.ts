@@ -110,7 +110,7 @@ async function getOrCreateExtractor(): Promise<any> {
   if (loadedExtractor) return loadedExtractor;
   if (!extractorPromise) {
     extractorPromise = pipeline('feature-extraction', MODEL_ID, {
-      dtype: 'q8',
+      dtype: 'q4',
     })
       .then(async ext => {
         loadedExtractor = ext;

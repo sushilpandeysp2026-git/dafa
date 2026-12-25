@@ -574,6 +574,8 @@ export async function ensureTursoSchema(): Promise<Client> {
 }
 
 const TURSO_READ_BLOCKED_COOLDOWN_MS = 10 * 60 * 1000;
+const TURSO_READ_TRANSIENT_COOLDOWN_MS = 2 * 60 * 1000;
+const TURSO_READ_TIMEOUT_MS = 6000;
 let tursoReadBlockedUntil = 0;
 
 function isTursoReadBlockedError(err: unknown): boolean {
@@ -589,15 +591,43 @@ function isTursoReadBlockedError(err: unknown): boolean {
   );
 }
 
+function isTursoTransientFailure(err: unknown): boolean {
+  const msg = String((err as { message?: unknown } | null)?.message || '').toLowerCase();
+  return (
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('fetch failed') ||
+    msg.includes('econnreset') ||
+    msg.includes('enotfound') ||
+    msg.includes('402') ||
+    msg.includes('429') ||
+    msg.includes('503')
+  );
+}
+
+async function withTursoTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function runTursoRead<T>(fn: (client: Client) => Promise<T>): Promise<T> {
   if (Date.now() < tursoReadBlockedUntil) {
     throw Object.assign(new Error('Turso SQL read operations are temporarily paused (quota blocked); serving GitHub/local fallback.'), {
       code: 'BLOCKED',
     });
   }
-  const client = schemaInitialized ? getTursoClient() : getTursoClient();
+  const client = getTursoClient();
   try {
-    return await fn(client);
+    return await withTursoTimeout(fn(client), TURSO_READ_TIMEOUT_MS, 'Turso read');
   } catch (err: any) {
     if (isTursoReadBlockedError(err)) {
       if (Date.now() >= tursoReadBlockedUntil) {
@@ -606,13 +636,17 @@ async function runTursoRead<T>(fn: (client: Client) => Promise<T>): Promise<T> {
       tursoReadBlockedUntil = Date.now() + TURSO_READ_BLOCKED_COOLDOWN_MS;
       throw err;
     }
+    if (isTursoTransientFailure(err)) {
+      tursoReadBlockedUntil = Date.now() + TURSO_READ_TRANSIENT_COOLDOWN_MS;
+      throw err;
+    }
     const msg = String(err?.message || '').toLowerCase();
     if (
       !schemaInitialized &&
       (msg.includes('no such table') || msg.includes('no such column'))
     ) {
-      const initializedClient = await ensureTursoSchema();
-      return await fn(initializedClient);
+      const initializedClient = await withTursoTimeout(ensureTursoSchema(), TURSO_READ_TIMEOUT_MS, 'Turso schema');
+      return await withTursoTimeout(fn(initializedClient), TURSO_READ_TIMEOUT_MS, 'Turso read retry');
     }
     throw err;
   }
@@ -4169,10 +4203,16 @@ export async function recordSearchQaLogToTurso(
   const clean = sanitizeQaLogInput(rawLog);
   if (!clean) return { saved: false };
   if (!isTursoConfigured()) return { saved: false, id: clean.id };
+  if (Date.now() < tursoReadBlockedUntil) {
+    throw Object.assign(new Error('Turso SQL operations are temporarily paused (quota blocked).'), {
+      code: 'BLOCKED',
+    });
+  }
 
-  const client = await ensureTursoSchema();
-  await client.execute({
-    sql: `INSERT INTO search_qa_logs (
+  const client = await withTursoTimeout(ensureTursoSchema(), TURSO_READ_TIMEOUT_MS, 'Turso QA schema');
+  await withTursoTimeout(
+    client.execute({
+      sql: `INSERT INTO search_qa_logs (
             id, timestamp, source, query, normalized_query, scope_badge,
             matched_pdf_path, matched_pdf_name, matched_section, matched_updafa,
             item_count, auto_score, status, diagnostic_ne, unmapped_roman_json,
@@ -4186,32 +4226,39 @@ export async function recordSearchQaLogToTurso(
             user_rating = CASE WHEN excluded.user_rating != '' THEN excluded.user_rating ELSE search_qa_logs.user_rating END,
             correction_json = CASE WHEN excluded.correction_json != '' THEN excluded.correction_json ELSE search_qa_logs.correction_json END,
             improved_after_fix = MAX(search_qa_logs.improved_after_fix, excluded.improved_after_fix)`,
-    args: [
-      clean.id,
-      clean.timestamp,
-      clean.source,
-      clean.query,
-      clean.normalizedQuery,
-      clean.scopeBadge,
-      clean.matchedPdfPath || '',
-      clean.matchedPdfName || '',
-      clean.matchedSection || '',
-      clean.matchedUpdafa || '',
-      clean.itemCount,
-      clean.autoScore,
-      clean.status,
-      clean.diagnosticNe,
-      JSON.stringify(clean.unmappedRomanTokens || []),
-      clean.userRating || '',
-      clean.correction ? JSON.stringify(clean.correction) : '',
-      clean.improvedAfterFix ? 1 : 0,
-    ],
-  });
+      args: [
+        clean.id,
+        clean.timestamp,
+        clean.source,
+        clean.query,
+        clean.normalizedQuery,
+        clean.scopeBadge,
+        clean.matchedPdfPath || '',
+        clean.matchedPdfName || '',
+        clean.matchedSection || '',
+        clean.matchedUpdafa || '',
+        clean.itemCount,
+        clean.autoScore,
+        clean.status,
+        clean.diagnosticNe,
+        JSON.stringify(clean.unmappedRomanTokens || []),
+        clean.userRating || '',
+        clean.correction ? JSON.stringify(clean.correction) : '',
+        clean.improvedAfterFix ? 1 : 0,
+      ],
+    }),
+    TURSO_READ_TIMEOUT_MS,
+    'Turso QA insert'
+  );
 
   // Trim logs beyond newest 500 rows to prevent unbounded growth
   try {
-    await client.execute(
-      `DELETE FROM search_qa_logs WHERE id NOT IN (SELECT id FROM search_qa_logs ORDER BY timestamp DESC LIMIT 500)`
+    await withTursoTimeout(
+      client.execute(
+        `DELETE FROM search_qa_logs WHERE id NOT IN (SELECT id FROM search_qa_logs ORDER BY timestamp DESC LIMIT 500)`
+      ),
+      3000,
+      'Turso QA trim'
     );
   } catch {
     // non-fatal cleanup

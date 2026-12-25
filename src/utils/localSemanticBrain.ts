@@ -569,7 +569,7 @@ function ensureIndexesBuilt(
 
   const nextDatasetKey =
     !skipWorkerHash && workerItems.length > 0
-      ? `minilm_q8_v6_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
+      ? `minilm_q4_v5_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
       : '';
 
   if (!skipWorkerHash && nextDatasetKey) {
@@ -830,7 +830,7 @@ function waitForPreloadDone(maxWaitMs = 900): Promise<boolean> {
 }
 
 /**
- * Uses MiniLM q8 inside the Web Worker to cosine-rank candidate sentences/clauses
+ * Uses MiniLM q4 inside the Web Worker to cosine-rank candidate sentences/clauses
  * for the user query in a single batch call.
  */
 export async function rankClausesWithMiniLm(

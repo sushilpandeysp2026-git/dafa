@@ -1,6 +1,6 @@
 /**
  * Precomputes quantized int8 embeddings for all unique legal worker items using
- * Xenova/paraphrase-multilingual-MiniLM-L12-v2 (dtype='q8', 118 MB) so user browsers
+ * Xenova/paraphrase-multilingual-MiniLM-L12-v2 (dtype='q4') so user browsers
  * load the complete vector matrix in ~50-100ms instead of burning CPU on-device.
  *
  * Designed to stay lightweight in memory (BATCH_SIZE=16, single-threaded ONNX,
@@ -14,7 +14,7 @@ import { mirrorRepeatedDocumentSummaries } from '../src/utils/summarySanitizer';
 import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord, StoredPdfSummaryRecord } from '../src/types';
 
 const MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
-const DTYPE = 'q8';
+const DTYPE = 'q4';
 const BATCH_SIZE = 16;
 const CHECKPOINT_EVERY = 512;
 

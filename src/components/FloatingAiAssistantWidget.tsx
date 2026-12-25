@@ -64,7 +64,6 @@ import {
   type BrowserSpeechSession,
 } from '../utils/localVoiceAssistant';
 import {
-  scheduleSilentAiPreload,
   triggerAiPreloadNow,
 } from '../utils/localSemanticBrain';
 import {
@@ -306,10 +305,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
   const [memoryTurnCount, setMemoryTurnCount] = useState<number>(
     () => getStoredVoiceMemory().recentTurns.length
   );
-
-  useEffect(() => {
-    return scheduleSilentAiPreload(3500);
-  }, []);
 
   useEffect(() => {
     if (hudVisible) {

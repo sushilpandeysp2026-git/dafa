@@ -682,9 +682,19 @@ export default async function handler(req: any, res: any) {
           promotedCount,
         });
       } catch (err: any) {
+        const msg = String(err?.message || 'प्रतिक्रिया सुरक्षित गर्न सकिएन।');
+        const isTursoDown = /blocked|quota|timeout|timed out|fetch failed|turso|forbidden|402|429|503/i.test(msg);
+        if (isTursoDown) {
+          return res.status(200).json({
+            success: true,
+            saved: false,
+            deferred: true,
+            reason: 'turso_unavailable',
+          });
+        }
         return res.status(400).json({
           success: false,
-          error: err?.message || 'प्रतिक्रिया सुरक्षित गर्न सकिएन।',
+          error: msg,
         });
       }
     }

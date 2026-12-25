@@ -512,7 +512,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
       });
       const canReuseComputed = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
       const poolRows = canReuseComputed
-        ? mergedMatches.slice(0, 18)
+        ? mergedMatches.slice(0, 6)
         : (() => {
             const fallbackRawQ = portalScope.effectiveQuery || activeQuery;
             const { scored } = searchLegalRowsWithFallback(
@@ -531,7 +531,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
             scored.sort(
               (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
             );
-            return scored.slice(0, 18).map(x => x.row);
+            return scored.slice(0, 6).map(x => x.row);
           })();
       // Prefer up to 6 candidates spanning distinct PDFs first so Multi-Chunk RAG verifies Top 3 Acts
       const topRows: LegalRow[] = [];

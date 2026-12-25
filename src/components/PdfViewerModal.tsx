@@ -29,7 +29,7 @@ import { devaToNum, toDeva } from '../utils/markdownUtils';
 import { findApplicableOrdinances, findSectionAmendmentsForPdf } from '../utils/ordinanceMatcher';
 import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
 import { triggerFullPdfDownload } from '../utils/urlUtils';
-import { safeFetchJson } from '../utils/safeFetchJson';
+import { extractPdfPageTextClient } from '../utils/clientPdfPageText';
 import { findHighlightedDafaSummary } from '../utils/highlightedDafaLookup';
 import {
   narrateNepaliDocumentaryText,
@@ -224,11 +224,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     let spokenText = '';
     try {
       if (!activePdfPath.startsWith('blob:')) {
-        const { ok, data } = await safeFetchJson(
-          `/api/pdf-page-text?path=${encodeURIComponent(activePdfPath)}&page=${currentPage}&span=1`
-        );
-        if (ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 20) {
-          spokenText = data.text.trim();
+        const extracted = await extractPdfPageTextClient(activePdfPath, currentPage, 1);
+        if (extracted && extracted.text.trim().length > 20) {
+          spokenText = extracted.text.trim();
         }
       }
     } catch {

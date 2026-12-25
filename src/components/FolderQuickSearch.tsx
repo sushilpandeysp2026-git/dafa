@@ -546,7 +546,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
       });
       const canReuse = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
       const poolRows = canReuse
-        ? mergedMatches.slice(0, 18)
+        ? mergedMatches.slice(0, 6)
         : (() => {
             const { scored } = searchLegalRowsWithFallback(
               portalScope.scopedRows,
@@ -564,7 +564,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
             scored.sort(
               (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
             );
-            return scored.slice(0, 18).map(x => x.row);
+            return scored.slice(0, 6).map(x => x.row);
           })();
       // Prefer distinct PDFs first so Multi-Chunk RAG checks Top 3 Acts inside this folder
       const topRows: LegalRow[] = [];

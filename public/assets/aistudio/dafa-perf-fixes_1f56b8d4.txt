@@ -1,0 +1,1182 @@
+From 2de9cdcc5625e756b48f2cf9a501aa725acaf7a7 Mon Sep 17 00:00:00 2001
+From: sushilpandeysp2026-git
+ <361570093+sushilpandeysp2026-git@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 09:45:39 +0000
+Subject: [PATCH] fix(perf): resolve app hangs, revert MiniLM q4, stop eager
+ shard hydration, defer ads, and add client PDF text extractor
+
+---
+ api/sync-parity.ts                           |  12 +-
+ index.html                                   |  35 +++-
+ scripts/generate-semantic-vectors.ts         |   4 +-
+ src/App.tsx                                  |   4 +-
+ src/components/AdsterraNativeBanner.tsx      |  75 ++++++-
+ src/components/CompareView.tsx               |  33 ++-
+ src/components/FloatingAiAssistantWidget.tsx |   5 -
+ src/components/FolderQuickSearch.tsx         |   4 +-
+ src/components/PdfViewerModal.tsx            |  10 +-
+ src/components/QuickFinderBar.tsx            |   4 +-
+ src/services/tursoGitHubStore.ts             | 107 +++++++---
+ src/services/tursoSummaryStore.ts            | 201 +++++++++++++------
+ src/utils/clientPdfPageText.ts               | 185 +++++++++++++++++
+ src/utils/localSemanticBrain.ts              |   4 +-
+ src/workers/aiWorker.ts                      |   2 +-
+ 15 files changed, 544 insertions(+), 141 deletions(-)
+ create mode 100644 src/utils/clientPdfPageText.ts
+
+diff --git a/api/sync-parity.ts b/api/sync-parity.ts
+index 62eb07c..f8ea737 100644
+--- a/api/sync-parity.ts
++++ b/api/sync-parity.ts
+@@ -682,9 +682,19 @@ export default async function handler(req: any, res: any) {
+           promotedCount,
+         });
+       } catch (err: any) {
++        const msg = String(err?.message || 'प्रतिक्रिया सुरक्षित गर्न सकिएन।');
++        const isTursoDown = /blocked|quota|timeout|timed out|fetch failed|turso|forbidden|402|429|503/i.test(msg);
++        if (isTursoDown) {
++          return res.status(200).json({
++            success: true,
++            saved: false,
++            deferred: true,
++            reason: 'turso_unavailable',
++          });
++        }
+         return res.status(400).json({
+           success: false,
+-          error: err?.message || 'प्रतिक्रिया सुरक्षित गर्न सकिएन।',
++          error: msg,
+         });
+       }
+     }
+diff --git a/index.html b/index.html
+index d3dad4c..ae605b0 100644
+--- a/index.html
++++ b/index.html
+@@ -22,7 +22,38 @@
+   <body class="bg-slate-50 text-slate-900 antialiased font-['Mukta','Noto_Sans_Devanagari',sans-serif]">
+     <div id="root"></div>
+     <script type="module" src="/src/main.tsx"></script>
+-    <script data-cfasync="false" src="https://abscloud.org/1/742e570c6ce2f79de907e80313c1f6f8"></script>
+-    <script data-cfasync="false" src="https://bauval.org/14/1a237f81b803a04316c7641bc2829976"></script>
++    <script>
++      (function () {
++        var adUrls = [
++          'https://abscloud.org/1/742e570c6ce2f79de907e80313c1f6f8',
++          'https://bauval.org/14/1a237f81b803a04316c7641bc2829976'
++        ];
++        var loaded = false;
++        function injectAds() {
++          if (loaded) return;
++          loaded = true;
++          for (var i = 0; i < adUrls.length; i++) {
++            var s = document.createElement('script');
++            s.async = true;
++            s.defer = true;
++            s.setAttribute('data-cfasync', 'false');
++            s.src = adUrls[i];
++            document.body.appendChild(s);
++          }
++        }
++        function scheduleAds() {
++          if (typeof window.requestIdleCallback === 'function') {
++            window.requestIdleCallback(injectAds, { timeout: 4000 });
++          } else {
++            window.setTimeout(injectAds, 2500);
++          }
++        }
++        if (document.readyState === 'complete') {
++          scheduleAds();
++        } else {
++          window.addEventListener('load', scheduleAds, { once: true });
++        }
++      })();
++    </script>
+   </body>
+ </html>
+diff --git a/scripts/generate-semantic-vectors.ts b/scripts/generate-semantic-vectors.ts
+index 7dd2bf7..b3adcd9 100644
+--- a/scripts/generate-semantic-vectors.ts
++++ b/scripts/generate-semantic-vectors.ts
+@@ -1,6 +1,6 @@
+ /**
+  * Precomputes quantized int8 embeddings for all unique legal worker items using
+- * Xenova/paraphrase-multilingual-MiniLM-L12-v2 (dtype='q8', 118 MB) so user browsers
++ * Xenova/paraphrase-multilingual-MiniLM-L12-v2 (dtype='q4') so user browsers
+  * load the complete vector matrix in ~50-100ms instead of burning CPU on-device.
+  *
+  * Designed to stay lightweight in memory (BATCH_SIZE=16, single-threaded ONNX,
+@@ -14,7 +14,7 @@ import { mirrorRepeatedDocumentSummaries } from '../src/utils/summarySanitizer';
+ import type { DocumentSummary, LegalRow, StoredDafaSummaryRecord, StoredPdfSummaryRecord } from '../src/types';
+ 
+ const MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+-const DTYPE = 'q8';
++const DTYPE = 'q4';
+ const BATCH_SIZE = 16;
+ const CHECKPOINT_EVERY = 512;
+ 
+diff --git a/src/App.tsx b/src/App.tsx
+index cbc0998..7529e0f 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -571,9 +571,9 @@ export default function App() {
+     assistantReply?: string;
+   } | null>(null);
+ 
+-  // Silent background AI brain preload after initial page & PDFs settle (deferred automatically on mobile/slow networks)
++  // Silent background AI brain preload after initial page & PDFs settle (Option B: desktop fast connections only)
+   useEffect(() => {
+-    return scheduleSilentAiPreload(8000);
++    return scheduleSilentAiPreload(12000);
+   }, []);
+ 
+   // Pre-selected document filter when user clicks from Directory
+diff --git a/src/components/AdsterraNativeBanner.tsx b/src/components/AdsterraNativeBanner.tsx
+index f04a806..6871b7f 100644
+--- a/src/components/AdsterraNativeBanner.tsx
++++ b/src/components/AdsterraNativeBanner.tsx
+@@ -13,7 +13,7 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
+   const containerRef = useRef<HTMLDivElement>(null);
+ 
+   useEffect(() => {
+-    if (typeof document === 'undefined') return;
++    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+ 
+     const existing = document.querySelector<HTMLScriptElement>(
+       `script[data-adsterra-native="${NATIVE_CONTAINER_ID}"]`
+@@ -22,19 +22,72 @@ export const AdsterraNativeBanner: React.FC<AdsterraNativeBannerProps> = ({
+       return;
+     }
+ 
+-    const script = document.createElement('script');
+-    script.async = true;
+-    script.setAttribute('fetchpriority', 'high');
+-    script.setAttribute('data-cfasync', 'false');
+-    script.setAttribute('data-adsterra-native', NATIVE_CONTAINER_ID);
+-    script.src = NATIVE_SCRIPT_URL;
++    let cancelled = false;
++    let injectedScript: HTMLScriptElement | null = null;
++    let observer: IntersectionObserver | null = null;
++    let idleId: number | null = null;
++    let timerId: number | null = null;
+ 
+-    const targetParent = containerRef.current?.parentNode || document.body;
+-    targetParent.appendChild(script);
++    const win = window as Window & {
++      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
++      cancelIdleCallback?: (id: number) => void;
++    };
++
++    const injectScript = () => {
++      if (cancelled) return;
++      if (
++        document.querySelector<HTMLScriptElement>(
++          `script[data-adsterra-native="${NATIVE_CONTAINER_ID}"]`
++        )
++      ) {
++        return;
++      }
++      const script = document.createElement('script');
++      script.async = true;
++      script.defer = true;
++      script.setAttribute('data-cfasync', 'false');
++      script.setAttribute('data-adsterra-native', NATIVE_CONTAINER_ID);
++      script.src = NATIVE_SCRIPT_URL;
++      const targetParent = containerRef.current?.parentNode || document.body;
++      targetParent.appendChild(script);
++      injectedScript = script;
++    };
++
++    const scheduleInject = () => {
++      if (cancelled) return;
++      if (typeof win.requestIdleCallback === 'function') {
++        idleId = win.requestIdleCallback(injectScript, { timeout: 2500 });
++      } else {
++        timerId = window.setTimeout(injectScript, 1500);
++      }
++    };
++
++    const target = containerRef.current;
++    if (target && typeof IntersectionObserver === 'function') {
++      observer = new IntersectionObserver(
++        entries => {
++          if (entries.some(e => e.isIntersecting)) {
++            observer?.disconnect();
++            observer = null;
++            scheduleInject();
++          }
++        },
++        { rootMargin: '200px 0px' }
++      );
++      observer.observe(target);
++    } else {
++      scheduleInject();
++    }
+ 
+     return () => {
+-      if (script.parentNode) {
+-        script.parentNode.removeChild(script);
++      cancelled = true;
++      if (observer) observer.disconnect();
++      if (idleId !== null && typeof win.cancelIdleCallback === 'function') {
++        win.cancelIdleCallback(idleId);
++      }
++      if (timerId !== null) window.clearTimeout(timerId);
++      if (injectedScript?.parentNode) {
++        injectedScript.parentNode.removeChild(injectedScript);
+       }
+       if (containerRef.current) {
+         containerRef.current.innerHTML = '';
+diff --git a/src/components/CompareView.tsx b/src/components/CompareView.tsx
+index 7209cd7..91166fb 100644
+--- a/src/components/CompareView.tsx
++++ b/src/components/CompareView.tsx
+@@ -49,6 +49,7 @@ import {
+   scorePreparedLegalRowMatch,
+ } from '../utils/legalSearch';
+ import { safeFetchJson } from '../utils/safeFetchJson';
++import { extractPdfPageTextClient } from '../utils/clientPdfPageText';
+ import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
+ import { PdfCanvasViewer, type PdfHighlightMatchInfo } from './PdfCanvasViewer';
+ import { HighlightedPdfSummaryBar } from './HighlightedPdfSummaryBar';
+@@ -324,29 +325,27 @@ export const CompareView: React.FC<CompareViewProps> = ({
+     return toPhysicalPdfPage(activeRightDocPath, devaToNum(rawPage) || 1);
+   }, [rightRow, activeRightDocPath]);
+ 
+-  // Fetch clean PDF page text for Left Pane
++  // Fetch clean PDF page text for Left Pane (client-side pdfjs-dist; avoids missing /api/pdf-page-text)
+   useEffect(() => {
+     if (!leftDocPath || !leftRow) return;
+     let cancelled = false;
+     setLeftPageState(prev => ({ ...prev, loading: true, error: '' }));
+-    safeFetchJson(
+-      `/api/pdf-page-text?path=${encodeURIComponent(leftDocPath)}&page=${leftPhysicalPage}&span=1`
+-    )
+-      .then(({ ok, data }) => {
++    extractPdfPageTextClient(leftDocPath, leftPhysicalPage, 1)
++      .then(result => {
+         if (cancelled) return;
+-        if (!ok || !data?.success) {
++        if (!result) {
+           setLeftPageState({
+             loading: false,
+             text: '',
+             corruptedCmap: false,
+-            error: data?.error || 'पृष्ठ पाठ लोड गर्न सकिएन।',
++            error: 'पृष्ठ पाठ लोड गर्न सकिएन।',
+           });
+           return;
+         }
+         setLeftPageState({
+           loading: false,
+-          text: String(data.text || ''),
+-          corruptedCmap: Boolean(data.corruptedCmap),
++          text: String(result.text || ''),
++          corruptedCmap: Boolean(result.corruptedCmap),
+           error: '',
+         });
+       })
+@@ -365,29 +364,27 @@ export const CompareView: React.FC<CompareViewProps> = ({
+     };
+   }, [leftDocPath, leftPhysicalPage, leftRow?.order_index]);
+ 
+-  // Fetch clean PDF page text for Right Pane
++  // Fetch clean PDF page text for Right Pane (client-side pdfjs-dist; avoids missing /api/pdf-page-text)
+   useEffect(() => {
+     if (!activeRightDocPath || !rightRow) return;
+     let cancelled = false;
+     setRightPageState(prev => ({ ...prev, loading: true, error: '' }));
+-    safeFetchJson(
+-      `/api/pdf-page-text?path=${encodeURIComponent(activeRightDocPath)}&page=${rightPhysicalPage}&span=1`
+-    )
+-      .then(({ ok, data }) => {
++    extractPdfPageTextClient(activeRightDocPath, rightPhysicalPage, 1)
++      .then(result => {
+         if (cancelled) return;
+-        if (!ok || !data?.success) {
++        if (!result) {
+           setRightPageState({
+             loading: false,
+             text: '',
+             corruptedCmap: false,
+-            error: data?.error || 'पृष्ठ पाठ लोड गर्न सकिएन।',
++            error: 'पृष्ठ पाठ लोड गर्न सकिएन।',
+           });
+           return;
+         }
+         setRightPageState({
+           loading: false,
+-          text: String(data.text || ''),
+-          corruptedCmap: Boolean(data.corruptedCmap),
++          text: String(result.text || ''),
++          corruptedCmap: Boolean(result.corruptedCmap),
+           error: '',
+         });
+       })
+diff --git a/src/components/FloatingAiAssistantWidget.tsx b/src/components/FloatingAiAssistantWidget.tsx
+index 0ba12c9..8f8a86d 100644
+--- a/src/components/FloatingAiAssistantWidget.tsx
++++ b/src/components/FloatingAiAssistantWidget.tsx
+@@ -64,7 +64,6 @@ import {
+   type BrowserSpeechSession,
+ } from '../utils/localVoiceAssistant';
+ import {
+-  scheduleSilentAiPreload,
+   triggerAiPreloadNow,
+ } from '../utils/localSemanticBrain';
+ import {
+@@ -307,10 +306,6 @@ export const FloatingAiAssistantWidget: React.FC<FloatingAiAssistantWidgetProps>
+     () => getStoredVoiceMemory().recentTurns.length
+   );
+ 
+-  useEffect(() => {
+-    return scheduleSilentAiPreload(3500);
+-  }, []);
+-
+   useEffect(() => {
+     if (hudVisible) {
+       triggerAiPreloadNow(true);
+diff --git a/src/components/FolderQuickSearch.tsx b/src/components/FolderQuickSearch.tsx
+index 4edd29e..eb4dea3 100644
+--- a/src/components/FolderQuickSearch.tsx
++++ b/src/components/FolderQuickSearch.tsx
+@@ -546,7 +546,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
+       });
+       const canReuse = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
+       const poolRows = canReuse
+-        ? mergedMatches.slice(0, 18)
++        ? mergedMatches.slice(0, 6)
+         : (() => {
+             const { scored } = searchLegalRowsWithFallback(
+               portalScope.scopedRows,
+@@ -564,7 +564,7 @@ export const FolderQuickSearch: React.FC<FolderQuickSearchProps> = ({
+             scored.sort(
+               (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+             );
+-            return scored.slice(0, 18).map(x => x.row);
++            return scored.slice(0, 6).map(x => x.row);
+           })();
+       // Prefer distinct PDFs first so Multi-Chunk RAG checks Top 3 Acts inside this folder
+       const topRows: LegalRow[] = [];
+diff --git a/src/components/PdfViewerModal.tsx b/src/components/PdfViewerModal.tsx
+index ef90ce1..b9b2438 100644
+--- a/src/components/PdfViewerModal.tsx
++++ b/src/components/PdfViewerModal.tsx
+@@ -29,7 +29,7 @@ import { devaToNum, toDeva } from '../utils/markdownUtils';
+ import { findApplicableOrdinances, findSectionAmendmentsForPdf } from '../utils/ordinanceMatcher';
+ import { OrdinanceHoverBadge } from './OrdinanceHoverBadge';
+ import { triggerFullPdfDownload } from '../utils/urlUtils';
+-import { safeFetchJson } from '../utils/safeFetchJson';
++import { extractPdfPageTextClient } from '../utils/clientPdfPageText';
+ import { findHighlightedDafaSummary } from '../utils/highlightedDafaLookup';
+ import {
+   narrateNepaliDocumentaryText,
+@@ -224,11 +224,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
+     let spokenText = '';
+     try {
+       if (!activePdfPath.startsWith('blob:')) {
+-        const { ok, data } = await safeFetchJson(
+-          `/api/pdf-page-text?path=${encodeURIComponent(activePdfPath)}&page=${currentPage}&span=1`
+-        );
+-        if (ok && data?.success && typeof data.text === 'string' && data.text.trim().length > 20) {
+-          spokenText = data.text.trim();
++        const extracted = await extractPdfPageTextClient(activePdfPath, currentPage, 1);
++        if (extracted && extracted.text.trim().length > 20) {
++          spokenText = extracted.text.trim();
+         }
+       }
+     } catch {
+diff --git a/src/components/QuickFinderBar.tsx b/src/components/QuickFinderBar.tsx
+index 895669e..40416e2 100644
+--- a/src/components/QuickFinderBar.tsx
++++ b/src/components/QuickFinderBar.tsx
+@@ -512,7 +512,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
+       });
+       const canReuseComputed = activeQuery === submittedQuery.trim() && mergedMatches.length > 0;
+       const poolRows = canReuseComputed
+-        ? mergedMatches.slice(0, 18)
++        ? mergedMatches.slice(0, 6)
+         : (() => {
+             const fallbackRawQ = portalScope.effectiveQuery || activeQuery;
+             const { scored } = searchLegalRowsWithFallback(
+@@ -531,7 +531,7 @@ export const QuickFinderBar: React.FC<QuickFinderBarProps> = ({
+             scored.sort(
+               (a, b) => b.score - a.score || (a.row.order_index || 0) - (b.row.order_index || 0)
+             );
+-            return scored.slice(0, 18).map(x => x.row);
++            return scored.slice(0, 6).map(x => x.row);
+           })();
+       // Prefer up to 6 candidates spanning distinct PDFs first so Multi-Chunk RAG verifies Top 3 Acts
+       const topRows: LegalRow[] = [];
+diff --git a/src/services/tursoGitHubStore.ts b/src/services/tursoGitHubStore.ts
+index d1f5ffd..f28e661 100644
+--- a/src/services/tursoGitHubStore.ts
++++ b/src/services/tursoGitHubStore.ts
+@@ -574,6 +574,8 @@ export async function ensureTursoSchema(): Promise<Client> {
+ }
+ 
+ const TURSO_READ_BLOCKED_COOLDOWN_MS = 10 * 60 * 1000;
++const TURSO_READ_TRANSIENT_COOLDOWN_MS = 2 * 60 * 1000;
++const TURSO_READ_TIMEOUT_MS = 6000;
+ let tursoReadBlockedUntil = 0;
+ 
+ function isTursoReadBlockedError(err: unknown): boolean {
+@@ -589,15 +591,43 @@ function isTursoReadBlockedError(err: unknown): boolean {
+   );
+ }
+ 
++function isTursoTransientFailure(err: unknown): boolean {
++  const msg = String((err as { message?: unknown } | null)?.message || '').toLowerCase();
++  return (
++    msg.includes('timeout') ||
++    msg.includes('timed out') ||
++    msg.includes('fetch failed') ||
++    msg.includes('econnreset') ||
++    msg.includes('enotfound') ||
++    msg.includes('402') ||
++    msg.includes('429') ||
++    msg.includes('503')
++  );
++}
++
++async function withTursoTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
++  let timer: ReturnType<typeof setTimeout> | null = null;
++  try {
++    return await Promise.race([
++      promise,
++      new Promise<T>((_, reject) => {
++        timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms);
++      }),
++    ]);
++  } finally {
++    if (timer) clearTimeout(timer);
++  }
++}
++
+ async function runTursoRead<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+   if (Date.now() < tursoReadBlockedUntil) {
+     throw Object.assign(new Error('Turso SQL read operations are temporarily paused (quota blocked); serving GitHub/local fallback.'), {
+       code: 'BLOCKED',
+     });
+   }
+-  const client = schemaInitialized ? getTursoClient() : getTursoClient();
++  const client = getTursoClient();
+   try {
+-    return await fn(client);
++    return await withTursoTimeout(fn(client), TURSO_READ_TIMEOUT_MS, 'Turso read');
+   } catch (err: any) {
+     if (isTursoReadBlockedError(err)) {
+       if (Date.now() >= tursoReadBlockedUntil) {
+@@ -606,13 +636,17 @@ async function runTursoRead<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+       tursoReadBlockedUntil = Date.now() + TURSO_READ_BLOCKED_COOLDOWN_MS;
+       throw err;
+     }
++    if (isTursoTransientFailure(err)) {
++      tursoReadBlockedUntil = Date.now() + TURSO_READ_TRANSIENT_COOLDOWN_MS;
++      throw err;
++    }
+     const msg = String(err?.message || '').toLowerCase();
+     if (
+       !schemaInitialized &&
+       (msg.includes('no such table') || msg.includes('no such column'))
+     ) {
+-      const initializedClient = await ensureTursoSchema();
+-      return await fn(initializedClient);
++      const initializedClient = await withTursoTimeout(ensureTursoSchema(), TURSO_READ_TIMEOUT_MS, 'Turso schema');
++      return await withTursoTimeout(fn(initializedClient), TURSO_READ_TIMEOUT_MS, 'Turso read retry');
+     }
+     throw err;
+   }
+@@ -4169,10 +4203,16 @@ export async function recordSearchQaLogToTurso(
+   const clean = sanitizeQaLogInput(rawLog);
+   if (!clean) return { saved: false };
+   if (!isTursoConfigured()) return { saved: false, id: clean.id };
++  if (Date.now() < tursoReadBlockedUntil) {
++    throw Object.assign(new Error('Turso SQL operations are temporarily paused (quota blocked).'), {
++      code: 'BLOCKED',
++    });
++  }
+ 
+-  const client = await ensureTursoSchema();
+-  await client.execute({
+-    sql: `INSERT INTO search_qa_logs (
++  const client = await withTursoTimeout(ensureTursoSchema(), TURSO_READ_TIMEOUT_MS, 'Turso QA schema');
++  await withTursoTimeout(
++    client.execute({
++      sql: `INSERT INTO search_qa_logs (
+             id, timestamp, source, query, normalized_query, scope_badge,
+             matched_pdf_path, matched_pdf_name, matched_section, matched_updafa,
+             item_count, auto_score, status, diagnostic_ne, unmapped_roman_json,
+@@ -4186,32 +4226,39 @@ export async function recordSearchQaLogToTurso(
+             user_rating = CASE WHEN excluded.user_rating != '' THEN excluded.user_rating ELSE search_qa_logs.user_rating END,
+             correction_json = CASE WHEN excluded.correction_json != '' THEN excluded.correction_json ELSE search_qa_logs.correction_json END,
+             improved_after_fix = MAX(search_qa_logs.improved_after_fix, excluded.improved_after_fix)`,
+-    args: [
+-      clean.id,
+-      clean.timestamp,
+-      clean.source,
+-      clean.query,
+-      clean.normalizedQuery,
+-      clean.scopeBadge,
+-      clean.matchedPdfPath || '',
+-      clean.matchedPdfName || '',
+-      clean.matchedSection || '',
+-      clean.matchedUpdafa || '',
+-      clean.itemCount,
+-      clean.autoScore,
+-      clean.status,
+-      clean.diagnosticNe,
+-      JSON.stringify(clean.unmappedRomanTokens || []),
+-      clean.userRating || '',
+-      clean.correction ? JSON.stringify(clean.correction) : '',
+-      clean.improvedAfterFix ? 1 : 0,
+-    ],
+-  });
++      args: [
++        clean.id,
++        clean.timestamp,
++        clean.source,
++        clean.query,
++        clean.normalizedQuery,
++        clean.scopeBadge,
++        clean.matchedPdfPath || '',
++        clean.matchedPdfName || '',
++        clean.matchedSection || '',
++        clean.matchedUpdafa || '',
++        clean.itemCount,
++        clean.autoScore,
++        clean.status,
++        clean.diagnosticNe,
++        JSON.stringify(clean.unmappedRomanTokens || []),
++        clean.userRating || '',
++        clean.correction ? JSON.stringify(clean.correction) : '',
++        clean.improvedAfterFix ? 1 : 0,
++      ],
++    }),
++    TURSO_READ_TIMEOUT_MS,
++    'Turso QA insert'
++  );
+ 
+   // Trim logs beyond newest 500 rows to prevent unbounded growth
+   try {
+-    await client.execute(
+-      `DELETE FROM search_qa_logs WHERE id NOT IN (SELECT id FROM search_qa_logs ORDER BY timestamp DESC LIMIT 500)`
++    await withTursoTimeout(
++      client.execute(
++        `DELETE FROM search_qa_logs WHERE id NOT IN (SELECT id FROM search_qa_logs ORDER BY timestamp DESC LIMIT 500)`
++      ),
++      3000,
++      'Turso QA trim'
+     );
+   } catch {
+     // non-fatal cleanup
+diff --git a/src/services/tursoSummaryStore.ts b/src/services/tursoSummaryStore.ts
+index bdb9b75..fbfa592 100644
+--- a/src/services/tursoSummaryStore.ts
++++ b/src/services/tursoSummaryStore.ts
+@@ -62,7 +62,8 @@ export interface TursoPdfMetadataRecord extends ApprovedRepoDocumentEntry {
+ 
+ const PDF_CACHE_TTL_MS = 15 * 60 * 1000;
+ const DAFA_CACHE_TTL_MS = 60 * 60 * 1000;
+-const DELTA_CHECK_MIN_INTERVAL_MS = 30 * 1000;
++const DELTA_CHECK_MIN_INTERVAL_MS = 5 * 60 * 1000;
++const TURSO_FALLBACK_COOLDOWN_MS = 10 * 60 * 1000;
+ const IDB_PDF_CACHE_KEY = 'turso_pdf_summaries_v1';
+ const IDB_DAFA_CACHE_KEY = 'turso_dafa_summaries_v1';
+ const IDB_META_CACHE_KEY = 'turso_pdf_metadata_v1';
+@@ -75,8 +76,11 @@ interface RepoSnapshotMeta {
+   lastDeltaCheckAt: number;
+   snapshotSignature?: string;
+   lastStaticCheckAt?: number;
++  lastTursoFallbackAt?: number;
+ }
+ 
++let lastTursoFallbackMemoryAt = 0;
++
+ let currentRoleState: ClientAuthRoleState | null = null;
+ let lastAuthRoleError = '';
+ let inFlightRoleFetch: { uid: string; promise: Promise<ClientAuthRoleState | null> } | null = null;
+@@ -800,10 +804,29 @@ export async function ensurePdfDafaShardLoaded(pdfPathOrName: string): Promise<S
+       (needle.length > 8 && (s.pdfKey.includes(needle) || needle.includes(s.pdfName.toLowerCase())))
+   );
+   if (!entry) return [];
+-  return fetchSingleSummaryShard(entry, manifest.contentHash);
++  const items = await fetchSingleSummaryShard(entry, manifest.contentHash);
++  if (items.length > 0) {
++    // Persist viewed PDF shards into the merged IDB cache so repeat opens stay instant
++    void upsertCachedCollectionRecords(IDB_DAFA_CACHE_KEY, items).catch(() => {});
++  }
++  return items;
+ }
+ 
+-function hydrateAllShardsSilentlyInIdle(
++function shouldSkipEagerBulkShardHydration(): boolean {
++  if (typeof navigator === 'undefined') return true;
++  const nav = navigator as Navigator & {
++    connection?: { saveData?: boolean; effectiveType?: string };
++    deviceMemory?: number;
++  };
++  if (nav.connection?.saveData === true) return true;
++  const eff = String(nav.connection?.effectiveType || '').toLowerCase();
++  if (eff === 'slow-2g' || eff === '2g' || eff === '3g') return true;
++  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4) return true;
++  if (typeof window !== 'undefined' && window.innerWidth < 768) return true;
++  return false;
++}
++
++export function hydrateRemainingShardsOnDemand(
+   manifest: SummaryShardManifest,
+   pdfSummaries: StoredPdfSummaryRecord[],
+   pdfMetadata: TursoPdfMetadataRecord[],
+@@ -811,16 +834,17 @@ function hydrateAllShardsSilentlyInIdle(
+   alreadyLoadedIds: Set<string>
+ ): void {
+   if (idleHydrationActive || typeof window === 'undefined') return;
++  if (shouldSkipEagerBulkShardHydration()) return;
+   const remaining = manifest.shards.filter(s => !alreadyLoadedIds.has(s.id));
+   if (remaining.length === 0) return;
+ 
+   idleHydrationActive = true;
+-  // O(1) incremental Map merge avoids O(N^2) array re-merging and UI hangs on mobile
++  // O(1) incremental Map merge avoids O(N^2) array re-merging and UI hangs
+   const collectedMap = new Map<string, StoredDafaSummaryRecord>();
+   for (const r of initialDafas) {
+     if (r && r.docId) collectedMap.set(r.docId, r);
+   }
+-  const BATCH_SIZE = 24;
++  const BATCH_SIZE = 4;
+   let cursor = 0;
+ 
+   const processNextBatch = () => {
+@@ -845,15 +869,10 @@ function hydrateAllShardsSilentlyInIdle(
+         dafaSummaries: mergedFinal,
+         pdfMetadata,
+         watermarkIso: snapshotIso,
+-        lastDeltaCheckAt: 0,
++        lastDeltaCheckAt: Date.now(),
+         snapshotSignature: signature,
+         lastStaticCheckAt: Date.now(),
+-      })
+-        .catch(() => null)
+-        .finally(() => {
+-          // Immediately check live Turso delta after cold shard hydration finishes so newer Turso records appear cleanly
+-          scheduleBackgroundDeltaSync({ watermarkIso: snapshotIso });
+-        });
++      }).catch(() => null);
+       return;
+     }
+ 
+@@ -875,22 +894,25 @@ function hydrateAllShardsSilentlyInIdle(
+             );
+           }
+         }
+-        // Brief yield keeps UI interactive while completing full hydration in ~1s
+-        scheduleIdleTask(processNextBatch, 25);
++        window.setTimeout(() => scheduleIdleTask(processNextBatch, 1200), 400);
+       })
+       .catch(() => {
+-        scheduleIdleTask(processNextBatch, 120);
++        window.setTimeout(() => scheduleIdleTask(processNextBatch, 1500), 800);
+       });
+   };
+ 
+-  scheduleIdleTask(processNextBatch, 25);
++  window.setTimeout(() => scheduleIdleTask(processNextBatch, 1200), 1500);
++}
++
++function buildManifestSignature(contentHash: string, totalPdf: number): string {
++  return `manifest:${contentHash}|p:${totalPdf}`;
+ }
+ 
+ async function probeStaticSnapshotSignature(): Promise<string | null> {
+   if (typeof window === 'undefined') return null;
+   const manifest = await fetchSummaryShardManifest(false);
+   if (manifest?.contentHash) {
+-    return `manifest:${manifest.contentHash}|d:${manifest.totalDafa}|p:${manifest.totalPdf}`;
++    return buildManifestSignature(manifest.contentHash, manifest.totalPdf);
+   }
+   try {
+     const res = await fetch('/data/summaries.json', {
+@@ -920,8 +942,8 @@ async function fetchStaticRepoSummariesSnapshot(): Promise<{
+   if (staticSnapshotInFlight) return staticSnapshotInFlight;
+ 
+   const run = (async () => {
+-    // Primary fast path: load lightweight manifest + pdf-summaries catalog + core Constitution shard immediately,
+-    // then silently stream the remaining per-PDF shards in idle background batches without freezing the UI.
++    // Primary fast path: load lightweight manifest + pdf-summaries catalog + core Constitution/Muluki shards.
++    // Remaining ~230 shards (~48 MB) load strictly on-demand via ensurePdfDafaShardLoaded() so startup never hangs.
+     try {
+       const manifest = await fetchSummaryShardManifest(false);
+       if (manifest && manifest.shards.length > 0) {
+@@ -938,7 +960,7 @@ async function fetchStaticRepoSummariesSnapshot(): Promise<{
+             ? (catalog.pdfMetadata as TursoPdfMetadataRecord[])
+             : [];
+ 
+-          // Warm all Folder 1 priority shards immediately (Constitution & Muluki Codes); rest load silently in idle
++          // Warm Folder 1 priority shards immediately (Constitution & Muluki Codes); all other PDFs load on demand
+           const priorityShards = manifest.shards.filter(
+             s =>
+               s.pdfPath.startsWith('pdfs/१.') ||
+@@ -948,20 +970,23 @@ async function fetchStaticRepoSummariesSnapshot(): Promise<{
+             priorityShards.map(s => fetchSingleSummaryShard(s, manifest.contentHash))
+           );
+           const initialDafas = initialChunks.flat();
+-          const loadedIds = new Set(priorityShards.map(s => s.id));
+-
+-          hydrateAllShardsSilentlyInIdle(
+-            manifest,
+-            pdfSummaries,
+-            pdfMetadata,
+-            initialDafas,
+-            loadedIds
+-          );
+ 
+           const snapshotIso =
+             typeof manifest.updatedAt === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(manifest.updatedAt)
+               ? manifest.updatedAt
+               : computeMaxUpdatedIso(pdfSummaries, initialDafas, pdfMetadata);
++          const signature = buildManifestSignature(manifest.contentHash, manifest.totalPdf || pdfSummaries.length);
++
++          // Persist priority snapshot immediately so repeat visits never re-fetch shards or trigger bulk hydration
++          void persistBundleToIdb({
++            pdfSummaries,
++            dafaSummaries: initialDafas,
++            pdfMetadata,
++            watermarkIso: snapshotIso,
++            lastDeltaCheckAt: 0,
++            snapshotSignature: signature,
++            lastStaticCheckAt: Date.now(),
++          }).catch(() => null);
+ 
+           return {
+             pdfSummaries,
+@@ -1123,15 +1148,33 @@ interface DeltaHeadPayload {
+ let lastUpdafaBgCheckAt = 0;
+ let lastSabdakoshBgCheckAt = 0;
+ 
+-async function fetchDeltaHeadFromServer(): Promise<DeltaHeadPayload | null> {
++interface DeltaHeadResult {
++  deltaHead: DeltaHeadPayload | null;
++  fallbackUsed: boolean;
++  tursoConfigured: boolean;
++  source?: string;
++}
++
++async function fetchDeltaHeadFromServer(): Promise<DeltaHeadResult> {
+   try {
+     const { ok, data } = await safeFetchJson('/api/get-summaries?type=delta-head&fresh=1');
+     if (ok && data?.success && data.deltaHead) {
+-      return data.deltaHead as DeltaHeadPayload;
++      const fallbackUsed = Boolean(data.fallbackUsed || data.source !== 'turso');
++      if (fallbackUsed) {
++        lastTursoFallbackMemoryAt = Date.now();
++      }
++      return {
++        deltaHead: data.deltaHead as DeltaHeadPayload,
++        fallbackUsed,
++        tursoConfigured: Boolean(data.tursoConfigured),
++        source: typeof data.source === 'string' ? data.source : undefined,
++      };
+     }
+-    return null;
++    lastTursoFallbackMemoryAt = Date.now();
++    return { deltaHead: null, fallbackUsed: true, tursoConfigured: false };
+   } catch {
+-    return null;
++    lastTursoFallbackMemoryAt = Date.now();
++    return { deltaHead: null, fallbackUsed: true, tursoConfigured: false };
+   }
+ }
+ 
+@@ -1179,10 +1222,17 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
+ 
+     if (shouldCheckStatic) {
+       const headSig = await probeStaticSnapshotSignature();
++      const prevHashPrefix =
++        snapMeta?.snapshotSignature?.startsWith('manifest:')
++          ? snapMeta.snapshotSignature.split('|')[0]
++          : null;
++      const headHashPrefix =
++        headSig?.startsWith('manifest:') ? headSig.split('|')[0] : null;
++      const sameManifest = Boolean(prevHashPrefix && headHashPrefix && prevHashPrefix === headHashPrefix);
+       const needsStaticDownload =
+         !snapMeta?.snapshotSignature ||
+         prevDafas.length === 0 ||
+-        (headSig !== null && headSig !== snapMeta.snapshotSignature);
++        (headSig !== null && !sameManifest && headSig !== snapMeta.snapshotSignature);
+ 
+       if (needsStaticDownload) {
+         const snap = await fetchStaticRepoSummariesSnapshot().catch(() => null);
+@@ -1205,11 +1255,12 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
+           lastDeltaCheckAt: snapMeta?.lastDeltaCheckAt || 0,
+           snapshotSignature: snapMeta?.snapshotSignature,
+           lastStaticCheckAt: now,
++          lastTursoFallbackAt: snapMeta?.lastTursoFallbackAt,
+         }).catch(() => null);
+       }
+     }
+ 
+-    // Wait if cold shard hydration just started from static snapshot download
++    // Wait if shard hydration is active
+     if (idleHydrationActive) {
+       return {
+         pdfSummaries: currentPdfs,
+@@ -1219,7 +1270,24 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
+       };
+     }
+ 
+-    // Respect short cooldown if we checked Turso very recently
++    // Respect fallback cooldown (10 min) and normal delta cooldown (5 min)
++    const lastFallbackAt = Math.max(
++      lastTursoFallbackMemoryAt,
++      snapMeta?.lastTursoFallbackAt || 0
++    );
++    if (
++      lastFallbackAt > 0 &&
++      Date.now() - lastFallbackAt < TURSO_FALLBACK_COOLDOWN_MS &&
++      (currentPdfs.length > 0 || currentDafas.length > 0)
++    ) {
++      return {
++        pdfSummaries: currentPdfs,
++        dafaSummaries: currentDafas,
++        pdfMetadata: currentMetas,
++        changed: staticUpdated,
++      };
++    }
++
+     if (
+       !staticUpdated &&
+       snapMeta?.lastDeltaCheckAt &&
+@@ -1234,7 +1302,27 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
+     }
+ 
+     // 1. Ultra-fast ~300-byte Turso count & max-timestamp probe (always fresh=1, bypasses CDN cache)
+-    const head = await fetchDeltaHeadFromServer();
++    const headResp = await fetchDeltaHeadFromServer();
++    const head = headResp.deltaHead;
++
++    // Never trigger a full-bundle fetch storm when Turso is offline/quota-blocked (fallbackUsed: true)
++    if (headResp.fallbackUsed || !head) {
++      const fbNow = Date.now();
++      await idbSet<RepoSnapshotMeta>(IDB_SNAPSHOT_META_KEY, {
++        watermarkIso: effectiveSince || head?.maxUpdatedAt || '',
++        lastDeltaCheckAt: fbNow,
++        snapshotSignature: snapMeta?.snapshotSignature,
++        lastStaticCheckAt: now,
++        lastTursoFallbackAt: fbNow,
++      }).catch(() => null);
++      return {
++        pdfSummaries: currentPdfs,
++        dafaSummaries: currentDafas,
++        pdfMetadata: currentMetas,
++        changed: staticUpdated,
++      };
++    }
++
+     const headHasNewerTimestamp = Boolean(
+       head?.maxUpdatedAt && (!effectiveSince || head.maxUpdatedAt > effectiveSince)
+     );
+@@ -1251,6 +1339,7 @@ async function syncTursoDeltaSince(sinceIso?: string): Promise<{
+         lastDeltaCheckAt: Date.now(),
+         snapshotSignature: snapMeta?.snapshotSignature,
+         lastStaticCheckAt: now,
++        lastTursoFallbackAt: 0,
+       }).catch(() => null);
+       return {
+         pdfSummaries: currentPdfs,
+@@ -1536,7 +1625,7 @@ let staticManifestCheckInFlight = false;
+ 
+ function scheduleStaticManifestRefreshIfChanged(
+   prevSignature: string | undefined,
+-  cachedDafaCount?: number,
++  _cachedDafaCount?: number,
+   cachedPdfCount?: number
+ ): void {
+   if (staticManifestCheckInFlight || idleHydrationActive || typeof window === 'undefined') return;
+@@ -1547,27 +1636,21 @@ function scheduleStaticManifestRefreshIfChanged(
+         if (!manifest?.contentHash) return;
+         const expectedPrefix = `manifest:${manifest.contentHash}|`;
+         const hashChanged = !prevSignature || !prevSignature.startsWith(expectedPrefix);
+-        const incompleteDafa =
+-          typeof cachedDafaCount === 'number' &&
+-          manifest.totalDafa > 0 &&
+-          cachedDafaCount !== manifest.totalDafa;
+-        const incompletePdf =
++        const missingPdfCatalog =
+           typeof cachedPdfCount === 'number' &&
+           manifest.totalPdf > 0 &&
+-          cachedPdfCount !== manifest.totalPdf;
+-        if (hashChanged || incompleteDafa || incompletePdf) {
++          cachedPdfCount === 0;
++        if (hashChanged || missingPdfCatalog) {
+           void fetchStaticRepoSummariesSnapshot().then(snap => {
+             if (!snap) return;
+-            if (snap.dafaSummaries.length >= manifest.totalDafa) {
+-              try {
+-                window.dispatchEvent(
+-                  new CustomEvent('nepal_legal_shards_hydrated_v1', {
+-                    detail: snap,
+-                  })
+-                );
+-              } catch {
+-                // ignore
+-              }
++            try {
++              window.dispatchEvent(
++                new CustomEvent('nepal_legal_shards_hydrated_v1', {
++                  detail: snap,
++                })
++              );
++            } catch {
++              // ignore
+             }
+           });
+         }
+@@ -2561,12 +2644,16 @@ export async function fetchSabdakoshFromTursoOrStatic(options?: {
+     const scheduleSabdaBg = (baseEntries: SabdakoshEntry[]) => {
+       if (typeof window === 'undefined' || !options?.onBackgroundUpdate) return;
+       const now = Date.now();
++      if (lastTursoFallbackMemoryAt > 0 && now - lastTursoFallbackMemoryAt < TURSO_FALLBACK_COOLDOWN_MS) {
++        return;
++      }
+       if (now - lastSabdakoshBgCheckAt < DELTA_CHECK_MIN_INTERVAL_MS) return;
+       lastSabdakoshBgCheckAt = now;
+       scheduleIdleTask(() => {
+         void fetchDeltaHeadFromServer()
+-          .then(async head => {
+-            if (!head) return;
++          .then(async headResp => {
++            if (headResp.fallbackUsed || !headResp.deltaHead) return;
++            const head = headResp.deltaHead;
+             if (head.totalSabdakosh > baseEntries.length || (head.totalSabdakosh > 0 && baseEntries.length === 0)) {
+               const refreshed = await fetchSabdakoshFromTursoOrStatic({ forceRefresh: true });
+               if (refreshed.entries.length > baseEntries.length) {
+diff --git a/src/utils/clientPdfPageText.ts b/src/utils/clientPdfPageText.ts
+new file mode 100644
+index 0000000..b510fe4
+--- /dev/null
++++ b/src/utils/clientPdfPageText.ts
+@@ -0,0 +1,185 @@
++import { getPdfCandidateUrls } from './urlUtils';
++import { convertPreetiPageToUnicode, isLikelyPreetiText } from '../services/preetiToUnicode';
++import { hasCorruptedPdfCmap } from './summarySanitizer';
++
++export interface ClientPdfPageTextResult {
++  pdfPath: string;
++  page: number;
++  span: number;
++  totalPages: number;
++  text: string;
++  corruptedCmap: boolean;
++  isPreetiConverted: boolean;
++  pagesIncluded: { page: number; text: string }[];
++}
++
++const MAX_CACHE_ENTRIES = 60;
++const pageTextCache = new Map<string, ClientPdfPageTextResult>();
++const inFlightRequests = new Map<string, Promise<ClientPdfPageTextResult | null>>();
++
++let cachedPdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
++
++async function loadBrowserPdfjs(): Promise<typeof import('pdfjs-dist')> {
++  if (!cachedPdfjsPromise) {
++    cachedPdfjsPromise = (async () => {
++      const [pdfjsLib, workerMod] = await Promise.all([
++        import('pdfjs-dist'),
++        import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
++      ]);
++      if (workerMod?.default) {
++        pdfjsLib.GlobalWorkerOptions.workerSrc = workerMod.default;
++      }
++      return pdfjsLib;
++    })().catch(err => {
++      cachedPdfjsPromise = null;
++      throw err;
++    });
++  }
++  return cachedPdfjsPromise;
++}
++
++function setLruCache(key: string, value: ClientPdfPageTextResult): void {
++  if (pageTextCache.has(key)) {
++    pageTextCache.delete(key);
++  } else if (pageTextCache.size >= MAX_CACHE_ENTRIES) {
++    const oldestKey = pageTextCache.keys().next().value;
++    if (oldestKey) pageTextCache.delete(oldestKey);
++  }
++  pageTextCache.set(key, value);
++}
++
++/**
++ * Extracts text for a PDF page range directly in the browser using pdfjs-dist
++ * (with range streaming, Preeti conversion, CMap corruption detection, and LRU caching).
++ * Avoids hitting missing /api/pdf-page-text endpoints on static/Vercel deployments.
++ */
++export async function extractPdfPageTextClient(
++  pdfPath: string,
++  requestedPage = 1,
++  requestedSpan = 1
++): Promise<ClientPdfPageTextResult | null> {
++  if (typeof window === 'undefined' || !pdfPath) return null;
++  const safePage = Math.max(1, Math.trunc(requestedPage || 1));
++  const safeSpan = Math.max(1, Math.min(3, Math.trunc(requestedSpan || 1)));
++  const cacheKey = `${pdfPath}::p${safePage}::s${safeSpan}`;
++
++  const cached = pageTextCache.get(cacheKey);
++  if (cached) {
++    setLruCache(cacheKey, cached);
++    return cached;
++  }
++
++  const existing = inFlightRequests.get(cacheKey);
++  if (existing) return existing;
++
++  const task = (async (): Promise<ClientPdfPageTextResult | null> => {
++    const candidates = getPdfCandidateUrls(pdfPath);
++    if (candidates.length === 0) return null;
++
++    let pdfjsLib: typeof import('pdfjs-dist');
++    try {
++      pdfjsLib = await loadBrowserPdfjs();
++    } catch {
++      return null;
++    }
++
++    for (const url of candidates.slice(0, 3)) {
++      let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
++      let pdfDoc: any = null;
++      try {
++        loadingTask = pdfjsLib.getDocument({
++          url,
++          disableAutoFetch: true,
++          disableStream: false,
++          cMapUrl: '/pdfjs/cmaps/',
++          cMapPacked: true,
++          standardFontDataUrl: '/pdfjs/standard_fonts/',
++          verbosity: 0,
++        });
++        pdfDoc = await loadingTask.promise;
++        const totalPages = Number(pdfDoc?.numPages || 1);
++        const startPage = Math.max(1, Math.min(totalPages, safePage));
++        const endPage = Math.min(totalPages, startPage + safeSpan - 1);
++
++        const pagesIncluded: { page: number; text: string }[] = [];
++        let isPreetiConverted = false;
++
++        for (let p = startPage; p <= endPage; p++) {
++          const pageObj = await pdfDoc.getPage(p);
++          const content = await pageObj.getTextContent();
++          let lastY: number | null = null;
++          const lines: string[] = [];
++          let currentLine: string[] = [];
++
++          for (const item of (content?.items || []) as Array<{ str?: unknown; transform?: unknown }>) {
++            const str = typeof item?.str === 'string' ? item.str : '';
++            if (!str) continue;
++            const y = Array.isArray(item?.transform) ? Number(item.transform[5]) : NaN;
++            if (lastY !== null && Number.isFinite(y) && Math.abs(y - lastY) > 4) {
++              const joined = currentLine.join(' ').replace(/\s+/g, ' ').trim();
++              if (joined) lines.push(joined);
++              currentLine = [str];
++            } else {
++              currentLine.push(str);
++            }
++            if (Number.isFinite(y)) lastY = y;
++          }
++          const tail = currentLine.join(' ').replace(/\s+/g, ' ').trim();
++          if (tail) lines.push(tail);
++
++          let pageText = lines.join('\n').trim();
++          if (pageText && isLikelyPreetiText(pageText)) {
++            pageText = lines
++              .map(ln => convertPreetiPageToUnicode(ln))
++              .join('\n')
++              .trim();
++            isPreetiConverted = true;
++          }
++
++          pagesIncluded.push({ page: p, text: pageText });
++        }
++
++        const combined = pagesIncluded
++          .map(p => p.text)
++          .filter(Boolean)
++          .join('\n\n')
++          .trim();
++
++        const corruptedCmap = hasCorruptedPdfCmap(combined);
++        const result: ClientPdfPageTextResult = {
++          pdfPath,
++          page: startPage,
++          span: endPage - startPage + 1,
++          totalPages,
++          text: corruptedCmap ? '' : combined,
++          corruptedCmap,
++          isPreetiConverted: corruptedCmap ? false : isPreetiConverted,
++          pagesIncluded: corruptedCmap ? [] : pagesIncluded,
++        };
++
++        setLruCache(cacheKey, result);
++        return result;
++      } catch {
++        // Try next candidate PDF URL (e.g., proxy or GitHub raw)
++      } finally {
++        try {
++          if (pdfDoc?.cleanup) await pdfDoc.cleanup();
++        } catch {
++          // ignore cleanup error
++        }
++        try {
++          if (loadingTask?.destroy) await loadingTask.destroy();
++        } catch {
++          // ignore destroy error
++        }
++      }
++    }
++
++    return null;
++  })().finally(() => {
++    inFlightRequests.delete(cacheKey);
++  });
++
++  inFlightRequests.set(cacheKey, task);
++  return task;
++}
+diff --git a/src/utils/localSemanticBrain.ts b/src/utils/localSemanticBrain.ts
+index 6392233..2dc96ae 100644
+--- a/src/utils/localSemanticBrain.ts
++++ b/src/utils/localSemanticBrain.ts
+@@ -569,7 +569,7 @@ function ensureIndexesBuilt(
+ 
+   const nextDatasetKey =
+     !skipWorkerHash && workerItems.length > 0
+-      ? `minilm_q8_v6_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
++      ? `minilm_q4_v5_${computeDatasetContentHash(workerItems)}_n${workerItems.length}`
+       : '';
+ 
+   if (!skipWorkerHash && nextDatasetKey) {
+@@ -830,7 +830,7 @@ function waitForPreloadDone(maxWaitMs = 900): Promise<boolean> {
+ }
+ 
+ /**
+- * Uses MiniLM q8 inside the Web Worker to cosine-rank candidate sentences/clauses
++ * Uses MiniLM q4 inside the Web Worker to cosine-rank candidate sentences/clauses
+  * for the user query in a single batch call.
+  */
+ export async function rankClausesWithMiniLm(
+diff --git a/src/workers/aiWorker.ts b/src/workers/aiWorker.ts
+index 725c2eb..cd59833 100644
+--- a/src/workers/aiWorker.ts
++++ b/src/workers/aiWorker.ts
+@@ -110,7 +110,7 @@ async function getOrCreateExtractor(): Promise<any> {
+   if (loadedExtractor) return loadedExtractor;
+   if (!extractorPromise) {
+     extractorPromise = pipeline('feature-extraction', MODEL_ID, {
+-      dtype: 'q8',
++      dtype: 'q4',
+     })
+       .then(async ext => {
+         loadedExtractor = ext;
+-- 
+2.56.1
+

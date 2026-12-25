@@ -49,6 +49,7 @@ import {
   scorePreparedLegalRowMatch,
 } from '../utils/legalSearch';
 import { safeFetchJson } from '../utils/safeFetchJson';
+import { extractPdfPageTextClient } from '../utils/clientPdfPageText';
 import { getFirebaseAuthHeaders, useUserGeminiKeySession } from '../utils/userGeminiKeySession';
 import { PdfCanvasViewer, type PdfHighlightMatchInfo } from './PdfCanvasViewer';
 import { HighlightedPdfSummaryBar } from './HighlightedPdfSummaryBar';
@@ -324,29 +325,27 @@ export const CompareView: React.FC<CompareViewProps> = ({
     return toPhysicalPdfPage(activeRightDocPath, devaToNum(rawPage) || 1);
   }, [rightRow, activeRightDocPath]);
 
-  // Fetch clean PDF page text for Left Pane
+  // Fetch clean PDF page text for Left Pane (client-side pdfjs-dist; avoids missing /api/pdf-page-text)
   useEffect(() => {
     if (!leftDocPath || !leftRow) return;
     let cancelled = false;
     setLeftPageState(prev => ({ ...prev, loading: true, error: '' }));
-    safeFetchJson(
-      `/api/pdf-page-text?path=${encodeURIComponent(leftDocPath)}&page=${leftPhysicalPage}&span=1`
-    )
-      .then(({ ok, data }) => {
+    extractPdfPageTextClient(leftDocPath, leftPhysicalPage, 1)
+      .then(result => {
         if (cancelled) return;
-        if (!ok || !data?.success) {
+        if (!result) {
           setLeftPageState({
             loading: false,
             text: '',
             corruptedCmap: false,
-            error: data?.error || 'पृष्ठ पाठ लोड गर्न सकिएन।',
+            error: 'पृष्ठ पाठ लोड गर्न सकिएन।',
           });
           return;
         }
         setLeftPageState({
           loading: false,
-          text: String(data.text || ''),
-          corruptedCmap: Boolean(data.corruptedCmap),
+          text: String(result.text || ''),
+          corruptedCmap: Boolean(result.corruptedCmap),
           error: '',
         });
       })
@@ -365,29 +364,27 @@ export const CompareView: React.FC<CompareViewProps> = ({
     };
   }, [leftDocPath, leftPhysicalPage, leftRow?.order_index]);
 
-  // Fetch clean PDF page text for Right Pane
+  // Fetch clean PDF page text for Right Pane (client-side pdfjs-dist; avoids missing /api/pdf-page-text)
   useEffect(() => {
     if (!activeRightDocPath || !rightRow) return;
     let cancelled = false;
     setRightPageState(prev => ({ ...prev, loading: true, error: '' }));
-    safeFetchJson(
-      `/api/pdf-page-text?path=${encodeURIComponent(activeRightDocPath)}&page=${rightPhysicalPage}&span=1`
-    )
-      .then(({ ok, data }) => {
+    extractPdfPageTextClient(activeRightDocPath, rightPhysicalPage, 1)
+      .then(result => {
         if (cancelled) return;
-        if (!ok || !data?.success) {
+        if (!result) {
           setRightPageState({
             loading: false,
             text: '',
             corruptedCmap: false,
-            error: data?.error || 'पृष्ठ पाठ लोड गर्न सकिएन।',
+            error: 'पृष्ठ पाठ लोड गर्न सकिएन।',
           });
           return;
         }
         setRightPageState({
           loading: false,
-          text: String(data.text || ''),
-          corruptedCmap: Boolean(data.corruptedCmap),
+          text: String(result.text || ''),
+          corruptedCmap: Boolean(result.corruptedCmap),
           error: '',
         });
       })
